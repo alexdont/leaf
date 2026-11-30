@@ -2,6 +2,27 @@
 
 
 
+## 0.13.7 — 2026-11-30
+
+0.13.6 was tagged but never published to Hex; this release contains all of
+it, plus:
+
+### Fixed
+
+- **Unbolding a word inside link text** in hybrid mode wrapped it again
+  (`[link ****word****](…)`) instead of unwrapping it: the toggle saw only
+  the outermost runs. Runs inside links, strikethrough and other runs are
+  found too now.
+- **Bold/Italic on a selection of only whitespace** wrapped the space
+  (`* *`). It now does nothing.
+
+### Changed
+
+- Leaf's own lock moves to mdex 0.15.0, past four advisories in MDEx's Slack
+  and Quill Delta converters (which Leaf does not use). Hosts are unaffected
+  by the lock; Leaf still accepts `mdex ~> 0.13`, so a host on an older MDEx
+  should update it itself.
+
 ## 0.13.6 — 2026-11-30
 
 ### Added
