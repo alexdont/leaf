@@ -151,3 +151,21 @@ test("a selection reaching past the strong is left to the browser", { skip: dom.
   assert.equal(ed._toggleInlineFormat("bold"), false);
   ed.cleanup();
 });
+
+function toggleNested(text, s, e, delim) {
+  const ed = dom.editor("<p>x</p>", "hybrid");
+  const out = ed._toggleInlineMarkdown(text, s, e, delim, ed._nestedInlineMatches(text, 0));
+  ed.cleanup();
+  return out && out.text;
+}
+
+test("unbolds a run inside a link's text", { skip: dom.skip }, () => {
+  const t = "A [link **word**](https://x.example) here";
+  const at = t.indexOf("word");
+  assert.equal(toggleNested(t, at, at + 4, "**"), "A [link word](https://x.example) here");
+});
+
+test("unitalicises a run inside a strikethrough", { skip: dom.skip }, () => {
+  const t = "~~a *b* c~~";
+  assert.equal(toggleNested(t, 5, 6, "*"), "~~a b c~~");
+});

@@ -8049,9 +8049,11 @@
         s - prefix,
         e - prefix,
         delim,
-        this._scanInlineMatches(body)
+        this._nestedInlineMatches(body, 0)
       );
-      if (!out) return false;
+      // Nothing but whitespace selected: nothing to format. Handled, so the
+      // browser's command does not wrap a lone space (`* *`).
+      if (!out) return true;
 
       this._historyCaptureNow("format");
 
@@ -8256,6 +8258,31 @@
       r.setStart(startNode, startOff);
       r.setEnd(endNode, endOff);
       return r;
+    },
+
+    // `_scanInlineMatches` reports the outermost runs only; a toggle also
+    // needs the ones inside them — `**word**` in a link's text, `*x*` inside
+    // `~~…~~` — or unbolding one wrapped it a second time (`****word****`).
+    // Code, wiki links and mentions hold no formatting and are not entered.
+    _nestedInlineMatches: function (text, depth) {
+      var top = this._scanInlineMatches(text);
+      if (depth > 4) return top;
+      var all = [];
+      for (var i = 0; i < top.length; i++) {
+        var m = top[i];
+        all.push(m);
+        var t = m.pattern && m.pattern.type;
+        if (m.delim === "`" || t === "wikilink" || t === "mention") continue;
+        var bs = m.start + m.openLen;
+        var inner = this._nestedInlineMatches(text.slice(bs, m.end - m.closeLen), depth + 1);
+        for (var j = 0; j < inner.length; j++) {
+          var c = Object.assign({}, inner[j]);
+          c.start += bs;
+          c.end += bs;
+          all.push(c);
+        }
+      }
+      return all;
     },
 
     // Length of the block-level marker (`## `, `- `, `1. [ ] `) at the start
