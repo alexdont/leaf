@@ -2,6 +2,62 @@
 
 
 
+## 0.13.6 — 2026-11-30
+
+### Added
+
+- **`mark_saved` takes the text that was saved** (#10, patch from the issue):
+  `send_update(Leaf, action: :mark_saved, content: markdown)` baselines on
+  the markdown the host stored, so whatever was typed while the host was
+  writing stays unsaved and `protect_navigation` keeps prompting for it.
+  Without `content` it behaves as before.
+- **Writing appearance** (#12): an `appearance` attribute —
+  `%{font_family:, font_size:, line_height:, column_width:}` — for a
+  writer's own font, text size, line spacing and column width. Changing it
+  reflows the text in place: caret, selection, unsaved edits and the dirty
+  state stay, and nothing is sent back. The column never widens past the
+  screen. See `Leaf.Appearance` and "Writing appearance" in the README.
+- **Bookmarks: apply a delayed edit to the passage the writer chose** (#15).
+  A `toolbar_extra` action now reports the selection as `markdown` plus a
+  `bookmark`. `action: :apply_bookmark, bookmark:, markdown:` later replaces
+  exactly that passage — after the caret moved, after edits elsewhere — as
+  one edit that one Undo reverses, through the ordinary change push. If the
+  passage was edited or deleted it changes nothing and reports `:conflict`.
+  Answers arrive as `{:leaf_bookmark, %{bookmark, status}}`;
+  `:discard_bookmark` forgets one. Visual, hybrid and markdown modes.
+
+### Fixed
+
+- **Bold, Italic and Strikethrough toggle cleanly in hybrid mode.** Ctrl+B
+  on a selection bolded it but dropped the selection, and Ctrl+B again on
+  the reselected word left it bold: the browser split the `<strong>` around
+  its own `**` marker spans. A selection in a source block now toggles the
+  markers in the markdown itself, keeps the selection on the same text, and
+  unbolds part of a run (`**one two**` → `**one** two`). The toolbar buttons
+  and the selection bubble take the same path.
+- **Unbolding a double-clicked word** (#11). A selection whose ends sit just
+  outside the `<strong>` (at the end of the text before it, the start of the
+  text after) could read as "not all bold", so Bold bolded again instead of
+  unbolding — the pattern of the Safari report. Leaf now pulls the ends in
+  and, when the whole selection is in one bold/italic/strike wrapper, splits
+  that wrapper itself instead of leaving it to the browser.
+- **Footnotes survive visual and hybrid mode** (#13). `[^label]` and
+  `[^label]: text` came back escaped (`\[^label]`), so a footnote-aware
+  renderer read them as text. They now show as small chips and go back
+  verbatim; an escaped `\[^label]` stays literal.
+- **Reference-style links keep their form** (#16). `[text][label]`,
+  `[text][]` and `[label]` came back as inline links and the `[label]: url`
+  definitions were dropped. Both are now kept as written; a link whose
+  address is edited goes back inline.
+- **Fullscreen survives a LiveView update** (#14). A patch — an autosave,
+  any re-render — removed `data-leaf-fullscreen` while the browser stayed
+  fullscreen, so the editor shrank back to its configured height. The hook
+  re-reads the state after every patch.
+- **Undo in hybrid mode takes one press.** Moving the caret into a block
+  redraws it in source form; history counted that redraw as an edit, so
+  the first Undo after a toolbar action or a bookmark apply restored the
+  same text. History now compares documents, not their markup.
+
 ## 0.13.5 — 2026-11-28
 
 ### Added
