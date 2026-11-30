@@ -46,12 +46,16 @@ defmodule Leaf.Markdown do
   def markdown_to_html(""), do: "<p><br></p>"
 
   def markdown_to_html(markdown) do
-    case MDEx.to_html(markdown,
+    # Footnotes and reference-style links have no HTML of their own to come
+    # back from; they are carried through as their source (Leaf #13, #16).
+    {protected, refs} = Leaf.References.protect(markdown)
+
+    case MDEx.to_html(protected,
            render: [hardbreaks: true, unsafe: true],
            sanitize: Leaf.Sanitizer.options()
          ) do
       {:ok, html} ->
-        clean_html(html)
+        html |> clean_html() |> Leaf.References.restore(refs)
 
       {:error, _} ->
         "<p>" <> Phoenix.HTML.safe_to_string(Phoenix.HTML.html_escape(markdown)) <> "</p>"

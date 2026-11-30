@@ -159,7 +159,42 @@ Then use it in your templates:
 | `class` | string | `nil` | Extra classes for the wrapper |
 | `script_nonce` | string | `""` | CSP nonce for the bundle-check `<script>`, and for the inline `<style>` block unless `style_nonce` is given |
 | `style_nonce` | string | `nil` | CSP nonce for the inline `<style>` block, under a policy that allows only nonced styles. Also moves the editor's inline `style` attributes to `data-leaf-style`. See [Content-Security-Policy](#content-security-policy) |
+| `appearance` | map | `nil` | The writer's font, text size, line spacing and column width — see [Writing appearance](#writing-appearance) |
 | `bundle_check` | boolean | `true` | Emit the inline `<script>` that reports a JS hook that never attached. Set `false` under a CSP that forbids inline scripts and cannot supply a nonce — it is a diagnostic, nothing depends on it |
+
+### Writing appearance
+
+For a host that lets each writer choose how prose looks while they work:
+
+```heex
+<.live_component module={Leaf} id="chapter" content={@content}
+  appearance={%{font_family: :serif, font_size: 18, line_height: 1.7, column_width: "68ch"}} />
+```
+
+| Key | Takes |
+|---|---|
+| `font_family` | `:serif`, `:sans`, `:mono`, or a CSS font-family list (`"Georgia, serif"`) |
+| `font_size` | pixels (`18`) or a CSS length (`"1.125rem"`) |
+| `line_height` | a unitless number (`1.7`) or a CSS length |
+| `column_width` | the widest the text column gets: pixels or a CSS length (`"68ch"`) |
+
+Leave a key out for Leaf's default; `nil` or `%{}` is all defaults (a reset).
+Values that are not one of these are ignored. Change the assign whenever the
+writer does: the text reflows in place, the caret, selection and unsaved
+edits stay, the markdown and the dirty state do not change, and nothing is
+sent back. The column narrows the text, not the editor — the toolbar keeps
+its width — and never widens it past the screen, so a wide preference on a
+phone just fills the phone. Applied through CSSOM, so a strict
+`style-src` allows it.
+
+### Footnotes and reference-style links
+
+Visual and hybrid mode keep both as they were written. `[^label]` shows as a
+small superscript chip and `[^label]: text` as a chip before its text;
+`[text][label]`, `[text][]` and `[label]` are links, and their
+`[label]: url` definitions stay in the document as chips. All of them go
+back to the markdown in the same form. A link whose address is edited goes
+back as an inline link.
 
 ### Custom component tags
 
@@ -320,6 +355,40 @@ Use `collapse: false` for the actions your documents are actually built from —
 buried under "More" they are barely more discoverable than typing the tag by
 hand, which is the problem they existed to solve.
 
+#### Answering later: bookmarks
+
+`selection` is `%{text, range, markdown, bookmark}`. `markdown` is the selected
+passage as markdown, and `bookmark` an id for it (for a caret, an empty
+passage). An action that takes a while to answer — a proofreading or rewrite
+proposal — can let the writer keep working, then apply its answer to that
+passage, wherever the caret has gone since:
+
+```elixir
+def handle_info({:leaf_toolbar_action, %{id: "proofread", selection: sel}}, socket) do
+  start_proposal(sel.markdown, sel.bookmark)
+  {:noreply, socket}
+end
+
+# The writer pressed Apply:
+send_update(Leaf, id: "post-editor", action: :apply_bookmark,
+  bookmark: bookmark, markdown: proposal)
+
+# … or Discard:
+send_update(Leaf, id: "post-editor", action: :discard_bookmark, bookmark: bookmark)
+
+def handle_info({:leaf_bookmark, %{bookmark: b, status: status}}, socket) do
+  # :applied | :conflict | :unknown | :unsupported
+end
+```
+
+The replacement goes through the editor like an edit: one Undo reverses it and
+the host gets the usual `{:leaf_changed, …}`. Edits elsewhere in the document
+move the bookmark with its text. An edit to the passage itself, or its
+deletion, makes `:apply_bookmark` change nothing and answer `:conflict`, so
+the writer can be asked to review again. `:unknown` means the bookmark was
+discarded, or the document was replaced (`:set_content`) since. Visual, hybrid
+and markdown modes; HTML mode answers `:unsupported`.
+
 ### Inline suggestions
 
 The editor can offer a popup as the writer types a trigger character — `#` for
@@ -437,7 +506,8 @@ Other messages, each with `editor_id`:
 
 | Message | When |
 |---|---|
-| `{:leaf_toolbar_action, %{id, selection: %{text, range}}}` | A `toolbar_extra` button was pressed |
+| `{:leaf_toolbar_action, %{id, selection: %{text, range, markdown, bookmark}}}` | A `toolbar_extra` button was pressed |
+| `{:leaf_bookmark, %{bookmark, status}}` | The outcome of `action: :apply_bookmark` — see [Answering later](#answering-later-bookmarks) |
 | `{:leaf_paste_image, %{data_url, name, mime}}` | A picture was pasted or dropped, with `upload_handler` and `emit_events` set — store it and answer with `action: :insert_image` |
 | `{:leaf_focus, …}`, `{:leaf_blur, …}` | With `emit_events` |
 | `{:leaf_selection_changed, %{text, range}}` | With `emit_events` |

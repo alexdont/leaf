@@ -44,7 +44,12 @@ defmodule Leaf do
   - `{:leaf_submit, %{editor_id, markdown, html}}` — Enter was pressed in an
     editor with `submit_on_enter` (the default for `chrome={:minimal}`)
   - `{:leaf_toolbar_action, %{editor_id, id, selection}}` — A `toolbar_extra`
-    button was pressed
+    button was pressed. `selection` is `%{text, range, markdown, bookmark}`:
+    the selected markdown and a bookmark on it (see "Bookmarks" below)
+  - `{:leaf_bookmark, %{editor_id, bookmark, status}}` — The outcome of
+    `:apply_bookmark`: `:applied`, `:conflict` (the passage was edited),
+    `:unknown` (discarded, or the document was replaced) or `:unsupported`
+    (HTML mode, or a read-only editor)
   - `{:leaf_paste_image, %{editor_id, data_url, name, mime}}` — A picture was
     pasted or dropped (`upload_handler` and `emit_events` set)
   - `{:leaf_focus, …}`, `{:leaf_blur, …}`, `{:leaf_selection_changed, %{text,
@@ -57,8 +62,26 @@ defmodule Leaf do
 
   Commands (`send_update(Leaf, id: …, action: …)`): `:set_content`,
   `:set_mode`, `:insert_image`, `:insert_markdown`, `:flush`, `:mark_saved`, `:focus`,
-  `:suggestions`, `:link_targets`, and for live editing `:apply_operation`,
-  `:revision`, `:peer_cursors`.
+  `:suggestions`, `:link_targets`, `:apply_bookmark`, `:discard_bookmark`, and
+  for live editing `:apply_operation`, `:revision`, `:peer_cursors`.
+
+  ## Bookmarks (a delayed edit)
+
+  A `toolbar_extra` action whose answer takes a while — a proofreading
+  proposal, say — need not freeze the writer. The action's `selection`
+  carries a `bookmark` on the selected passage (or on the caret), and the
+  passage as `markdown`. Later:
+
+      send_update(Leaf, id: "my-editor", action: :apply_bookmark,
+        bookmark: bookmark, markdown: replacement)
+
+  replaces exactly that passage — even if the writer has since moved the
+  caret, or edited elsewhere — as one edit that one Undo reverses, sent to
+  the host as an ordinary `{:leaf_changed, …}`. If the passage itself was
+  edited or deleted, nothing changes and the answer is `:conflict`. The
+  answer arrives as `{:leaf_bookmark, %{bookmark: …, status: …}}`. An empty
+  passage (a caret) inserts. `action: :discard_bookmark` forgets one the
+  writer declined. Works in visual, hybrid and markdown modes.
 
   ## Flushing (save before navigate)
 
@@ -715,6 +738,17 @@ defmodule Leaf do
     """
   )
 
+  attr(:appearance, :map,
+    default: nil,
+    doc: """
+    The writing surface's font, text size, line spacing and column width,
+    for a host that lets each writer choose: `%{font_family: :serif,
+    font_size: 18, line_height: 1.7, column_width: "68ch"}`. Change it at
+    any time — the text reflows in place, keeping the caret and unsaved
+    edits. `nil` is Leaf's defaults. See `Leaf.Appearance`.
+    """
+  )
+
   attr(:bundle_check, :boolean,
     default: true,
     doc: """
@@ -795,6 +829,7 @@ defmodule Leaf do
      |> assign_new(:class, fn -> nil end)
      |> assign_new(:script_nonce, fn -> "" end)
      |> assign_new(:style_nonce, fn -> nil end)
+     |> assign_new(:appearance, fn -> nil end)
      |> assign_new(:bundle_check, fn -> true end)}
   end
 
@@ -955,6 +990,26 @@ defmodule Leaf do
       end
 
     {:ok, push_event(socket, "leaf-command:#{socket.assigns.id}", payload)}
+  end
+
+  # Bookmarks (#15): replace the passage a `toolbar_extra` action bookmarked,
+  # or forget it. The answer comes back as `{:leaf_bookmark, …}`.
+  def update(%{action: :apply_bookmark, bookmark: bookmark} = assigns, socket)
+      when is_binary(bookmark) do
+    {:ok,
+     push_event(socket, "leaf-command:#{socket.assigns.id}", %{
+       action: "apply_bookmark",
+       bookmark: bookmark,
+       markdown: to_string(Map.get(assigns, :markdown, ""))
+     })}
+  end
+
+  def update(%{action: :discard_bookmark, bookmark: bookmark}, socket) when is_binary(bookmark) do
+    {:ok,
+     push_event(socket, "leaf-command:#{socket.assigns.id}", %{
+       action: "discard_bookmark",
+       bookmark: bookmark
+     })}
   end
 
   # Reply to a `{:leaf_suggest, …}` request. `trigger`, `query` and `seq` are
@@ -1172,6 +1227,7 @@ defmodule Leaf do
       data-deny-markdown-mode={to_string(:markdown_mode in @deny)}
       data-deny-html-mode={to_string(:html_mode in @deny)}
       data-fallback-mode={to_string(List.first(@allowed_modes))}
+      data-appearance={Leaf.Appearance.to_json(@appearance)}
     >
       {loading_state_style_tag(@height, @style_nonce || @script_nonce)}
       <%= if @bundle_check do %>{bundle_check_script_tag(@script_nonce)}<% end %>
@@ -3229,9 +3285,44 @@ defmodule Leaf do
          id: id,
          selection: %{
            text: Map.get(params, "text", ""),
-           range: Map.get(params, "range")
+           range: Map.get(params, "range"),
+           markdown: Map.get(params, "markdown"),
+           bookmark: Map.get(params, "bookmark")
          }
        }}
+    )
+
+    {:noreply, socket}
+  end
+
+  # `apply_bookmark` in visual/hybrid mode: the client has spliced the
+  # replacement into its markdown and needs the document drawn, which only
+  # the server can do. Rendered like a loaded document.
+  def handle_event("bookmark_render", %{"markdown" => markdown}, socket)
+      when is_binary(markdown) do
+    deny = socket.assigns.deny
+
+    html =
+      markdown
+      |> sanitize_markdown(deny)
+      |> markdown_to_html(render_opts(socket))
+      |> sanitize_html(deny)
+
+    {:reply, %{html: html}, socket}
+  end
+
+  def handle_event("bookmark_result", %{"bookmark" => bookmark, "status" => status}, socket) do
+    status =
+      case status do
+        "applied" -> :applied
+        "conflict" -> :conflict
+        "unsupported" -> :unsupported
+        _ -> :unknown
+      end
+
+    notify(
+      socket,
+      {:leaf_bookmark, %{editor_id: socket.assigns.id, bookmark: bookmark, status: status}}
     )
 
     {:noreply, socket}

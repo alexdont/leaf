@@ -116,3 +116,32 @@ test("fullscreen works in readonly and in markdown mode", { skip: dom.skip }, ()
     e.cleanup();
   }
 });
+
+// #14: a LiveView patch removes `data-leaf-fullscreen` (the server never
+// renders it) while the browser stays fullscreen. `updated()` puts it back.
+test("a patch while fullscreen keeps the fullscreen layout", { skip: dom.skip }, () => {
+  const e = fsEditor();
+  setFullscreenElement(e.el);
+  e._syncFullscreenState();
+  assert.equal(e.el.getAttribute("data-leaf-fullscreen"), "true");
+
+  // What morphdom does to the root on the next patch.
+  e.el.removeAttribute("data-leaf-fullscreen");
+  e.el.querySelector("[data-leaf-fullscreen-exit]").style.display = "none";
+
+  const hook = Object.create(e);
+  hook._restoreToolbarState = () => {};
+  hook._setupSuggestions = () => {};
+  hook._visualEl = null;
+  e.updated.call(hook);
+
+  assert.equal(e.el.getAttribute("data-leaf-fullscreen"), "true");
+  assert.equal(e.el.querySelector("[data-leaf-fullscreen-exit]").style.display, "");
+  assert.equal(e.el.querySelector("[data-leaf-fullscreen-enter]").style.display, "none");
+
+  // Out of fullscreen, a patch leaves it off.
+  setFullscreenElement(null);
+  e.updated.call(hook);
+  assert.equal(e.el.hasAttribute("data-leaf-fullscreen"), false);
+  e.cleanup();
+});

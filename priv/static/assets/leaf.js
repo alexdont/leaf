@@ -352,6 +352,21 @@
     "  display: none;",
     "}",
 
+    // Footnotes and link reference definitions (Leaf #13, #16): source the
+    // editor carries verbatim (`data-leaf-md`), shown as small atomic chips.
+    ".content-editor-visual .leaf-footnote-ref, .content-editor-visual .leaf-footnote-def {",
+    "  color: color-mix(in oklab, var(--color-primary, #3b82f6) 85%, var(--color-base-content, #1f2937));",
+    "  background: color-mix(in oklab, var(--color-primary, #3b82f6) 10%, transparent);",
+    "  border-radius: 0.3em; padding: 0 0.2em; white-space: nowrap;",
+    "}",
+    ".content-editor-visual .leaf-footnote-ref { font-size: 0.75em; }",
+    ".content-editor-visual .leaf-footnote-def { font-size: 0.85em; font-weight: 500; }",
+    ".content-editor-visual .leaf-footnote-def::after { content: ':'; }",
+    ".content-editor-visual .leaf-link-def {",
+    "  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85em;",
+    "  opacity: 0.7; overflow-wrap: anywhere;",
+    "}",
+
     ".content-editor-visual .leaf-hashtag {",
     "  font-style: italic; font-weight: 500;",
     "  color: color-mix(in oklab, var(--color-primary, #3b82f6) 85%, var(--color-base-content, #1f2937));",
@@ -997,6 +1012,27 @@
     return false;
   }
 
+  // A reference-style link (`[text][label]`, `[text][]`, `[label]`) the
+  // server drew from a definition (#16) goes back in the form it came in,
+  // while it still points where its definition does. `inner` is the link
+  // text as markdown. Null for any other link, or one whose href was
+  // changed — that one is written inline.
+  function refLinkMarkdown(node, inner) {
+    var label = node.getAttribute("data-leaf-ref");
+    if (label === null) return null;
+    if ((node.getAttribute("href") || "") !== (node.getAttribute("data-leaf-ref-href") || "")) {
+      return null;
+    }
+    var form = node.getAttribute("data-leaf-ref-form") || "full";
+    var norm = function (t) {
+      return String(t).trim().replace(/\s+/g, " ").toLowerCase();
+    };
+    var sameText = norm(node.textContent) === norm(label);
+    if (form === "shortcut" && sameText) return "[" + inner + "]";
+    if (form === "collapsed" && sameText) return "[" + inner + "][]";
+    return "[" + inner + "][" + label + "]";
+  }
+
   function convertNode(node) {
     if (node.nodeType === Node.TEXT_NODE) {
       // Hybrid-mode keystroke redirects insert U+00A0 for trailing spaces
@@ -1027,6 +1063,12 @@
     // Emit the verbatim source it carries and ignore the placeholder label.
     if (node.classList && node.classList.contains("leaf-atomic")) {
       return node.getAttribute("data-leaf-raw") || "";
+    }
+
+    // A footnote marker or link reference definition (#13, #16): its source,
+    // verbatim — escaping it would turn `[^1]` into the text `\[^1]`.
+    if (node.hasAttribute && node.hasAttribute("data-leaf-md")) {
+      return node.getAttribute("data-leaf-md");
     }
 
     var tag = node.tagName.toLowerCase();
@@ -1133,6 +1175,9 @@
         if (hasSourceMarkerChild(node)) {
           return inner;
         }
+
+        var refMd = refLinkMarkdown(node, inner);
+        if (refMd !== null) return refMd;
 
         var href = node.getAttribute("href") || "";
         return "[" + inner + "](" + linkDestination(href) + ")";
@@ -2213,6 +2258,7 @@
         "[data-markdown-wrapper]"
       );
       this._htmlWrapper = this.el.querySelector("[data-html-wrapper]");
+      this._applyAppearance();
       this._syncFormInput(this.el.dataset.initialMarkdown || "");
 
       if (this._visualEl) {
@@ -2592,6 +2638,13 @@
       this.el.dataset.leafMountState = "ready";
       applyDataStyles(this.el);
       this._restoreToolbarState();
+      // The patch drops `data-leaf-fullscreen` (the server never renders
+      // it) while the browser is still fullscreen, and no
+      // `fullscreenchange` follows — the layout fell back to the
+      // configured height after every autosave (#14). Re-read it from the
+      // browser; this runs before paint, so nothing flickers.
+      this._syncFullscreenState();
+      this._applyAppearance();
 
       // The host can add, change or drop trigger configs at runtime. This
       // returns immediately when the config set is unchanged, so the very
@@ -3418,6 +3471,9 @@
       if (mod && (e.key === "b" || e.key === "i" || (e.shiftKey && e.key === "x"))) {
         e.preventDefault();
         if (e.key === "b" && this._isInsideHeading()) return;
+        if (this._toggleInlineFormat(e.key === "b" ? "bold" : e.key === "i" ? "italic" : "strike")) {
+          return;
+        }
         var preSnapshot = this._snapshotFormattingElements();
         var cmd =
           e.key === "b"
@@ -5281,6 +5337,9 @@
     },
 
     _computeDirty: function (markdown) {
+      // Every content push passes through here with the document as it now
+      // is — the one place to keep bookmarks on their text (#15).
+      this._trackBookmarks(markdown || "");
       return (markdown || "") !== (this._savedContent || "");
     },
 
@@ -7410,11 +7469,16 @@
         btn.addEventListener("click", function (e) {
           e.preventDefault();
           var info = self._getSelectionInfo() || { text: "", range: null };
+          // A bookmark on the selection (or the caret), for a host that will
+          // answer later with `action: :apply_bookmark` (#15).
+          var mark = self._createBookmark();
           self.pushEventTo(self.el, "toolbar_action", {
             editor_id: self._editorId,
             id: btn.dataset.hostAction,
             text: info.text,
             range: info.range,
+            markdown: mark ? mark.selected : null,
+            bookmark: mark ? mark.id : null,
           });
         });
       });
@@ -7945,6 +8009,361 @@
       return true;
     },
 
+    // Bold / Italic / Strikethrough over a selection in a hybrid source
+    // block. That block holds markdown — `**` markers are characters in it
+    // — so the toggle edits the markdown instead of asking the browser.
+    // `execCommand("bold")` there wrapped the text in a `<b>` the rebuild
+    // turned into markers and then collapsed the selection; run again on
+    // the same word, it split the `<strong>` around its own marker spans and
+    // the serializer read the halves back as `**word**`, so the word stayed
+    // bold. Returns false when it does not apply (no source block, a
+    // collapsed caret, a selection leaving the block) — the caller then
+    // falls back to the browser command.
+    _toggleSourceInline: function (delim) {
+      if (this._mode !== "hybrid") return false;
+      var block = this._sourceBlock;
+      if (!block || !block.isConnected || !block.hasAttribute("data-leaf-source")) {
+        return false;
+      }
+
+      var sel = window.getSelection();
+      if (!sel || !sel.rangeCount) return false;
+      var range = sel.getRangeAt(0);
+      if (range.collapsed) return false;
+      if (!block.contains(range.startContainer) || !block.contains(range.endContainer)) {
+        return false;
+      }
+
+      var a = this._serializeBlockInline(block, range.startContainer, range.startOffset);
+      var b = this._serializeBlockInline(block, range.endContainer, range.endOffset);
+      if (a.source !== b.source || a.cursorOffset < 0 || b.cursorOffset < 0) return false;
+
+      var text = a.source;
+      var prefix = this._sourceBlockPrefixLen(block, text);
+      var s = Math.max(prefix, Math.min(a.cursorOffset, b.cursorOffset));
+      var e = Math.max(a.cursorOffset, b.cursorOffset);
+
+      var body = text.slice(prefix);
+      var out = this._toggleInlineMarkdown(
+        body,
+        s - prefix,
+        e - prefix,
+        delim,
+        this._scanInlineMatches(body)
+      );
+      if (!out) return false;
+
+      this._historyCaptureNow("format");
+
+      this._syntaxMutating = true;
+      try {
+        while (block.firstChild) block.removeChild(block.firstChild);
+        var node = document.createTextNode(text.slice(0, prefix) + out.text);
+        block.appendChild(node);
+        var r = document.createRange();
+        r.setStart(node, prefix + out.start);
+        r.setEnd(node, prefix + out.end);
+        sel.removeAllRanges();
+        sel.addRange(r);
+      } finally {
+        this._syntaxMutating = false;
+      }
+
+      this._lastSourceStateKey = null;
+      this._refreshSourceBlock();
+      this._historyCaptureNow("format");
+      this._updateToolbarState();
+      this._debouncedPushVisualChange();
+      return true;
+    },
+
+    // DOM position of a source offset in a rebuilt source block, whose text
+    // is the source text character for character (markers included; the
+    // task checkbox is contenteditable=false and has none). At a boundary
+    // between two nodes `forward` picks the later one — a selection's start
+    // belongs after a `**` marker, its end before the closing one.
+    _sourceTextPosition: function (block, offset, forward) {
+      var walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT, {
+        acceptNode: function (n) {
+          var p = n.parentElement;
+          return p && p.closest('[contenteditable="false"]')
+            ? NodeFilter.FILTER_REJECT
+            : NodeFilter.FILTER_ACCEPT;
+        }
+      });
+      var count = 0;
+      var node;
+      while ((node = walker.nextNode())) {
+        var len = node.nodeValue.length;
+        if (offset < count + len || (offset === count + len && !forward)) {
+          return { node: node, offset: offset - count };
+        }
+        count += len;
+      }
+      return null;
+    },
+
+    // Bold / Italic / Strikethrough from any control, before the browser's
+    // command: a hybrid source block toggles its markdown markers, and a
+    // selection wholly inside one rendered wrapper of the kind is unwrapped
+    // here. Returns true when it handled the action.
+    _toggleInlineFormat: function (kind) {
+      var delim = { bold: "**", italic: "*", strike: "~~" }[kind];
+      if (!delim) return false;
+      if (this._toggleSourceInline(delim)) return true;
+      return this._unwrapSelectedFormatting(kind);
+    },
+
+    // Removing bold (italic, strike) from text that is already bold was left
+    // to `execCommand`, which decides "already bold" from where the
+    // selection's ends sit. A selection made by a double-click can end just
+    // outside the `<strong>` — at the end of the text before it, or at the
+    // start of the text after — and an engine that counts that edge as
+    // non-bold text bolds the word again instead of unbolding it (Leaf #11,
+    // reported from Safari). Here the ends are first pulled in to the text
+    // they actually select; if all of it is inside one wrapper of the kind,
+    // that wrapper is split around the selection and the middle unwrapped,
+    // with the selection kept on the same text.
+    _unwrapSelectedFormatting: function (kind) {
+      var tags = {
+        bold: "strong,b",
+        italic: "em,i",
+        strike: "s,del,strike"
+      }[kind];
+      if (!tags || !this._visualEl) return false;
+
+      var sel = window.getSelection();
+      if (!sel || !sel.rangeCount) return false;
+      var range = this._tightenRange(sel.getRangeAt(0));
+      if (!range || range.collapsed) return false;
+
+      var root = this._visualEl;
+      function wrapperOf(node) {
+        var el = node.nodeType === 1 ? node : node.parentElement;
+        var w = el && el.closest(tags);
+        return w && root.contains(w) && w !== root ? w : null;
+      }
+      var w = wrapperOf(range.startContainer);
+      if (!w || wrapperOf(range.endContainer) !== w) return false;
+      // A hybrid source block keeps markdown markers inside its wrappers;
+      // splitting one would strand them.
+      if (
+        w.closest("[data-leaf-source]") ||
+        w.querySelector(".leaf-source-marker, [data-leaf-syntax-decoration]")
+      ) {
+        return false;
+      }
+
+      this._historyCaptureNow("format");
+
+      var tail = document.createRange();
+      tail.setStart(range.endContainer, range.endOffset);
+      tail.setEnd(w, w.childNodes.length);
+      var tailFrag = tail.extractContents();
+
+      var head = document.createRange();
+      head.setStart(w, 0);
+      head.setEnd(range.startContainer, range.startOffset);
+      var headFrag = head.extractContents();
+
+      // Splitting a range clones the elements it cuts through, so each half
+      // can carry an empty shell (`<em></em>`) of a wrapper that sat on the
+      // other side. Drop those; keep anything that is content by itself.
+      function prune(frag) {
+        var els = frag.querySelectorAll ? frag.querySelectorAll("*") : [];
+        for (var k = els.length - 1; k >= 0; k--) {
+          var el = els[k];
+          if (/^(BR|IMG|HR|INPUT|VIDEO|AUDIO|IFRAME)$/.test(el.tagName)) continue;
+          if (el.querySelector("br,img,hr,input,video,audio,iframe")) continue;
+          if ((el.textContent || "") === "" && el.parentNode) el.parentNode.removeChild(el);
+        }
+      }
+      prune(headFrag);
+      prune(tailFrag);
+
+      var parent = w.parentNode;
+      function hasText(frag) {
+        return (frag.textContent || "").replace(/\u200B/g, "") !== "";
+      }
+      if (hasText(headFrag)) {
+        var before = w.cloneNode(false);
+        before.appendChild(headFrag);
+        parent.insertBefore(before, w);
+      }
+      var first = w.firstChild;
+      var last = w.lastChild;
+      while (w.firstChild) parent.insertBefore(w.firstChild, w);
+      if (hasText(tailFrag)) {
+        var after = w.cloneNode(false);
+        after.appendChild(tailFrag);
+        parent.insertBefore(after, w);
+      }
+      parent.removeChild(w);
+
+      if (first && last) {
+        var r = document.createRange();
+        r.setStartBefore(first);
+        r.setEndAfter(last);
+        sel.removeAllRanges();
+        sel.addRange(this._tightenRange(r) || r);
+      }
+
+      this._historyCaptureNow("format");
+      this._updateToolbarState();
+      this._visualEl.dispatchEvent(new Event("input", { bubbles: true }));
+      return true;
+    },
+
+    // A copy of `range` whose ends are moved onto the text it selects: a
+    // start at the very end of a text node moves to the start of the next
+    // one, an end at offset 0 to the end of the previous one, and element
+    // boundaries descend into text. The selected characters do not change.
+    _tightenRange: function (range) {
+      var root = this._visualEl;
+      var r = range.cloneRange();
+      var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      var texts = [];
+      var n;
+      while ((n = walker.nextNode())) {
+        if (n.nodeValue.length && r.intersectsNode(n)) texts.push(n);
+      }
+      // The first and last text nodes that hold a selected character.
+      var startNode = null;
+      var startOff = 0;
+      for (var i = 0; i < texts.length; i++) {
+        var t = texts[i];
+        var from = t === r.startContainer ? r.startOffset : 0;
+        var to = t === r.endContainer ? r.endOffset : t.nodeValue.length;
+        if (to > from) {
+          startNode = t;
+          startOff = from;
+          break;
+        }
+      }
+      var endNode = null;
+      var endOff = 0;
+      for (var j = texts.length - 1; j >= 0; j--) {
+        var u = texts[j];
+        var from2 = u === r.startContainer ? r.startOffset : 0;
+        var to2 = u === r.endContainer ? r.endOffset : u.nodeValue.length;
+        if (to2 > from2) {
+          endNode = u;
+          endOff = to2;
+          break;
+        }
+      }
+      if (!startNode || !endNode) return null;
+      r.setStart(startNode, startOff);
+      r.setEnd(endNode, endOff);
+      return r;
+    },
+
+    // Length of the block-level marker (`## `, `- `, `1. [ ] `) at the start
+    // of a source block's text — formatting never reaches into it.
+    _sourceBlockPrefixLen: function (block, text) {
+      if (block.tagName.toLowerCase() === "li") {
+        var m = text.replace(/ /g, " ").match(/^(- |\d+\. )(\[([ xX])\] )?/);
+        return m ? m[0].length : 0;
+      }
+      var scan = this._scanSource(text);
+      return (scan && scan.blockPrefixLen) || 0;
+    },
+
+    // The markdown edit behind `_toggleSourceInline`, on plain text: toggle
+    // `delim` (`**`, `*`, `~~`) over [s, e). Pure, so it is tested on its own.
+    //
+    // - Inside one run of that kind: the selected part loses it, the parts of
+    //   the run before and after keep it (`**one two**`, "two" → `**one** two`).
+    // - Otherwise the selection is wrapped, after absorbing any run of that
+    //   kind it overlaps (so a half-bold selection turns all bold, as in a
+    //   word processor).
+    //
+    // Whitespace at the selection's edges stays outside the markers —
+    // `**word **` is not bold in Markdown. Returns {text, start, end} with
+    // the selection over the same characters, or null when there is nothing
+    // to format.
+    _toggleInlineMarkdown: function (text, s, e, delim, matches) {
+      function isWs(ch) {
+        return ch === " " || ch === " " || ch === "\t" || ch === "\n";
+      }
+      function of(m) {
+        if (m.delim === delim) return true;
+        return m.delim === "***" && (delim === "**" || delim === "*");
+      }
+      // What is left of a run's markers once `delim` is taken out of them.
+      function rest(m) {
+        return m.delim === "***" ? "***".slice(delim.length) : "";
+      }
+      // `open + part + close` with the part's edge whitespace kept outside.
+      function wrap(part, open, close) {
+        if (!open || part.replace(/[\s ]/g, "") === "") return part;
+        var lead = part.match(/^[\s ]*/)[0];
+        var trail = part.slice(lead.length).match(/[\s ]*$/)[0];
+        return lead + open + part.slice(lead.length, part.length - trail.length) + close + trail;
+      }
+
+      while (s < e && isWs(text[s])) s++;
+      while (e > s && isWs(text[e - 1])) e--;
+      if (s >= e) return null;
+
+      var kind = (matches || []).filter(of);
+
+      // Inside one run of this kind (markers may be part of the selection).
+      for (var i = 0; i < kind.length; i++) {
+        var m = kind[i];
+        var bs = m.start + m.openLen;
+        var be = m.end - m.closeLen;
+        if (m.start <= s && e <= m.end && s < be && e > bs) {
+          var ss = Math.max(s, bs);
+          var ee = Math.min(e, be);
+          var open = text.slice(m.start, bs);
+          var close = text.slice(be, m.end);
+          var keep = rest(m);
+          var left = wrap(text.slice(bs, ss), open, close);
+          var mid = text.slice(ss, ee);
+          var right = wrap(text.slice(ee, be), open, close);
+          var head = text.slice(0, m.start) + left + keep;
+          return {
+            text: head + mid + keep + right + text.slice(m.end),
+            start: head.length,
+            end: head.length + mid.length
+          };
+        }
+      }
+
+      // Absorb runs the selection overlaps, so the new markers do not nest
+      // or cross old ones.
+      for (var j = 0; j < kind.length; j++) {
+        var k = kind[j];
+        if (k.start < e && k.end > s) {
+          s = Math.min(s, k.start);
+          e = Math.max(e, k.end);
+        }
+      }
+
+      var inner = "";
+      var cur = s;
+      for (var q = 0; q < kind.length; q++) {
+        var n = kind[q];
+        if (n.start < s || n.end > e || n.start < cur) continue;
+        var nk = rest(n);
+        inner +=
+          text.slice(cur, n.start) +
+          nk +
+          text.slice(n.start + n.openLen, n.end - n.closeLen) +
+          nk;
+        cur = n.end;
+      }
+      inner += text.slice(cur, e);
+
+      var before = text.slice(0, s) + delim;
+      return {
+        text: before + inner + delim + text.slice(e),
+        start: before.length,
+        end: before.length + inner.length
+      };
+    },
+
     _findNewFormatting: function (preSnapshot) {
       if (!this._visualEl) return null;
 
@@ -8179,6 +8598,20 @@
     // tokenise the heading part of `[[Note#Section]]` as a tag and leave the
     // link unmatched.
     _textWithDecorations: function (text) {
+      // Footnotes and reference links first: their brackets are syntax the
+      // later passes must not see (#13, #16).
+      var referenced = this._textWithReferences(text);
+      if (referenced.length !== 1 || referenced[0].nodeType !== Node.TEXT_NODE) {
+        var outR = [];
+        for (var ri = 0; ri < referenced.length; ri++) {
+          if (referenced[ri].nodeType === Node.TEXT_NODE) {
+            outR = outR.concat(this._textWithDecorations(referenced[ri].textContent));
+          } else {
+            outR.push(referenced[ri]);
+          }
+        }
+        return outR;
+      }
       // Mentions before wiki links and hashtags: a `#[project:…|Q3]` token
       // must not be read as a tag, and its label is the author's words.
       var mentioned = this._textWithMentions(text);
@@ -8279,6 +8712,93 @@
 
       if (last < text.length) out.push(document.createTextNode(text.slice(last)));
       return out.length ? out : [document.createTextNode(text)];
+    },
+
+    // The client half of `Leaf.References`: a block leaving hybrid source
+    // form draws footnote markers, link reference definitions and
+    // reference-style links the way the server does on load, so they keep
+    // their source form (#13, #16). `text` is one line of a block. Escaped
+    // brackets arrive masked and match nothing here.
+    _LINK_DEF_RE:
+      /^ {0,3}\[((?:[^\]\\\n]|\\.)+)\]:[ \t]*(<[^>\n]*>|\S+)(?:[ \t]+("[^"\n]*"|'[^'\n]*'|\([^)\n]*\)))?[ \t]*$/,
+
+    _textWithReferences: function (text) {
+      if (!text || text.indexOf("[") === -1) return text ? [document.createTextNode(text)] : [];
+
+      var def = text.match(this._LINK_DEF_RE);
+      if (def && def[1].charAt(0) !== "^") {
+        return [this._mdChip("span", "leaf-link-def", text.trim(), text.trim())];
+      }
+
+      var out = [];
+      var rest = text;
+      var fdef = rest.match(/^ {0,3}\[\^([^\]\s]+)\]:/);
+      if (fdef) {
+        out.push(this._mdChip("span", "leaf-footnote-def", fdef[0].trim(), fdef[1]));
+        rest = rest.slice(fdef[0].length);
+      }
+
+      var defs = this._linkDefinitions();
+      var re = /\[\^([^\]\s]+)\](?!:)|(!?)\[((?:[^\[\]\\\n]|\\.)*)\](?:\[((?:[^\[\]\\\n]|\\.)*)\])?(?![(:])/g;
+      var last = 0;
+      var m;
+      while ((m = re.exec(rest)) !== null) {
+        var node = null;
+        if (m[1] !== undefined) {
+          node = this._mdChip("sup", "leaf-footnote-ref", m[0], m[1]);
+        } else if (!m[2] && !(m.index > 0 && rest.charAt(m.index - 1) === "]")) {
+          var form = m[4] === undefined ? "shortcut" : m[4] === "" ? "collapsed" : "full";
+          var label = form === "full" ? m[4] : m[3];
+          var found = defs[this._refLabel(label)];
+          if (found && (form !== "shortcut" || m[3] !== "")) {
+            node = document.createElement("a");
+            node.setAttribute("href", found.href);
+            node.setAttribute("data-leaf-ref", label);
+            node.setAttribute("data-leaf-ref-form", form);
+            node.setAttribute("data-leaf-ref-href", found.href);
+            if (found.title) node.setAttribute("title", found.title);
+            node.textContent = m[3];
+          }
+        }
+        if (!node) continue;
+        if (m.index > last) out.push(document.createTextNode(rest.slice(last, m.index)));
+        out.push(node);
+        last = m.index + m[0].length;
+      }
+      if (last < rest.length) out.push(document.createTextNode(rest.slice(last)));
+      return out.length ? out : [document.createTextNode(text)];
+    },
+
+    _mdChip: function (tag, cls, raw, label) {
+      var el = document.createElement(tag);
+      el.className = cls;
+      el.setAttribute("contenteditable", "false");
+      el.setAttribute("data-leaf-md", raw);
+      el.textContent = label;
+      return el;
+    },
+
+    _refLabel: function (label) {
+      return String(label).trim().replace(/\s+/g, " ").toLowerCase();
+    },
+
+    // The document's link reference definitions, by normalized label — read
+    // from the definition chips, the same source the server resolved from.
+    _linkDefinitions: function () {
+      var defs = {};
+      if (!this._visualEl) return defs;
+      var chips = this._visualEl.querySelectorAll(".leaf-link-def[data-leaf-md]");
+      for (var i = 0; i < chips.length; i++) {
+        var m = chips[i].getAttribute("data-leaf-md").match(this._LINK_DEF_RE);
+        if (!m) continue;
+        var key = this._refLabel(m[1]);
+        if (defs[key]) continue;
+        var dest = m[2].charAt(0) === "<" ? m[2].slice(1, -1) : m[2];
+        // The href as the server's renderer writes it (`a b` → `a%20b`).
+        var href = /\s/.test(dest) ? encodeURI(dest) : dest;
+        defs[key] = { href: href, title: m[3] ? m[3].slice(1, -1) : "" };
+      }
+      return defs;
     },
 
     // `@[type:id|Label]` / `#[type:id|Label]` → an "@Label" chip, when the host
@@ -12987,6 +13507,17 @@
       );
       var sourceText = trace.source;
       var cursorOffset = trace.cursorOffset;
+      // A selection, not a caret: remember where it ends too, so a rebuild
+      // (a toolbar format, a marker reveal) hands back the same selection
+      // instead of collapsing it to its start.
+      var selEndOffset = -1;
+      if (!range.collapsed && this._sourceBlock.contains(range.endContainer)) {
+        selEndOffset = this._serializeBlockInline(
+          this._sourceBlock,
+          range.endContainer,
+          range.endOffset
+        ).cursorOffset;
+      }
       var scan;
       if (this._sourceBlock.tagName.toLowerCase() === "li") {
         // The leading `- ` / `N. ` (plus an optional `[ ] ` / `[x] `
@@ -13068,7 +13599,12 @@
       var activeKey = outermost ? outermost.start + "-" + outermost.end : "";
       var edited =
         this._lastSourceStateKey != null && sourceText !== this._lastSourceText;
-      if (activePath.length > 0 && activeKey !== this._activeMatchKey && !edited) {
+      if (
+        activePath.length > 0 &&
+        activeKey !== this._activeMatchKey &&
+        !edited &&
+        selEndOffset < 0
+      ) {
         var innermost = activePath[activePath.length - 1];
         var innerOpen = innermost.openLen != null
           ? innermost.openLen
@@ -13214,6 +13750,17 @@
             var newRange = document.createRange();
             newRange.setStart(caretTarget.node, caretTarget.offset);
             newRange.collapse(true);
+            var endTarget =
+              selEndOffset > cursorOffset
+                ? this._sourceTextPosition(this._sourceBlock, selEndOffset, false)
+                : null;
+            if (endTarget) {
+              var startTarget =
+                this._sourceTextPosition(this._sourceBlock, cursorOffset, true) ||
+                caretTarget;
+              newRange.setStart(startTarget.node, startTarget.offset);
+              newRange.setEnd(endTarget.node, endTarget.offset);
+            }
             sel.removeAllRanges();
             sel.addRange(newRange);
           }
@@ -13628,12 +14175,29 @@
             linkDepth++;
             if (self._hasMarkerChildren(c)) {
               walk(c);
+            } else if (refLinkMarkdown(c, "") !== null) {
+              // A reference-style link keeps its form (#16); its label
+              // part is markup, like `](url)` is for an inline one.
+              var refTail = refLinkMarkdown(c, "").slice(1);
+              pushMarker("[");
+              walk(c);
+              pushMarker(refTail);
             } else {
               pushMarker("[");
               walk(c);
               pushMarker("](" + href + ")");
             }
             linkDepth--;
+            continue;
+          }
+
+          // A footnote marker or link definition chip: its source (#13, #16).
+          if (c.hasAttribute && c.hasAttribute("data-leaf-md")) {
+            if (c === cursorNode || (c.contains && c.contains(cursorNode))) {
+              noteCursor(source.length);
+            }
+            source += c.getAttribute("data-leaf-md");
+            prevWasBr = false;
             continue;
           }
 
@@ -14054,6 +14618,295 @@
         document.msFullscreenElement || null;
     },
 
+    // =====================================================================
+    // Bookmarks: a delayed edit to a passage the writer chose (#15)
+    // =====================================================================
+    //
+    // A host action (a `toolbar_extra` button) can take a while to answer —
+    // a proofreading proposal, say — and the writer keeps working meanwhile.
+    // The bookmark is the selection as a range of the document's markdown,
+    // with the document it was taken from. Every content push moves it past
+    // edits made elsewhere and marks it stale when an edit touches it, so a
+    // later `apply_bookmark` either replaces exactly that passage, or
+    // reports a conflict and changes nothing.
+
+    _BOOKMARK_LIMIT: 20,
+
+    _createBookmark: function () {
+      var range = this._selectionMarkdownRange();
+      if (!range) return null;
+      if (!this._bookmarks) this._bookmarks = {};
+      this._bookmarkSeq = (this._bookmarkSeq || 0) + 1;
+      var id = "bm-" + this._bookmarkSeq + "-" + Math.random().toString(36).slice(2, 8);
+      var mark = {
+        id: id,
+        snapshot: range.markdown,
+        start: range.start,
+        end: range.end,
+        selected: range.markdown.slice(range.start, range.end),
+        stale: false
+      };
+      this._bookmarks[id] = mark;
+      // Oldest first out: a host that never answers does not grow this.
+      var ids = Object.keys(this._bookmarks);
+      if (ids.length > this._BOOKMARK_LIMIT) delete this._bookmarks[ids[0]];
+      return mark;
+    },
+
+    // The selection as offsets into `_currentMarkdown()`. A textarea's are
+    // its own; in the visual surface two private-use characters are put at
+    // the selection's ends in a copy of the DOM, the copy is serialized, and
+    // where they land is the answer — the same serializer, so the same
+    // escaping and the same block joins. Null when there is no selection in
+    // the editor, or when the marks changed the serialization (they never
+    // should: they are not punctuation).
+    _selectionMarkdownRange: function () {
+      if (this._mode === "html") return null;
+      var md = this._currentMarkdown();
+
+      if (this._mode === "markdown") {
+        var ta = this._getMarkdownTextarea();
+        if (!ta) return null;
+        return { markdown: md, start: ta.selectionStart, end: ta.selectionEnd };
+      }
+
+      var root = this._visualEl;
+      var sel = window.getSelection();
+      if (!root || !sel || !sel.rangeCount) return null;
+      var r = sel.getRangeAt(0);
+      if (!root.contains(r.startContainer) || !root.contains(r.endContainer)) return null;
+
+      function path(node) {
+        var p = [];
+        while (node && node !== root) {
+          p.unshift(Array.prototype.indexOf.call(node.parentNode.childNodes, node));
+          node = node.parentNode;
+        }
+        return p;
+      }
+      var clone = root.cloneNode(true);
+      function at(p) {
+        var n = clone;
+        for (var i = 0; i < p.length; i++) n = n.childNodes[p[i]];
+        return n;
+      }
+      function mark(node, offset, ch) {
+        if (node.nodeType === Node.TEXT_NODE) {
+          node.insertData(offset, ch);
+        } else {
+          node.insertBefore(document.createTextNode(ch), node.childNodes[offset] || null);
+        }
+      }
+      var A = "";
+      var B = "";
+      // The end first: a mark inserted before it in the same node would
+      // move its offset.
+      mark(at(path(r.endContainer)), r.endOffset, B);
+      mark(at(path(r.startContainer)), r.startOffset, A);
+
+      var marked = htmlToMarkdown(clone.innerHTML);
+      var a = marked.indexOf(A);
+      var b = marked.indexOf(B);
+      if (a < 0 || b < 0 || b < a) return null;
+      var start = a;
+      var end = b - 1;
+      if (marked.replace(A, "").replace(B, "") !== md) return null;
+      return { markdown: md, start: start, end: end };
+    },
+
+    // Move every bookmark from the document it last saw to `markdown`. One
+    // edited region (the common prefix and suffix tell where): before the
+    // passage, it shifts; after, nothing; through it, the bookmark is stale.
+    // A caret bookmark with text typed exactly at it moves past that text.
+    _trackBookmarks: function (markdown) {
+      if (!this._bookmarks) return;
+      for (var id in this._bookmarks) {
+        var b = this._bookmarks[id];
+        if (b.stale || b.snapshot === markdown) continue;
+        var old = b.snapshot;
+        var max = Math.min(old.length, markdown.length);
+        var p = 0;
+        while (p < max && old.charCodeAt(p) === markdown.charCodeAt(p)) p++;
+        var sfx = 0;
+        while (
+          sfx < max - p &&
+          old.charCodeAt(old.length - 1 - sfx) === markdown.charCodeAt(markdown.length - 1 - sfx)
+        ) {
+          sfx++;
+        }
+        var oldEnd = old.length - sfx;
+        var delta = markdown.length - old.length;
+        if (oldEnd <= b.start) {
+          b.start += delta;
+          b.end += delta;
+        } else if (p >= b.end) {
+          // After the passage: it stays where it is.
+        } else {
+          b.stale = true;
+        }
+        b.snapshot = markdown;
+      }
+    },
+
+    // `send_update(Leaf, action: :apply_bookmark, bookmark: id, markdown: md)`.
+    // Replaces the passage with `replacement` as one undoable edit, through
+    // the ordinary change push, and tells the host how it went:
+    // `{:leaf_bookmark, %{bookmark: id, status: :applied | :conflict |
+    // :unknown | :unsupported}}`. Visual and hybrid need the server to draw
+    // the new document; if the writer typed while it did, the passage is
+    // found again and the render asked for once more.
+    _applyBookmark: function (id, replacement, attempt) {
+      var self = this;
+      var report = function (status) {
+        if (self._bookmarks) delete self._bookmarks[id];
+        self.pushEventTo(self.el, "bookmark_result", { bookmark: id, status: status });
+      };
+      var b = this._bookmarks && this._bookmarks[id];
+      if (!b) return report("unknown");
+      if (this._mode === "html" || this._readonly) return report("unsupported");
+      if (this._mode === "hybrid") this._exitAllSourceMode();
+
+      var cur = this._currentMarkdown();
+      this._trackBookmarks(cur);
+      if (b.stale || cur.slice(b.start, b.end) !== b.selected) return report("conflict");
+
+      if (this._mode === "markdown") {
+        var ta = this._getMarkdownTextarea();
+        if (!ta) return report("unsupported");
+        this._historyCaptureNow("bookmark");
+        // "preserve": the writer's caret stays on its text — before the
+        // passage untouched, after it shifted, inside it at its end.
+        ta.setRangeText(replacement, b.start, b.end, "preserve");
+        this._historyCaptureNow("bookmark");
+        this._syncFormInput(ta.value);
+        this._debouncedPushMarkdownChange(ta.value);
+        this._updateCounts();
+        return report("applied");
+      }
+
+      var next = cur.slice(0, b.start) + replacement + cur.slice(b.end);
+      this.pushEventTo(this.el, "bookmark_render", { markdown: next }, function (reply) {
+        if (!self._bookmarks || self._bookmarks[id] !== b) return;
+        if (self._currentMarkdown() !== cur) {
+          // The writer typed while the server drew it: start over.
+          if (attempt < 3) return self._applyBookmark(id, replacement, attempt + 1);
+          return report("conflict");
+        }
+        self._replaceVisualDocument((reply && reply.html) || "<p><br></p>");
+        report("applied");
+      });
+    },
+
+    // The whole visual document replaced as one undoable edit, with the
+    // writer's caret kept on its text: what changed is the stretch between
+    // the old and new text's common prefix and suffix, and a caret past it
+    // moves by the difference.
+    _replaceVisualDocument: function (html) {
+      var root = this._visualEl;
+      var sel = this._historySelection();
+      var oldText = root.textContent;
+
+      this._historyCaptureNow("bookmark");
+      root.innerHTML = html;
+      this._normalizeRenderedHtml(root);
+      this._ensureListItemPlaceholders(root);
+      this._resolveWikiLinks();
+      this._sourceBlock = null;
+      this._dragHandleBlock = null;
+
+      var newText = root.textContent;
+      var max = Math.min(oldText.length, newText.length);
+      var p = 0;
+      while (p < max && oldText.charCodeAt(p) === newText.charCodeAt(p)) p++;
+      var sfx = 0;
+      while (
+        sfx < max - p &&
+        oldText.charCodeAt(oldText.length - 1 - sfx) === newText.charCodeAt(newText.length - 1 - sfx)
+      ) {
+        sfx++;
+      }
+      var oldEnd = oldText.length - sfx;
+      var newEnd = newText.length - sfx;
+      var move = function (o) {
+        if (o <= p) return o;
+        if (o >= oldEnd) return o + (newEnd - oldEnd);
+        return newEnd;
+      };
+      if (sel && document.activeElement === root) {
+        this._historyRestoreSelection(
+          { mode: this._mode, selection: { start: move(sel.start), end: move(sel.end) } },
+          root
+        );
+      }
+
+      this._historyCaptureNow("bookmark");
+      this._updateCounts();
+      this._debouncedPushVisualChange();
+    },
+
+    // The writer's appearance (#12): `data-appearance`, the JSON of
+    // `Leaf.Appearance.normalize/1`, applied to the writing surfaces — the
+    // visual surface and the two source textareas — as inline style
+    // properties through CSSOM, which a strict style policy allows. Only
+    // the text reflows: no content changes, so the caret, the selection
+    // and the dirty state stay as they were. Runs on mount and after every
+    // patch — every patch, because a patch of a textarea the server renders
+    // drops the style properties set on it. Setting an unchanged value
+    // costs no layout.
+    _applyAppearance: function () {
+      var raw = this.el.dataset.appearance || "{}";
+      var a;
+      try {
+        a = JSON.parse(raw) || {};
+      } catch (_) {
+        a = {};
+      }
+
+      var surfaces = [
+        this.el.querySelector("[data-editor-visual]"),
+        this._getMarkdownTextarea && this._getMarkdownTextarea(),
+        this._getHtmlTextarea && this._getHtmlTextarea()
+      ];
+
+      for (var i = 0; i < surfaces.length; i++) {
+        var el = surfaces[i];
+        if (!el) continue;
+        var st = el.style;
+        // The surface's own side padding, read once before any column width
+        // is applied, is the least it keeps.
+        if (!el._leafBasePad) {
+          st.removeProperty("padding-left");
+          st.removeProperty("padding-right");
+          var cs = window.getComputedStyle(el);
+          el._leafBasePad = {
+            left: cs.paddingLeft || "0px",
+            right: cs.paddingRight || "0px"
+          };
+        }
+        this._setStyle(st, "font-family", a.font_family);
+        this._setStyle(st, "font-size", a.font_size);
+        this._setStyle(st, "line-height", a.line_height);
+        // The column: a maximum width for the text, centred, made from side
+        // padding so the scrollbar stays at the editor's edge and the
+        // toolbar keeps its width. `max()` keeps at least the default
+        // padding, so on a screen narrower than the column nothing grows
+        // and nothing scrolls sideways.
+        if (a.column_width) {
+          var half = "calc((100% - " + a.column_width + ") / 2)";
+          st.setProperty("padding-left", "max(" + el._leafBasePad.left + ", " + half + ")");
+          st.setProperty("padding-right", "max(" + el._leafBasePad.right + ", " + half + ")");
+        } else {
+          st.removeProperty("padding-left");
+          st.removeProperty("padding-right");
+        }
+      }
+    },
+
+    _setStyle: function (style, prop, value) {
+      if (value) style.setProperty(prop, value);
+      else style.removeProperty(prop);
+    },
+
     // Reflect `document.fullscreenElement` into our DOM. Called from the
     // `fullscreenchange` listener attached in `mounted`.
     _syncFullscreenState: function () {
@@ -14166,7 +15019,18 @@
       // Nothing changed — a toolbar action that was a no-op, or a second
       // capture for the same keystroke. Refresh the selection so undo still
       // returns the caret to where it most recently was.
-      if (top && top.mode === this._mode && top.content === content) {
+      //
+      // "Changed" is the document, not its markup: in hybrid mode the caret
+      // entering a block redraws it in source form, which is different HTML
+      // for the same markdown. Counted as an edit, it became an extra step
+      // that the next undo spent restoring the same text — undo after a
+      // bookmark apply (#15) "did nothing" the first time.
+      var markdown = this._historyMarkdown(content);
+      if (
+        top &&
+        top.mode === this._mode &&
+        (top.content === content || (markdown !== undefined && top.markdown === markdown))
+      ) {
         top.selection = this._historySelection();
         return;
       }
@@ -14179,6 +15043,7 @@
       this._history.push({
         mode: this._mode,
         content: content,
+        markdown: markdown,
         selection: this._historySelection(),
         reason: reason || "edit"
       });
@@ -14191,6 +15056,18 @@
 
       this._historyIndex = this._history.length - 1;
       this._updateToolbarState();
+    },
+
+    // The markdown a visual snapshot stands for, to tell a real edit from a
+    // redraw. Undefined where it cannot be read — then only identical HTML
+    // counts as unchanged, as before.
+    _historyMarkdown: function (content) {
+      if (this._mode === "markdown" || this._mode === "html") return content;
+      try {
+        return htmlToMarkdown(content);
+      } catch (_) {
+        return undefined;
+      }
     },
 
     _historyCanUndo: function () {
@@ -14479,6 +15356,19 @@
       // diff against the post-action set to find the newly inserted one.
       // More reliable than guessing from post-action selection state.
       var preSnapshot = this._snapshotFormattingElements();
+
+      // A selection in a hybrid source block toggles the markdown markers;
+      // one inside a single bold/italic/strike wrapper is unwrapped by Leaf.
+      if (
+        (action === "bold" || action === "italic" || action === "strike") &&
+        !(action === "bold" && this._isInsideHeading()) &&
+        this._toggleInlineFormat(action)
+      ) {
+        if (!this._refreshHybridSourceBlockAfterToolbarAction()) {
+          this._debouncedPushVisualChange();
+        }
+        return;
+      }
 
       switch (action) {
         case "bold":
@@ -17243,6 +18133,14 @@
 
     _execSelectionAction: function (action) {
       var self = this;
+      if (
+        (action === "bold" || action === "italic") &&
+        !(action === "bold" && this._isInsideHeading()) &&
+        this._toggleInlineFormat(action)
+      ) {
+        this._syncSelectionToolbarState();
+        return;
+      }
       if (action === "bold") {
         document.execCommand("bold", false, null);
       } else if (action === "italic") {
@@ -18977,6 +19875,8 @@
           // A new document: its predecessor's steps are not reachable from it,
           // so keeping them would let undo resurrect replaced content.
           this._historyReset();
+          // Nor are its bookmarks: applying one reports `unknown`.
+          this._bookmarks = {};
           var content = payload.content || "";
           var html = payload.html || "<p><br></p>";
 
@@ -19032,6 +19932,14 @@
           if (payload.mark_saved !== false) {
             this._savedContent = this._currentMarkdown();
           }
+          break;
+
+        case "apply_bookmark":
+          this._applyBookmark(payload.bookmark, payload.markdown || "", 0);
+          break;
+
+        case "discard_bookmark":
+          if (this._bookmarks) delete this._bookmarks[payload.bookmark];
           break;
 
         case "set_mode":
