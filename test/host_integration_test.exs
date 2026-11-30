@@ -87,6 +87,28 @@ defmodule Leaf.HostIntegrationTest do
     end
   end
 
+  describe "mark_saved" do
+    test "without content, the client baselines on what it holds" do
+      assert {:ok, updated} = Leaf.update(%{action: :mark_saved}, socket(preserve_tags: []))
+
+      assert last_command(updated) == %{action: "mark_saved"}
+    end
+
+    test "with content, the client is told which text was saved" do
+      assert {:ok, updated} =
+               Leaf.update(%{action: :mark_saved, content: "# saved"}, socket(preserve_tags: []))
+
+      assert last_command(updated) == %{action: "mark_saved", content: "# saved"}
+    end
+
+    test "an empty string is a snapshot too" do
+      assert {:ok, updated} =
+               Leaf.update(%{action: :mark_saved, content: ""}, socket(preserve_tags: []))
+
+      assert %{content: ""} = last_command(updated)
+    end
+  end
+
   describe "toolbar_extra" do
     test "buttons collapse into the overflow menu by default" do
       html = editor_html(content: "", toolbar_extra: [%{id: "hero", label: "Hero"}])

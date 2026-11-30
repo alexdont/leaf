@@ -518,6 +518,11 @@ send_update(Leaf, id: "my-editor", action: :flush, ref: "save-42")
 # Mark the current content as the clean baseline
 send_update(Leaf, id: "my-editor", action: :mark_saved)
 
+# Or mark the text you actually stored — the markdown of the `:leaf_flushed`
+# / `:leaf_changed` you persisted, unmodified. Anything typed since that
+# snapshot stays unsaved, so `protect_navigation` still prompts for it.
+send_update(Leaf, id: "my-editor", action: :mark_saved, content: markdown)
+
 # Focus the editor, caret inside the last block's text (`at: :start` for the
 # first). For a focus that must happen inside a tap — a phone only raises its
 # keyboard then — call `el.leafFocus({at: "end"})` on the editor's element

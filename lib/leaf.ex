@@ -351,6 +351,16 @@ defmodule Leaf do
   `mark_saved: false` to keep the old baseline (i.e. treat the new content
   as unsaved work).
 
+  `:mark_saved` takes the editor's current content as the saved baseline.
+  A host that saves asynchronously should say what it saved instead:
+
+      send_update(Leaf, id: "my-editor", action: :mark_saved, content: markdown)
+
+  where `markdown` is the text of the `{:leaf_flushed, …}` or
+  `{:leaf_changed, …}` it stored, unmodified. Whatever was typed after that
+  snapshot still counts as unsaved, so `protect_navigation` keeps prompting
+  until it is saved too.
+
   ## JS Setup
 
   Add to your app.js:
@@ -994,8 +1004,17 @@ defmodule Leaf do
     {:ok, push_event(socket, "leaf-command:#{socket.assigns.id}", %{action: "focus", at: at})}
   end
 
-  def update(%{action: :mark_saved}, socket) do
-    {:ok, push_event(socket, "leaf-command:#{socket.assigns.id}", %{action: "mark_saved"})}
+  # With `content`, the client takes that text as its saved baseline, not
+  # whatever the editor holds when the command arrives — so an edit made
+  # while the host was writing stays unsaved.
+  def update(%{action: :mark_saved} = assigns, socket) do
+    payload =
+      case Map.get(assigns, :content) do
+        content when is_binary(content) -> %{action: "mark_saved", content: content}
+        _ -> %{action: "mark_saved"}
+      end
+
+    {:ok, push_event(socket, "leaf-command:#{socket.assigns.id}", payload)}
   end
 
   def update(assigns, socket) do

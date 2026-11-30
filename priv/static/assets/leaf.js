@@ -19091,7 +19091,15 @@
           break;
 
         case "mark_saved":
-          this._savedContent = this._currentMarkdown();
+          // With `content`, the baseline is the text the host says it
+          // stored — normally the markdown of a `flushed` or
+          // `content_changed` it persisted — not whatever the editor holds
+          // by the time the acknowledgment arrives. Anything typed while
+          // the host was writing therefore still reads as unsaved.
+          this._savedContent =
+            typeof payload.content === "string"
+              ? payload.content
+              : this._currentMarkdown();
           break;
       }
     },
