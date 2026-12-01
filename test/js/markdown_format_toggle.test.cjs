@@ -216,10 +216,8 @@ test("a single `*` is not mistaken for half of a `**`", { skip: dom.skip }, () =
 
 test("a code block still wraps the selection in a fence", { skip: dom.skip }, () => {
   const t = textarea("x", 0, 1);
-  t.ed._registerMarkdownHelpers();
   t.act("codeBlock");
-  assert.equal(t.ta.value, "```\nx\n```");
-  delete window.markdownFormat_test_editor_markdown;
+  assert.equal(t.ta.value, "```\nx\n```\n");
   t.cleanup();
 });
 

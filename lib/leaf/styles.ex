@@ -516,6 +516,20 @@ defmodule Leaf.Styles do
       }
     }
 
+    /* Undo and redo on the phone row need room for two more touch targets;
+       under 400px they are rows of the "…" menu instead. */
+    @container leaf-editor (max-width: 400px) {
+      [data-mobile-history] {
+        display: none !important;
+      }
+    }
+
+    @container leaf-editor (min-width: 400.02px) {
+      [data-mobile-history-menu] {
+        display: none !important;
+      }
+    }
+
     /* Hybrid mode (Obsidian-style live preview): per-char contenteditable=false
        spans inserted by the JS hook around markdown delimiters when the
        cursor is inside a formatted element. Faded so they look like a

@@ -814,6 +814,12 @@
     "}",
     // The mobile menus are <details>; remove the default disclosure marker
     // so the summary renders as a plain button.
+    // The current entry of a menu (the mode in use, the heading level the
+    // caret is in) is marked; a toolbar button's own "on" look does not
+    // reach a menu row.
+    "[data-leaf-menu] li > .btn-active {",
+    "  background-color: color-mix(in oklab, currentColor 14%, transparent);",
+    "}",
     "[data-mobile-toolbar] summary { list-style: none; }",
     "[data-mobile-toolbar] summary::-webkit-details-marker { display: none; }",
 
@@ -1017,6 +1023,251 @@
     if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
       document.fonts.ready.then(precompactToolbars);
     }
+  }
+
+  // =========================================================================
+  // The caret across a mode switch
+  // =========================================================================
+  //
+  // The four surfaces hold the same document in three shapes: rendered DOM
+  // (visual, hybrid), markdown source and HTML source. A caret is carried from
+  // one to the next by the text it sits in. Each shape is reduced to its
+  // "units", the characters a reader sees (no whitespace, no markup, entities
+  // and escapes decoded), and the units of the source shape are lined up with
+  // the plain ones. A position is `{ k, fwd }`: `k` units come before it, and
+  // `fwd` says it belongs to the next unit rather than the last one (it sat
+  // after whitespace or a block boundary, at the start of a word or a line).
+
+  var CARET_SPACE = /[\s​﻿]/;
+  var CARET_BLOCK = /^(P|DIV|H[1-6]|LI|UL|OL|BLOCKQUOTE|PRE|TABLE|TR|TD|TH|HR|BR|DT|DD|FIGURE|FIGCAPTION)$/;
+  // How far ahead a source character may be looked for. Markup between two
+  // letters is short; a letter the other side lacks is not looked for past
+  // this, so it can never pull the alignment far off.
+  var CARET_LOOKAHEAD = 64;
+
+  var caretEntityEl = null;
+  function caretDecodeEntity(entity) {
+    if (!caretEntityEl) caretEntityEl = document.createElement("div");
+    caretEntityEl.innerHTML = entity;
+    return caretEntityEl.textContent;
+  }
+
+  function caretMatchAt(re, text, i) {
+    re.lastIndex = i;
+    var m = re.exec(text);
+    return m ? m[0].length : 0;
+  }
+
+  var CARET_ENTITY = /&(?:#[0-9]+|#[xX][0-9A-Fa-f]+|[A-Za-z][A-Za-z0-9]*);/y;
+
+  function caretPushEntity(units, text, i, len) {
+    var ch = caretDecodeEntity(text.substr(i, len));
+    if (ch.length === 1 && !CARET_SPACE.test(ch)) units.push({ i: i, e: i + len, ch: ch });
+  }
+
+  // Markdown source: syntax that never reaches the page is skipped outright
+  // (link and image targets, fence lines, inline tags); the markers that are
+  // left (`*`, `#`, `-`, …) simply find no partner when lined up.
+  function caretMarkdownUnits(md) {
+    var units = [];
+    var n = md.length;
+    var i = 0;
+    var lineStart = true;
+    var fence = /[ \t]*(?:`{3,}|~{3,})[^\n]*/y;
+    var image = /!\[[^\]\n]*\]\([^)\n]*\)/y;
+    var target = /\]\([^)\n]*\)/y;
+    var autolink = /<[A-Za-z][A-Za-z0-9+.-]*:[^>\s]*>/y;
+    var tag = /<!--[\s\S]*?-->|<\/?[A-Za-z][^>\n]*>/y;
+    var len;
+
+    while (i < n) {
+      var c = md.charAt(i);
+      if (c === "\n") {
+        i++;
+        lineStart = true;
+        continue;
+      }
+      if (lineStart && (len = caretMatchAt(fence, md, i))) {
+        i += len;
+        continue;
+      }
+      lineStart = false;
+      if (CARET_SPACE.test(c)) {
+        i++;
+      } else if (c === "\\" && i + 1 < n && /[!-\/:-@\[-`{-~]/.test(md.charAt(i + 1))) {
+        units.push({ i: i, e: i + 2, ch: md.charAt(i + 1) });
+        i += 2;
+      } else if (c === "!" && (len = caretMatchAt(image, md, i))) {
+        i += len;
+      } else if (c === "]" && (len = caretMatchAt(target, md, i))) {
+        i += len;
+      } else if (c === "<" && (len = caretMatchAt(autolink, md, i))) {
+        for (var a = i + 1; a < i + len - 1; a++) units.push({ i: a, e: a + 1, ch: md.charAt(a) });
+        i += len;
+      } else if (c === "<" && (len = caretMatchAt(tag, md, i))) {
+        i += len;
+      } else if (c === "&" && (len = caretMatchAt(CARET_ENTITY, md, i))) {
+        caretPushEntity(units, md, i, len);
+        i += len;
+      } else {
+        units.push({ i: i, e: i + 1, ch: c });
+        i++;
+      }
+    }
+    return units;
+  }
+
+  // HTML source: tags and comments are skipped, entities decoded.
+  function caretHtmlUnits(html) {
+    var units = [];
+    var n = html.length;
+    var i = 0;
+    var tag = /<!--[\s\S]*?-->|<[A-Za-z\/!?](?:"[^"]*"|'[^']*'|[^'">])*>/y;
+    var len;
+
+    while (i < n) {
+      var c = html.charAt(i);
+      if (CARET_SPACE.test(c)) {
+        i++;
+      } else if (c === "<" && (len = caretMatchAt(tag, html, i))) {
+        i += len;
+      } else if (c === "&" && (len = caretMatchAt(CARET_ENTITY, html, i))) {
+        caretPushEntity(units, html, i, len);
+        i += len;
+      } else {
+        units.push({ i: i, e: i + 1, ch: c });
+        i++;
+      }
+    }
+    return units;
+  }
+
+  // Rendered text: marker decorations (hybrid) and atomic chips are not
+  // places a caret goes, and are left out.
+  var CARET_SKIP_SELECTOR = ".leaf-syntax-decoration, [contenteditable='false']";
+
+  function caretWalker(root, whatToShow) {
+    return document.createTreeWalker(root, whatToShow, {
+      acceptNode: function (node) {
+        if (node.nodeType === 1 && node.matches(CARET_SKIP_SELECTOR)) {
+          return NodeFilter.FILTER_REJECT;
+        }
+        return NodeFilter.FILTER_ACCEPT;
+      },
+    });
+  }
+
+  function caretVisualUnits(root) {
+    var units = [];
+    var walker = caretWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+    var node;
+    while ((node = walker.nextNode())) {
+      if (node.nodeType !== 3) continue;
+      var text = node.nodeValue;
+      for (var o = 0; o < text.length; o++) {
+        var ch = text.charAt(o);
+        if (!CARET_SPACE.test(ch)) units.push({ node: node, o: o, ch: ch });
+      }
+    }
+    return units;
+  }
+
+  // The `{ k, fwd }` of the point (`node`, `offset`) in rendered text.
+  function caretVisualPos(root, node, offset) {
+    var probe = document.createRange();
+    probe.setStart(node, offset);
+    probe.collapse(true);
+    var k = 0;
+    var gap = true;
+    var walker = caretWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+    var cur;
+
+    while ((cur = walker.nextNode())) {
+      if (cur !== node && probe.comparePoint(cur, 0) >= 0) break;
+      if (cur.nodeType === 1) {
+        if (CARET_BLOCK.test(cur.tagName)) gap = true;
+        continue;
+      }
+      var text = cur.nodeValue;
+      var end = cur === node ? Math.min(offset, text.length) : text.length;
+      for (var j = 0; j < end; j++) {
+        if (CARET_SPACE.test(text.charAt(j))) {
+          gap = true;
+        } else {
+          k++;
+          gap = false;
+        }
+      }
+      if (cur === node) break;
+    }
+    return { k: k, fwd: gap };
+  }
+
+  // The rendered point for `pos`.
+  function caretVisualPoint(root, units, pos) {
+    if (pos.fwd && pos.k < units.length) {
+      return { node: units[pos.k].node, offset: units[pos.k].o };
+    }
+    var u = Math.min(pos.k, units.length) - 1;
+    if (u >= 0) return { node: units[u].node, offset: units[u].o + 1 };
+    var first = root.firstElementChild;
+    return { node: first || root, offset: 0 };
+  }
+
+  // Lines `rich` (source) units up with `plain` ones: map[r] is the plain
+  // index unit r stands for, or -1 for markup.
+  function caretAlign(rich, plain) {
+    var map = [];
+    var r = 0;
+    for (var p = 0; p < plain.length && r < rich.length; p++) {
+      var limit = Math.min(rich.length, r + CARET_LOOKAHEAD);
+      var q = r;
+      while (q < limit && rich[q].ch !== plain[p].ch) q++;
+      if (q === limit) continue;
+      while (r < q) map[r++] = -1;
+      map[r++] = p;
+    }
+    while (r < rich.length) map[r++] = -1;
+    return map;
+  }
+
+  function caretIdentity(units) {
+    var map = [];
+    for (var i = 0; i < units.length; i++) map.push(i);
+    return map;
+  }
+
+  // Source offset `c` → `{ k, fwd }` in the plain units. `gapRe` is what
+  // between the last unit and the caret marks it as the next word's.
+  function caretTextPos(text, units, map, c, gapRe) {
+    var last = -1;
+    for (var u = 0; u < units.length && units[u].i < c; u++) {
+      if (map[u] >= 0) last = u;
+    }
+    if (last < 0) return { k: 0, fwd: true };
+    var from = Math.min(units[last].e, c);
+    return { k: map[last] + 1, fwd: gapRe.test(text.slice(from, c)) };
+  }
+
+  // `{ k, fwd }` in the plain units → a source offset.
+  function caretTextOffset(units, map, pos) {
+    var u;
+    if (pos.fwd) {
+      for (u = 0; u < units.length; u++) {
+        if (map[u] >= pos.k) return units[u].i;
+      }
+    }
+    var best = -1;
+    for (u = 0; u < units.length; u++) {
+      if (map[u] < 0) continue;
+      if (map[u] <= pos.k - 1) best = u;
+      else break;
+    }
+    if (best >= 0) return units[best].e;
+    for (u = 0; u < units.length; u++) {
+      if (map[u] >= 0) return units[u].i;
+    }
+    return 0;
   }
 
   // =========================================================================
@@ -2458,6 +2709,7 @@
       this._registerMarkdownHelpers();
       this._setupMarkdownTextarea();
       this._setupHtmlTextarea();
+      this._setupModeCaret();
 
       // The content LiveView rendered into the page came from the server the
       // same way a sync does, so it needs the same normalising — and this is
@@ -2589,6 +2841,7 @@
             this._resolveWikiLinks();
             // DOM was replaced — old block references are stale
             this._dragHandleBlock = null;
+            this._takePendingModeCaret(["visual", "hybrid"]);
           }
         }.bind(this)
       );
@@ -2600,6 +2853,7 @@
           var ta = this._getHtmlTextarea();
           if (ta && payload.html !== undefined) {
             ta.value = payload.html;
+            this._takePendingModeCaret(["html"]);
           }
         }.bind(this)
       );
@@ -7265,6 +7519,7 @@
           self._suggestClose();
 
           var oldMode = self._mode;
+          var caretBefore = self._captureModeCaret(oldMode);
           self._syncModes(oldMode, newMode);
 
           self._mode = newMode;
@@ -7282,6 +7537,19 @@
           var compactMenu = tab.closest("[data-mode-switcher-compact]");
           if (compactMenu) compactMenu.removeAttribute("open");
 
+          // The caret goes where it was, in the new surface. Markdown only
+          // becomes the other shapes on the server, so from markdown it is
+          // placed when that answer arrives (`leaf-set-html…`).
+          self._pendingModeCaret = null;
+          var caret = self._resolveModeCaret(caretBefore);
+          if (caret) {
+            if (oldMode === "markdown") {
+              self._pendingModeCaret = { caret: caret, mode: newMode, at: Date.now() };
+            } else {
+              self._restoreModeCaret(caret, newMode);
+            }
+          }
+
           var currentMarkdown = "";
           var ta = self._getMarkdownTextarea();
           if (ta) currentMarkdown = ta.value;
@@ -7298,6 +7566,212 @@
         });
       });
     },
+
+    // -- The caret across a mode switch (see `caretMarkdownUnits`) --
+
+    // A caret is carried over only while one of the editing surfaces holds
+    // it: from the moment it is focused until focus goes somewhere outside
+    // the editor. (A mode tab, or the menu holding them, takes focus without
+    // ending it.) The rendered surface's last range is kept as well, for the
+    // window selection is the page's and may have moved on.
+    _setupModeCaret: function () {
+      var self = this;
+      this._caretSurfaceLive = false;
+      this.el.addEventListener("focusin", function (e) {
+        if (self._isCaretSurface(e.target)) self._caretSurfaceLive = true;
+      });
+      this.el.addEventListener("focusout", function (e) {
+        if (!self._visualEl || !self._visualEl.contains(e.target)) return;
+        var sel = window.getSelection();
+        if (sel.rangeCount && self._visualEl.contains(sel.anchorNode)) {
+          self._lastVisualRange = sel.getRangeAt(0).cloneRange();
+        }
+      });
+      this._listenDocument("focusin", function (e) {
+        if (!self.el.contains(e.target)) self._caretSurfaceLive = false;
+      });
+    },
+
+    _isCaretSurface: function (node) {
+      if (!node) return false;
+      if (this._visualEl && this._visualEl.contains(node)) return true;
+      return node === this._getMarkdownTextarea() || node === this._getHtmlTextarea();
+    },
+
+    _currentVisualRange: function () {
+      var root = this._visualEl;
+      var sel = window.getSelection();
+      if (sel.rangeCount && root.contains(sel.anchorNode) && root.contains(sel.focusNode)) {
+        return sel.getRangeAt(0);
+      }
+      var saved = this._lastVisualRange;
+      if (saved && saved.startContainer.isConnected && root.contains(saved.startContainer) &&
+          root.contains(saved.endContainer)) {
+        return saved;
+      }
+      return null;
+    },
+
+    // Where the caret is in `mode`'s surface, read before the switch changes
+    // anything. A hybrid block open as source is markdown text: its offsets
+    // are kept and read against the block once it is rendered again.
+    _captureModeCaret: function (mode) {
+      if (!this._caretSurfaceLive) return null;
+
+      if (mode === "markdown" || mode === "html") {
+        var ta = mode === "markdown" ? this._getMarkdownTextarea() : this._getHtmlTextarea();
+        if (!ta) return null;
+        return { kind: mode, text: ta.value, s: ta.selectionStart, e: ta.selectionEnd };
+      }
+
+      var root = this._visualEl;
+      if (!root) return null;
+      var range = this._currentVisualRange();
+      if (!range) return null;
+
+      var block = this._sourceBlock;
+      if (mode === "hybrid" && block && block.isConnected && block.contains(range.startContainer)) {
+        var s = this._textOffsetInBlock(block, range.startContainer, range.startOffset);
+        var e = block.contains(range.endContainer)
+          ? this._textOffsetInBlock(block, range.endContainer, range.endOffset)
+          : s;
+        return {
+          kind: "source",
+          before: caretVisualPos(root, block, 0).k,
+          text: block.textContent || "",
+          s: s,
+          e: e,
+        };
+      }
+
+      return {
+        kind: "visual",
+        s: caretVisualPos(root, range.startContainer, range.startOffset),
+        e: range.collapsed
+          ? null
+          : caretVisualPos(root, range.endContainer, range.endOffset),
+      };
+    },
+
+    // After the switch has written the new surface: a source block has been
+    // rendered by now, so its offsets become rendered positions.
+    _resolveModeCaret: function (caret) {
+      if (!caret || caret.kind !== "source") return caret;
+      var units = caretVisualUnits(this._visualEl);
+      var near = units.slice(caret.before, caret.before + caret.text.length + 16);
+      var md = caretMarkdownUnits(caret.text);
+      var map = caretAlign(md, near);
+      var at = function (c) {
+        var p = caretTextPos(caret.text, md, map, c, /\s/);
+        return { k: caret.before + p.k, fwd: p.fwd };
+      };
+      return {
+        kind: "visual",
+        s: at(caret.s),
+        e: caret.e === caret.s ? null : at(caret.e),
+      };
+    },
+
+    _takePendingModeCaret: function (modes) {
+      var pending = this._pendingModeCaret;
+      if (!pending) return;
+      this._pendingModeCaret = null;
+      if (modes.indexOf(pending.mode) < 0 || pending.mode !== this._mode) return;
+      if (Date.now() - pending.at > 10000) return;
+      this._restoreModeCaret(pending.caret, pending.mode);
+    },
+
+    // Puts `caret` (from `_captureModeCaret`) into `mode`'s surface, which
+    // already holds the document, and focuses it. Positions go through the
+    // rendered text when either side is rendered, through the HTML when the
+    // switch is between markdown and HTML.
+    _restoreModeCaret: function (caret, mode) {
+      if (!caret) return;
+      var root = this._visualEl;
+      var toVisual = mode === "visual" || mode === "hybrid";
+      var fromVisual = caret.kind === "visual";
+      if ((toVisual || fromVisual) && !root) return;
+
+      var plain = toVisual || fromVisual ? caretVisualUnits(root) : null;
+      var unitsOf = function (kind, text) {
+        return kind === "markdown" ? caretMarkdownUnits(text) : caretHtmlUnits(text);
+      };
+
+      var srcUnits = fromVisual ? null : unitsOf(caret.kind, caret.text);
+      var ta = null;
+      var tgtUnits = null;
+      if (!toVisual) {
+        ta = mode === "markdown" ? this._getMarkdownTextarea() : this._getHtmlTextarea();
+        if (!ta) return;
+        tgtUnits = unitsOf(mode, ta.value);
+      }
+      if (!plain) plain = caret.kind === "html" ? srcUnits : tgtUnits;
+
+      var mapFor = function (units) {
+        return units === plain ? caretIdentity(units) : caretAlign(units, plain);
+      };
+
+      var start, end;
+      if (fromVisual) {
+        start = caret.s;
+        end = caret.e || caret.s;
+      } else {
+        var srcMap = mapFor(srcUnits);
+        var gap = caret.kind === "html" ? /[\s<>]/ : /\s/;
+        start = caretTextPos(caret.text, srcUnits, srcMap, caret.s, gap);
+        end = caret.e === caret.s
+          ? start
+          : caretTextPos(caret.text, srcUnits, srcMap, caret.e, gap);
+      }
+
+      if (toVisual) {
+        var a = caretVisualPoint(root, plain, start);
+        var b = end === start ? a : caretVisualPoint(root, plain, end);
+        var range = document.createRange();
+        try {
+          range.setStart(a.node, a.offset);
+          range.setEnd(b.node, b.offset);
+        } catch (_e) {
+          return;
+        }
+        if (range.collapsed && end !== start) range.setEnd(a.node, a.offset);
+        if (root.focus) root.focus({ preventScroll: true });
+        var sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+        var holder = a.node.nodeType === 3 ? a.node.parentElement : a.node;
+        if (holder && holder.scrollIntoView) holder.scrollIntoView({ block: "nearest" });
+        return;
+      }
+
+      var tgtMap = mapFor(tgtUnits);
+      var s = caretTextOffset(tgtUnits, tgtMap, start);
+      var e = end === start ? s : caretTextOffset(tgtUnits, tgtMap, end);
+      if (e < s) e = s;
+      ta.focus({ preventScroll: true });
+      ta.setSelectionRange(s, e);
+      this._scrollTextareaCaretIntoView(ta);
+    },
+
+    // A textarea scrolls its own box to the caret; one that grows to fit
+    // has no scroll of its own, so the page is scrolled instead, to the
+    // caret's line (by the share of lines above it).
+    _scrollTextareaCaretIntoView: function (ta) {
+      var box = ta.getBoundingClientRect ? ta.getBoundingClientRect() : null;
+      if (!box || !box.height) return;
+      var total = ta.value.split("\n").length;
+      var line = ta.value.slice(0, ta.selectionStart).split("\n").length - 1;
+      var y = box.top + (ta.scrollHeight > ta.clientHeight ? 0 : (box.height * line) / Math.max(total, 1));
+      var view = window.innerHeight || document.documentElement.clientHeight;
+      if (y < 0 || y > view - 40) window.scrollBy(0, y - view / 3);
+    },
+
+    // Exposed for tests.
+    _caretMarkdownUnits: caretMarkdownUnits,
+    _caretHtmlUnits: caretHtmlUnits,
+    _caretVisualUnits: caretVisualUnits,
+    _caretVisualPos: caretVisualPos,
+    _caretAlign: caretAlign,
 
     _isModeAllowed: function (mode) {
       if (mode === "visual" && this._denyVisualMode) return false;
@@ -7509,7 +7983,29 @@
 
       var buttons = this.el.querySelectorAll("[data-toolbar-action]");
 
+      // The keys that do the same as a button, in its tooltip: "Bold
+      // (Ctrl+B)", or "(⌘B)" on Apple's.
+      var apple = /Mac|iPhone|iPad|iPod/.test(
+        (typeof navigator !== "undefined" && (navigator.platform || navigator.userAgent)) || ""
+      );
+      var hintFor = function (action) {
+        var keys = self._TOOLBAR_SHORTCUTS[action];
+        if (!keys) return null;
+        return apple
+          ? (keys.shift ? "⇧" : "") + "⌘" + keys.key
+          : "Ctrl+" + (keys.shift ? "Shift+" : "") + keys.key;
+      };
+
       buttons.forEach(function (btn) {
+        var hint = hintFor(btn.dataset.toolbarAction);
+        var title = btn.getAttribute("title");
+        if (hint && title && title.indexOf("(") === -1) {
+          btn.setAttribute("title", title + " (" + hint + ")");
+          btn.setAttribute(
+            "aria-keyshortcuts",
+            (apple ? "Meta+" : "Control+") + (self._TOOLBAR_SHORTCUTS[btn.dataset.toolbarAction].shift ? "Shift+" : "") + self._TOOLBAR_SHORTCUTS[btn.dataset.toolbarAction].key
+          );
+        }
         btn.addEventListener("mousedown", function (e) {
           e.preventDefault();
         });
@@ -7568,6 +8064,36 @@
           self._imageDropdownBackdrop = null;
         }
       };
+      // One listener on the document for every menu of the toolbar (each
+      // used to add its own): a press outside a menu closes it.
+      var outsideClosers = [];
+      self._listenDocument("mousedown", function (e) {
+        for (var oc = 0; oc < outsideClosers.length; oc++) outsideClosers[oc](e);
+      });
+      // What a screen reader is told about each menu button: that it opens
+      // a menu, and whether it is open.
+      var syncExpanded = function () {
+        dropdowns.forEach(function (cfg) {
+          var trigger = self.el.querySelector(cfg.trigger);
+          var menu = self.el.querySelector(cfg.menu);
+          if (!trigger || !menu) return;
+          trigger.setAttribute("aria-haspopup", "menu");
+          trigger.setAttribute("aria-expanded", menu.classList.contains("hidden") ? "false" : "true");
+        });
+      };
+      self._syncToolbarMenus = syncExpanded;
+      var anyMenuOpen = function () {
+        var open = dropdowns.some(function (cfg) {
+          var menu = self.el.querySelector(cfg.menu);
+          return menu && !menu.classList.contains("hidden");
+        });
+        if (compactMenu && compactMenu.hasAttribute("open")) open = true;
+        extraDetailsMenus.forEach(function (details) {
+          if (details.hasAttribute("open")) open = true;
+        });
+        if (self._imageDropdownMenu && !self._imageDropdownMenu.classList.contains("hidden")) open = true;
+        return open;
+      };
       var closeToolbarMenus = function (exceptMenu, keepImageDropdown) {
         dropdowns.forEach(function (other) {
           var otherMenu = self.el.querySelector(other.menu);
@@ -7582,7 +8108,16 @@
           if (details !== exceptMenu) details.removeAttribute("open");
         });
         if (!keepImageDropdown) closeImageDropdown();
+        syncExpanded();
       };
+      // Escape closes whichever menu is open, and nothing else then (the
+      // key keeps its other meanings — leaving fullscreen — when none is).
+      self._listenDocument("keydown", function (e) {
+        if (e.key !== "Escape" || !anyMenuOpen()) return;
+        e.preventDefault();
+        e.stopPropagation();
+        closeToolbarMenus(null);
+      });
       dropdowns.forEach(function (cfg) {
         var trigger = self.el.querySelector(cfg.trigger);
         var menu = self.el.querySelector(cfg.menu);
@@ -7593,16 +8128,24 @@
           e.preventDefault();
           closeToolbarMenus(menu);
           menu.classList.toggle("hidden");
+          syncExpanded();
         });
         menu.querySelectorAll("[data-toolbar-action]").forEach(function (btn) {
-          btn.addEventListener("click", function () { menu.classList.add("hidden"); });
-        });
-        self._listenDocument("mousedown", function (e) {
-          if (!trigger.contains(e.target) && !menu.contains(e.target)) {
+          btn.addEventListener("click", function () {
             menu.classList.add("hidden");
+            syncExpanded();
+          });
+        });
+        outsideClosers.push(function (e) {
+          if (!trigger.contains(e.target) && !menu.contains(e.target)) {
+            if (!menu.classList.contains("hidden")) {
+              menu.classList.add("hidden");
+              syncExpanded();
+            }
           }
         });
       });
+      syncExpanded();
 
       if (compactMenu && compactMenuSummary) {
         compactMenuSummary.addEventListener("mousedown", function (e) {
@@ -7622,7 +8165,7 @@
             compactMenu.removeAttribute("open");
           });
         });
-        self._listenDocument("mousedown", function (e) {
+        outsideClosers.push(function (e) {
           if (!compactMenu.contains(e.target)) {
             compactMenu.removeAttribute("open");
           }
@@ -7649,7 +8192,7 @@
             details.removeAttribute("open");
           });
         });
-        self._listenDocument("mousedown", function (e) {
+        outsideClosers.push(function (e) {
           if (!details.contains(e.target)) {
             details.removeAttribute("open");
           }
@@ -7753,6 +8296,7 @@
             ) {
               self._updateToolbarState();
               self._updateSourceBlock();
+              self._sweepSyntaxDecorations();
             } else if (document.activeElement !== self._visualEl) {
               // Cursor genuinely left the editor — re-render any open source
               // block so the user sees the rendered form. If focus is still
@@ -7794,6 +8338,25 @@
       if (!sel.isCollapsed) return;
       var newChain = this._findFormattingChainForCursor(sel);
       var oldChain = this._decoratedAncestors || [];
+
+      // Decorations on an element that is no longer remembered — a browser
+      // command rebuilt the line with a copy of it — would otherwise stay on
+      // screen after the caret has left (`**word**` in a rendered line).
+      var strays = this._visualEl.querySelectorAll("[data-leaf-syntax-decoration]");
+      if (strays.length) {
+        this._syntaxMutating = true;
+        try {
+          for (var st = 0; st < strays.length; st++) {
+            var holder = strays[st].parentNode;
+            if (!holder || /^H[1-6]$/.test(holder.tagName || "")) continue;
+            if (newChain.indexOf(holder) !== -1 || oldChain.indexOf(holder) !== -1) continue;
+            holder.removeChild(strays[st]);
+          }
+        } finally {
+          this._syntaxMutating = false;
+        }
+      }
+
       if (this._chainsEqual(oldChain, newChain)) return;
 
       var savedRange = sel.getRangeAt(0).cloneRange();
@@ -8033,6 +8596,12 @@
             chain = self._collectFormattingAncestors(newFormatting);
           }
         }
+        // A block open as source shows its markers itself; decorating a
+        // wrapper inside one doubled them (`****word****`), and the extra
+        // pair was saved as text.
+        chain = chain.filter(function (el) {
+          return !(el.closest && el.closest("[data-leaf-source]"));
+        });
         if (chain.length === 0) return;
 
         self._syntaxMutating = true;
@@ -8083,7 +8652,7 @@
     // bold. Returns false when it does not apply (no source block, a
     // collapsed caret, a selection leaving the block) — the caller then
     // falls back to the browser command.
-    _toggleSourceInline: function (delim) {
+    _toggleSourceInline: function (delim, close) {
       if (this._mode !== "hybrid") return false;
       var block = this._sourceBlock;
       if (!block || !block.isConnected || !block.hasAttribute("data-leaf-source")) {
@@ -8108,13 +8677,26 @@
       var e = Math.max(a.cursorOffset, b.cursorOffset);
 
       var body = text.slice(prefix);
-      var out = this._toggleInlineMarkdown(
-        body,
-        s - prefix,
-        e - prefix,
-        delim,
-        this._nestedInlineMatches(body, 0)
-      );
+      var out;
+      if (delim === "**" || delim === "*" || delim === "~~") {
+        out = this._toggleInlineMarkdown(
+          body,
+          s - prefix,
+          e - prefix,
+          delim,
+          this._nestedInlineMatches(body, 0)
+        );
+      } else {
+        // The pairs that cannot be mistaken for one another (`<sup>…</sup>`,
+        // `` ` ``, `||`) toggle by their text, as in markdown mode.
+        if (!body.slice(s - prefix, e - prefix).trim()) return true;
+        var pair = this._togglePairText(body, s - prefix, e - prefix, delim, close || delim);
+        out = {
+          text: body.slice(0, pair.from) + pair.text + body.slice(pair.to),
+          start: pair.selStart,
+          end: pair.selEnd
+        };
+      }
       // Nothing but whitespace selected: nothing to format. Handled, so the
       // browser's command does not wrap a lone space (`* *`).
       if (!out) return true;
@@ -8174,10 +8756,66 @@
     // selection wholly inside one rendered wrapper of the kind is unwrapped
     // here. Returns true when it handled the action.
     _toggleInlineFormat: function (kind) {
-      var delim = { bold: "**", italic: "*", strike: "~~" }[kind];
-      if (!delim) return false;
-      if (this._toggleSourceInline(delim)) return true;
-      return this._unwrapSelectedFormatting(kind);
+      var pair = this._MARKDOWN_INLINE[kind];
+      if (!pair) return false;
+      if (this._toggleSourceInline(pair[0], pair[1])) return true;
+      return this._unwrapSelectedFormatting(kind) || this._unwrapFormattingAtCaret(kind);
+    },
+
+    _FORMAT_TAGS: {
+      bold: "strong,b",
+      italic: "em,i",
+      strike: "s,del,strike",
+      superscript: "sup",
+      subscript: "sub",
+      code: "code",
+      spoiler: "span.leaf-spoiler"
+    },
+
+    // The wrapper of `kind` that holds all of the selection (or the caret),
+    // read from the text the selection covers: a selection made by wrapping
+    // a word ends just OUTSIDE the new element, and judged by its ends the
+    // word is "not code" — so Code wrapped it a second time, and the button
+    // never lit up.
+    _formatWrapper: function (kind) {
+      var tags = this._FORMAT_TAGS[kind];
+      var root = this._visualEl;
+      if (!tags || !root) return null;
+      var sel = window.getSelection();
+      if (!sel || !sel.rangeCount) return null;
+      var range = sel.getRangeAt(0);
+      if (!range.collapsed) range = this._tightenRange(range) || range;
+      function wrapperOf(node) {
+        var el = node.nodeType === 1 ? node : node.parentElement;
+        var w = el && el.closest(tags);
+        return w && root.contains(w) && w !== root ? w : null;
+      }
+      var w = wrapperOf(range.startContainer);
+      return w && wrapperOf(range.endContainer) === w ? w : null;
+    },
+
+    // Code, Spoiler, Superscript and Subscript with only a caret inside the
+    // run: the whole run loses the format (there is no selection to say
+    // which part). Bold, Italic and Strike are left to the browser, which
+    // switches the typing style instead.
+    _unwrapFormattingAtCaret: function (kind) {
+      if (kind === "bold" || kind === "italic" || kind === "strike") return false;
+      var sel = window.getSelection();
+      if (!sel || !sel.rangeCount || !sel.isCollapsed) return false;
+      var w = this._formatWrapper(kind);
+      if (!w || w.closest("[data-leaf-source]") || w.closest("pre")) return false;
+
+      this._historyCaptureNow("format");
+      var marks = w.querySelectorAll("[data-leaf-syntax-decoration]");
+      for (var i = 0; i < marks.length; i++) marks[i].remove();
+      var parent = w.parentNode;
+      while (w.firstChild) parent.insertBefore(w.firstChild, w);
+      parent.removeChild(w);
+      parent.normalize();
+      this._historyCaptureNow("format");
+      this._updateToolbarState();
+      this._visualEl.dispatchEvent(new Event("input", { bubbles: true }));
+      return true;
     },
 
     // Removing bold (italic, strike) from text that is already bold was left
@@ -8191,11 +8829,7 @@
     // that wrapper is split around the selection and the middle unwrapped,
     // with the selection kept on the same text.
     _unwrapSelectedFormatting: function (kind) {
-      var tags = {
-        bold: "strong,b",
-        italic: "em,i",
-        strike: "s,del,strike"
-      }[kind];
+      var tags = this._FORMAT_TAGS[kind];
       if (!tags || !this._visualEl) return false;
 
       var sel = window.getSelection();
@@ -8213,12 +8847,23 @@
       if (!w || wrapperOf(range.endContainer) !== w) return false;
       // A hybrid source block keeps markdown markers inside its wrappers;
       // splitting one would strand them.
-      if (
-        w.closest("[data-leaf-source]") ||
-        w.querySelector(".leaf-source-marker, [data-leaf-syntax-decoration]")
-      ) {
+      if (w.closest("[data-leaf-source]") || w.querySelector(".leaf-source-marker")) {
         return false;
       }
+      var marks = w.querySelectorAll("[data-leaf-syntax-decoration]");
+      if (marks.length) {
+        // The marker decorations hybrid shows around a selected run. The
+        // browser's command copes with them for bold, italic and strike;
+        // the other formats have no command that toggles, so the
+        // decorations go (they are redrawn from the result) and the run is
+        // unwrapped here.
+        if (kind === "bold" || kind === "italic" || kind === "strike") return false;
+        for (var m = 0; m < marks.length; m++) marks[m].remove();
+        range = this._tightenRange(sel.getRangeAt(0));
+        if (!range || range.collapsed) return false;
+      }
+      // Inline code inside a code block is the block's own element.
+      if (kind === "code" && w.closest("pre")) return false;
 
       this._historyCaptureNow("format");
 
@@ -11709,14 +12354,55 @@
       }
     },
 
-    _clearSyntaxDecoration: function () {
-      if (!this._decoratedAncestors || this._decoratedAncestors.length === 0) {
-        return;
-      }
+    // The marker decorations a toolbar action leaves around the run it
+    // formatted belong to the line the caret is on. Once the caret is on
+    // another line they go: nothing else took them off a line that was
+    // rebuilt by a browser command (a list made and unmade), and its
+    // `**word**` stayed on screen, in a rendered line, for good.
+    _sweepSyntaxDecorations: function () {
+      if (this._syntaxMutating || !this._visualEl) return;
+      var sel = window.getSelection();
+      if (!sel.rangeCount || !sel.isCollapsed) return;
+      var marks = this._visualEl.querySelectorAll("[data-leaf-syntax-decoration]");
+      if (!marks.length) return;
+      var block = this._getCurrentBlock();
       this._syntaxMutating = true;
       try {
-        for (var i = 0; i < this._decoratedAncestors.length; i++) {
-          this._removeDelimitersFrom(this._decoratedAncestors[i]);
+        for (var i = 0; i < marks.length; i++) {
+          var holder = marks[i].parentNode;
+          if (!holder || /^H[1-6]$/.test(holder.tagName || "")) continue;
+          if (block && block.contains(marks[i])) continue;
+          holder.removeChild(marks[i]);
+        }
+      } finally {
+        this._syntaxMutating = false;
+      }
+      this._decoratedAncestors = (this._decoratedAncestors || []).filter(function (el) {
+        return el.isConnected && !!el.querySelector(":scope > [data-leaf-syntax-decoration]");
+      });
+    },
+
+    _clearSyntaxDecoration: function () {
+      var tracked = this._decoratedAncestors || [];
+      // The decorated elements are remembered, but a browser command (a
+      // list made or unmade, a block reformatted) rebuilds the line with
+      // copies of them, and the decorations on the copies were never taken
+      // off: each press added another pair of `**` on screen. So whatever
+      // inline decoration is in the document goes, remembered or not.
+      // (A heading's `# ` decoration is kept by its own bookkeeping.)
+      var strays = this._visualEl
+        ? this._visualEl.querySelectorAll("[data-leaf-syntax-decoration]")
+        : [];
+      if (tracked.length === 0 && strays.length === 0) return;
+      this._syntaxMutating = true;
+      try {
+        for (var i = 0; i < tracked.length; i++) {
+          this._removeDelimitersFrom(tracked[i]);
+        }
+        for (var j = 0; j < strays.length; j++) {
+          var stray = strays[j];
+          if (!stray.parentNode || /^H[1-6]$/.test(stray.parentNode.tagName || "")) continue;
+          stray.parentNode.removeChild(stray);
         }
       } finally {
         this._syntaxMutating = false;
@@ -13805,7 +14491,9 @@
             }
 
             var homeRange = document.createRange();
-            homeRange.setStart(home, home.nodeValue ? Math.min(1, home.nodeValue.length) : 0);
+            // Past a placeholder, but before the first letter of real text:
+            // the caret at the start of "Tick" used to land on "T|ick".
+            homeRange.setStart(home, home.nodeValue.charAt(0) === "\u200B" ? 1 : 0);
             homeRange.collapse(true);
             homeSel.removeAllRanges();
             homeSel.addRange(homeRange);
@@ -15147,6 +15835,11 @@
         top.mode === this._mode &&
         (top.content === content || (markdown !== undefined && top.markdown === markdown))
       ) {
+        // The selection is an offset into THIS markup's text. Hybrid's
+        // source form of the line has its markers as characters (`**`),
+        // so the offset kept with the older, rendered markup put the caret
+        // that many characters late after an undo.
+        top.content = content;
         top.selection = this._historySelection();
         return;
       }
@@ -15476,7 +16169,7 @@
       // A selection in a hybrid source block toggles the markdown markers;
       // one inside a single bold/italic/strike wrapper is unwrapped by Leaf.
       if (
-        (action === "bold" || action === "italic" || action === "strike") &&
+        this._MARKDOWN_INLINE[action] &&
         !(action === "bold" && this._isInsideHeading()) &&
         this._toggleInlineFormat(action)
       ) {
@@ -15485,6 +16178,14 @@
         }
         return;
       }
+
+      // These rebuild the caret's line as another kind of block, and used to
+      // leave the caret at its end. It goes back to the letter it was on.
+      var blockCaret =
+        action === "bulletList" || action === "orderedList" ||
+        action === "taskList" || action === "codeBlock" || action === "blockquote"
+          ? this._captureBlockCaret()
+          : null;
 
       switch (action) {
         case "bold":
@@ -15507,6 +16208,9 @@
           break;
         case "spoiler":
           this._toggleSpoiler();
+          break;
+        case "paragraph":
+          this._toParagraph();
           break;
         case "heading1":
           this._toggleHeading("h1");
@@ -15531,12 +16235,16 @@
           // line, an editor nobody has clicked into. The native command keeps
           // the cases it is better at: selections, toggling, kind-switching.
           if (!this._insertList("ul")) {
+            this._renderSourceBlockKeepingSelection();
             document.execCommand("insertUnorderedList", false, null);
+            this._repairBlockStructure();
           }
           break;
         case "orderedList":
           if (!this._insertList("ol")) {
+            this._renderSourceBlockKeepingSelection();
             document.execCommand("insertOrderedList", false, null);
+            this._repairBlockStructure();
           }
           break;
         case "indent":
@@ -15653,10 +16361,50 @@
           break;
       }
 
+      if (blockCaret) this._restoreBlockCaret(blockCaret);
+
       this._updateToolbarState();
       this._debouncedPushVisualChange();
       if (!this._refreshHybridSourceBlockAfterToolbarAction()) {
         this._deferredSyntaxRefresh(preSnapshot);
+      }
+    },
+
+    // Where the caret (or selection) is, by the text before it, for a
+    // toolbar action that is about to rebuild its line.
+    _captureBlockCaret: function () {
+      var live = this._caretSurfaceLive;
+      this._caretSurfaceLive = true;
+      try {
+        return this._captureModeCaret(this._mode === "hybrid" ? "hybrid" : "visual");
+      } finally {
+        this._caretSurfaceLive = live;
+      }
+    },
+
+    // Puts it back on the same text — but only inside the block the action
+    // left the caret in. An action that made a NEW block (an empty list
+    // item under a table, a first item on an empty line) put the caret
+    // where typing should start, and that stands.
+    _restoreBlockCaret: function (captured) {
+      var root = this._visualEl;
+      var pos = this._resolveModeCaret(captured);
+      if (!root || !pos) return;
+      var block = this._getCurrentBlock();
+      if (!block) return;
+      var units = caretVisualUnits(root);
+      var a = caretVisualPoint(root, units, pos.s);
+      var b = pos.e ? caretVisualPoint(root, units, pos.e) : a;
+      if (!block.contains(a.node) || !block.contains(b.node)) return;
+      try {
+        var range = document.createRange();
+        range.setStart(a.node, a.offset);
+        range.setEnd(b.node, b.offset);
+        var sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+      } catch (_e) {
+        // The caret stays where the action put it.
       }
     },
 
@@ -15674,6 +16422,7 @@
       }
 
       switch (action) {
+        case "paragraph": this._markdownParagraph(); break;
         case "heading1": if (pfx) pfx("# "); break;
         case "heading2": if (pfx) pfx("## "); break;
         case "heading3": if (pfx) pfx("### "); break;
@@ -15682,15 +16431,25 @@
         case "heading6": if (pfx) pfx("###### "); break;
         case "bulletList": if (pfx) pfx("- "); break;
         case "orderedList": if (pfx) pfx("1. "); break;
-        case "indent": { var ind = window["markdownIndent_" + gid]; if (ind) ind("indent"); break; }
+        case "indent": {
+          // Only list lines indent: four spaces in front of a paragraph make
+          // it a code block.
+          var ind = window["markdownIndent_" + gid];
+          if (ind && this._markdownSelectionIsList()) ind("indent");
+          break;
+        }
         case "outdent": { var ind = window["markdownIndent_" + gid]; if (ind) ind("outdent"); break; }
         case "blockquote": if (pfx) pfx("> "); break;
-        case "codeBlock": if (fmt) fmt("```\n", "\n```"); break;
-        case "horizontalRule": if (ins) ins("\n---\n"); break;
-        case "detailsBlock": if (ins) ins("\n<details>\n<summary>Summary</summary>\n\nContent\n\n</details>\n"); break;
+        case "codeBlock": this._toggleMarkdownCodeBlock(); break;
+        case "horizontalRule": this._insertMarkdownBlock("---"); break;
+        case "detailsBlock":
+          this._insertMarkdownBlock("<details>\n<summary>Summary</summary>\n\nContent\n\n</details>", "Content");
+          break;
         case "taskList": if (pfx) pfx("- [ ] "); break;
-        case "callout": if (ins) ins("\n> [!NOTE]\n> \n"); break;
-        case "table": if (ins) ins("\n| Header 1 | Header 2 |\n| --- | --- |\n| Cell 1 | Cell 2 |\n| Cell 3 | Cell 4 |\n"); break;
+        case "callout": this._insertMarkdownBlock("> [!NOTE]\n> ", null, true); break;
+        case "table":
+          this._insertMarkdownBlock("| Header 1 | Header 2 |\n| --- | --- |\n| Cell 1 | Cell 2 |\n| Cell 3 | Cell 4 |", "Header 1");
+          break;
         case "link":
           if (lnk && !this._denyLinks) {
             this._openTextPrompt({
@@ -15732,6 +16491,150 @@
           this._historyRedo();
           break;
       }
+    },
+
+    // A block (rule, callout, table, details) in markdown mode goes on lines
+    // of its own, with a blank line on each side, after the line the caret
+    // is on — never into the middle of it. Mid-line, `---` under text made
+    // that text a heading, a fence did not open a code block, and a callout
+    // swallowed the rest of the paragraph. `select` is the part of the block
+    // to leave selected; otherwise the caret goes to the block's end
+    // (`caretInside`) or to the line after it.
+    _insertMarkdownBlock: function (block, select, caretInside) {
+      var ta = this._getMarkdownTextarea();
+      if (!ta || this._readonly) return;
+      var v = ta.value;
+      var lineStart = v.lastIndexOf("\n", ta.selectionEnd - 1) + 1;
+      var lineEnd = v.indexOf("\n", ta.selectionEnd);
+      if (lineEnd === -1) lineEnd = v.length;
+      var blankLine = v.slice(lineStart, lineEnd).trim() === "";
+      // After the whole paragraph (or table, or quote) the caret is in, not
+      // after its current line: a block dropped between two of its lines
+      // would cut it in half.
+      if (!blankLine) {
+        var gap = /\n[ \t]*\n/.exec(v.slice(lineEnd));
+        lineEnd = gap ? lineEnd + gap.index : v.length;
+      }
+      var at = blankLine ? lineStart : lineEnd;
+      var to = lineEnd;
+
+      var before = v.slice(0, at);
+      var after = v.slice(to);
+      var lead = before.trim() === "" ? "" : before.endsWith("\n\n") ? "" : before.endsWith("\n") ? "\n" : "\n\n";
+      var trail = after.trim() === "" ? "\n" : after.startsWith("\n\n") ? "" : after.startsWith("\n") ? "\n" : "\n\n";
+      var text = lead + block + trail;
+      var start = at + lead.length;
+      var selStart;
+      var selEnd;
+      if (select && block.indexOf(select) >= 0) {
+        selStart = start + block.indexOf(select);
+        selEnd = selStart + select.length;
+      } else if (caretInside) {
+        selStart = selEnd = start + block.length;
+      } else {
+        selStart = selEnd = Math.min(start + block.length + 1, at + text.length);
+      }
+      this._replaceTextareaSpan(ta, { from: at, to: to, text: text, selStart: selStart, selEnd: selEnd });
+      this._debouncedPushMarkdownChange(ta.value);
+      this._updateCounts();
+    },
+
+    // Code Block in markdown mode: the selected LINES are fenced (a fence
+    // only works on a line of its own), and inside a fenced block the
+    // button takes the fences away again.
+    _toggleMarkdownCodeBlock: function () {
+      var ta = this._getMarkdownTextarea();
+      if (!ta || this._readonly) return;
+      var v = ta.value;
+      var s = ta.selectionStart;
+      var e = ta.selectionEnd;
+
+      // Fenced already? Walk the lines, tracking the open fence.
+      var fenceRe = /^[ \t]{0,3}(`{3,}|~{3,})/;
+      var pos = 0;
+      var open = null;
+      var lines = v.split("\n");
+      for (var i = 0; i < lines.length; i++) {
+        var line = lines[i];
+        var end = pos + line.length;
+        var m = fenceRe.exec(line);
+        if (m && !open) {
+          open = { from: pos, to: end, mark: m[1].charAt(0) };
+        } else if (m && open && m[1].charAt(0) === open.mark && line.trim() === m[1]) {
+          if (s >= open.from && e <= end) {
+            // Remove the closing line, then the opening one.
+            var inner = pos - 1 > open.to ? v.slice(open.to + 1, pos - 1) : "";
+            var shift = open.to + 1 - open.from;
+            var innerEnd = open.from + inner.length;
+            var selS = Math.max(open.from, Math.min(s - shift, innerEnd));
+            var selE = Math.max(selS, Math.min(e - shift, innerEnd));
+            this._replaceTextareaSpan(ta, { from: open.from, to: end, text: inner, selStart: selS, selEnd: selE });
+            this._debouncedPushMarkdownChange(ta.value);
+            this._updateCounts();
+            return;
+          }
+          open = null;
+        }
+        pos = end + 1;
+      }
+
+      // The whole of each line the selection touches becomes the code.
+      var from = v.lastIndexOf("\n", s - 1) + 1;
+      var to = v.indexOf("\n", Math.max(e, s));
+      if (e > s && v.charAt(e - 1) === "\n") to = e - 1;
+      if (to === -1) to = v.length;
+      var body = v.slice(from, to);
+      var before = v.slice(0, from);
+      var after = v.slice(to);
+      var lead = before.trim() === "" ? "" : before.endsWith("\n\n") ? "" : "\n";
+      var trail = after.trim() === "" ? "\n" : after.startsWith("\n\n") ? "" : "\n";
+      var text = lead + "```\n" + body + "\n```" + trail;
+      var bodyAt = from + lead.length + 4;
+      this._replaceTextareaSpan(ta, {
+        from: from,
+        to: to,
+        text: text,
+        selStart: body === "" ? bodyAt : bodyAt + (s - from),
+        selEnd: body === "" ? bodyAt : bodyAt + (Math.min(e, to) - from)
+      });
+      this._debouncedPushMarkdownChange(ta.value);
+      this._updateCounts();
+    },
+
+    _markdownSelectionIsList: function () {
+      var ta = this._getMarkdownTextarea();
+      if (!ta) return false;
+      var v = ta.value;
+      var from = v.lastIndexOf("\n", ta.selectionStart - 1) + 1;
+      var to = v.indexOf("\n", ta.selectionEnd);
+      if (to === -1) to = v.length;
+      return v.slice(from, to).split("\n").every(function (line) {
+        return line.trim() === "" || /^[ \t]*(?:[-*+]|\d+[.)])[ \t]/.test(line);
+      });
+    },
+
+    // "Normal text" in markdown mode: the selected lines lose their heading
+    // or quote marker.
+    _markdownParagraph: function () {
+      var ta = this._getMarkdownTextarea();
+      if (!ta || this._readonly) return;
+      var v = ta.value;
+      var from = v.lastIndexOf("\n", ta.selectionStart - 1) + 1;
+      var to = v.indexOf("\n", ta.selectionEnd);
+      if (to === -1) to = v.length;
+      var old = v.slice(from, to);
+      var text = old.replace(/^[ \t]{0,3}(?:#{1,6}[ \t]+|>[ \t]?)/gm, "");
+      if (text === old) return;
+      var cut = old.length - text.length;
+      this._replaceTextareaSpan(ta, {
+        from: from,
+        to: to,
+        text: text,
+        selStart: Math.max(from, ta.selectionStart - (old.split("\n").length === 1 ? cut : 0)),
+        selEnd: Math.max(from, ta.selectionEnd - cut)
+      });
+      this._debouncedPushMarkdownChange(ta.value);
+      this._updateCounts();
     },
 
     // The inline formats of the markdown toolbar, as the markers they write.
@@ -16060,6 +16963,9 @@
     },
 
     _toggleBlockquote: function () {
+      // As for the list commands: a line open as source is rendered first,
+      // so its markers are not carried into the quote as text.
+      this._renderSourceBlockKeepingSelection();
       var block = this._getCurrentBlock();
       if (
         block &&
@@ -16166,7 +17072,225 @@
           return;
         }
       }
+
+      // Already a code block: the button takes it back to paragraphs, one
+      // per line.
+      var inPre = block && block.closest ? block.closest("pre") : null;
+      if (inPre && this._visualEl.contains(inPre) && inPre.parentNode) {
+        var lines = (inPre.textContent || "").replace(/\n$/, "").split("\n");
+        var firstP = null;
+        for (var li = 0; li < lines.length; li++) {
+          var para = document.createElement("p");
+          if (lines[li] === "") para.appendChild(document.createElement("br"));
+          else para.textContent = lines[li];
+          inPre.parentNode.insertBefore(para, inPre);
+          if (!firstP) firstP = para;
+        }
+        inPre.parentNode.removeChild(inPre);
+        this._forgetSourceBlock(inPre);
+        if (firstP) this._placeCaretIn(firstP);
+        this._debouncedPushVisualChange();
+        return;
+      }
+
       document.execCommand("formatBlock", false, "pre");
+
+      // Code is plain text: the line's bold, links and so on do not come
+      // along (they used to stay inside the <pre> as tags).
+      var made = this._getCurrentBlock();
+      made = made && made.closest ? made.closest("pre") : null;
+      if (made && made.querySelector("*:not(br):not(code)")) {
+        var brs = made.querySelectorAll("br");
+        for (var bi = 0; bi < brs.length; bi++) {
+          brs[bi].parentNode.replaceChild(document.createTextNode("\n"), brs[bi]);
+        }
+        var marks = made.querySelectorAll("[data-leaf-syntax-decoration]");
+        for (var mi = 0; mi < marks.length; mi++) marks[mi].remove();
+        made.textContent = made.textContent;
+        this._placeCaretIn(made);
+      }
+    },
+
+    // What a native list command can leave behind, put right: a list
+    // INSIDE the paragraph it was made from (`<p><ol>…</ol></p>`), and — on
+    // turning a list off — text sitting directly in the editor with no
+    // paragraph around it, which no block rule (hybrid source, Enter, the
+    // block menu) can then act on. The selection is kept.
+    _repairBlockStructure: function () {
+      var root = this._visualEl;
+      if (!root) return;
+      var sel = window.getSelection();
+      var saved = null;
+      if (sel.rangeCount && root.contains(sel.anchorNode)) {
+        var r0 = sel.getRangeAt(0);
+        saved = [r0.startContainer, r0.startOffset, r0.endContainer, r0.endOffset];
+      }
+      var changed = false;
+
+      var nested = root.querySelectorAll("p > ul, p > ol");
+      for (var i = 0; i < nested.length; i++) {
+        var list = nested[i];
+        var p = list.parentNode;
+        if (!p || !p.parentNode) continue;
+        var tail = null;
+        while (list.nextSibling) {
+          if (!tail) tail = p.cloneNode(false);
+          tail.appendChild(list.nextSibling);
+        }
+        p.parentNode.insertBefore(list, p.nextSibling);
+        if (tail && /\S/.test(tail.textContent || "")) {
+          list.parentNode.insertBefore(tail, list.nextSibling);
+        }
+        if (!/\S/.test(p.textContent || "") && !p.querySelector("img,video,iframe")) {
+          p.parentNode.removeChild(p);
+        }
+        changed = true;
+      }
+
+      var inline = /^(B|STRONG|I|EM|S|DEL|STRIKE|CODE|A|SPAN|SUB|SUP|U|MARK|SMALL|FONT|BR)$/;
+      var node = root.firstChild;
+      while (node) {
+        var isInline =
+          node.nodeType === 3 || (node.nodeType === 1 && inline.test(node.tagName));
+        if (!isInline) {
+          node = node.nextSibling;
+          continue;
+        }
+        var run = [];
+        var cur = node;
+        while (
+          cur &&
+          (cur.nodeType === 3 || (cur.nodeType === 1 && inline.test(cur.tagName)))
+        ) {
+          run.push(cur);
+          cur = cur.nextSibling;
+          // A line break ends the line it is on.
+          if (run[run.length - 1].nodeName === "BR") break;
+        }
+        node = cur;
+        var hasText = run.some(function (n) {
+          return n.nodeName !== "BR" && /\S/.test(n.textContent || "");
+        });
+        if (!hasText) continue;
+        var wrap = document.createElement("p");
+        root.insertBefore(wrap, run[0]);
+        for (var k = 0; k < run.length; k++) {
+          if (run[k].nodeName === "BR" && k === run.length - 1) root.removeChild(run[k]);
+          else wrap.appendChild(run[k]);
+        }
+        changed = true;
+      }
+
+      if (changed && saved && saved[0].isConnected && saved[2].isConnected) {
+        try {
+          var r1 = document.createRange();
+          r1.setStart(saved[0], Math.min(saved[1], saved[0].nodeType === 3 ? saved[0].length : saved[0].childNodes.length));
+          r1.setEnd(saved[2], Math.min(saved[3], saved[2].nodeType === 3 ? saved[2].length : saved[2].childNodes.length));
+          sel.removeAllRanges();
+          sel.addRange(r1);
+        } catch (_e) {
+          // The selection's nodes went with the repair; the caret stays put.
+        }
+      }
+    },
+
+    // Before a browser command restructures the line: a hybrid block open
+    // as source is rendered, the selection kept on the same text. Its
+    // children are markdown source — `**` as text in marker spans — and a
+    // list made from them (or unmade) carried the markers along as content:
+    // `******word******` on screen, and literal asterisks once the line
+    // was opened again.
+    _renderSourceBlockKeepingSelection: function () {
+      var block = this._sourceBlock;
+      if (this._mode !== "hybrid" || !block || !block.isConnected) return;
+      var sel = window.getSelection();
+      if (!sel.rangeCount || !block.contains(sel.getRangeAt(0).startContainer)) return;
+      this._clearSyntaxDecoration();
+      var live = this._caretSurfaceLive;
+      this._caretSurfaceLive = true;
+      var caret = this._captureModeCaret("hybrid");
+      this._caretSurfaceLive = live;
+      this._exitAllSourceMode();
+      this._restoreModeCaret(this._resolveModeCaret(caret), "visual");
+    },
+
+    // The caret's block, rendered. In hybrid it is open as source — its
+    // children are markdown TEXT (`**bold**` as characters) — and moving
+    // those into a new list item saved the formatting as literal asterisks.
+    // The block is rendered first and the element that replaced it returned.
+    _renderedCurrentBlock: function () {
+      var block = this._getCurrentBlock();
+      if (
+        !block ||
+        !block.hasAttribute ||
+        !block.hasAttribute("data-leaf-source") ||
+        block.tagName === "LI" ||
+        !block.parentNode
+      ) {
+        return block;
+      }
+      var parent = block.parentNode;
+      var prev = block.previousSibling;
+      if (this._sourceBlock === block) this._exitAllSourceMode();
+      else this._exitSourceMode(block);
+      var rendered = prev ? prev.nextSibling : parent.firstChild;
+      return rendered && rendered.nodeType === 1 ? rendered : null;
+    },
+
+    // "Normal text": a heading or a quote goes back to a paragraph.
+    _toParagraph: function () {
+      var block = this._getCurrentBlock();
+      var tag = block && block.tagName ? block.tagName.toLowerCase() : "";
+      var kind = block && block.getAttribute ? block.getAttribute("data-leaf-source") : null;
+      if (kind && /^h[1-6]$/.test(kind)) tag = kind;
+      if (/^h[1-6]$/.test(tag)) this._toggleHeading(tag);
+      else if (tag === "blockquote" || (block && block.closest("blockquote:not([data-callout])"))) {
+        this._toggleBlockquote();
+      }
+    },
+
+    // A list item, taken out of its list as a paragraph in the same place
+    // (the list is split around it). Nested lists it held follow it.
+    _listItemToParagraph: function (li) {
+      var list = li.parentNode;
+      if (!list || !list.parentNode) return null;
+      var p;
+      if (li.hasAttribute("data-leaf-source")) {
+        var source = (li.textContent || "")
+          .replace(/\u200B/g, "")
+          .replace(/\u00a0/g, " ")
+          .replace(/^(- |\d+\. )(\[[ xX]?\] )?/, "");
+        p = this._renderBlockFromSource(source);
+        this._forgetSourceBlock(li);
+      } else {
+        p = document.createElement("p");
+        var kids = Array.prototype.slice.call(li.childNodes);
+        for (var i = 0; i < kids.length; i++) {
+          var kid = kids[i];
+          if (kid.nodeType === 1 && /^(UL|OL)$/.test(kid.tagName)) continue;
+          if (kid.nodeType === 1 && kid.classList.contains("leaf-task-box")) continue;
+          p.appendChild(kid);
+        }
+        if (!/\S/.test((p.textContent || "").replace(/\u200B/g, ""))) {
+          p.textContent = "";
+          p.appendChild(document.createElement("br"));
+        }
+      }
+      var after = list.cloneNode(false);
+      after.removeAttribute("start");
+      while (li.nextSibling) after.appendChild(li.nextSibling);
+      var ref = list.nextSibling;
+      var parent = list.parentNode;
+      parent.insertBefore(p, ref);
+      var sub = li.querySelectorAll(":scope > ul, :scope > ol");
+      for (var s2 = 0; s2 < sub.length; s2++) {
+        sub[s2].removeAttribute("data-leaf-lifted");
+        parent.insertBefore(sub[s2], ref);
+      }
+      if (after.firstChild) parent.insertBefore(after, ref);
+      list.removeChild(li);
+      if (!list.firstElementChild) parent.removeChild(list);
+      return p;
     },
 
     // -- Task lists (GFM checkboxes) --
@@ -16953,7 +18077,7 @@
 
       this._visualEl.focus();
 
-      var block = this._getCurrentBlock();
+      var block = this._renderedCurrentBlock();
 
       if (block && block.closest && block.closest("li, ul, ol")) return false;
 
@@ -16997,6 +18121,37 @@
       if (!this._visualEl) return;
       this._visualEl.focus();
 
+      // On a task item the button turns it off again: a top-level item goes
+      // back to a paragraph, a nested one to a plain bullet. (It used to add
+      // a second, empty item under it.)
+      var cur = this._getCurrentBlock();
+      var item = cur && cur.closest ? cur.closest("li.leaf-task") : null;
+      if (item && this._visualEl.contains(item)) {
+        if (item.parentNode.parentNode === this._visualEl) {
+          var para = this._listItemToParagraph(item);
+          if (para) this._placeCaretIn(para);
+        } else if (item.hasAttribute("data-leaf-source")) {
+          // Open as source in hybrid: the `[ ] ` goes from its marker and the
+          // row is rebuilt from the text.
+          var mk = item.querySelector(".leaf-list-marker");
+          if (mk) mk.textContent = mk.textContent.replace(/\[[ xX]?\][ \u00a0]$/, "");
+          this._lastSourceStateKey = null;
+          this._refreshSourceBlock();
+        } else {
+          if (item.isConnected) {
+            item.classList.remove("leaf-task");
+            if (!item.classList.length) item.removeAttribute("class");
+            item.removeAttribute("data-checked");
+            var oldBox = item.querySelector(":scope > .leaf-task-box");
+            if (oldBox) oldBox.remove();
+            this._ensureListItemPlaceholder(item);
+            this._placeCaretIn(item);
+          }
+        }
+        this._debouncedPushVisualChange();
+        return;
+      }
+
       var li = document.createElement("li");
       li.className = "leaf-task";
       li.setAttribute("data-checked", "false");
@@ -17011,7 +18166,7 @@
       // Convert the current line into a task item — same behavior as the
       // bullet/numbered list buttons — instead of splitting the paragraph
       // at the caret and inserting an empty item between the halves.
-      var block = this._getCurrentBlock();
+      var block = this._renderedCurrentBlock();
       var isPlainBlock =
         block &&
         block.parentElement === this._visualEl &&
@@ -18160,6 +19315,10 @@
       var block = this._getCurrentBlock();
       var blockTag =
         block && block.tagName ? block.tagName.toLowerCase() : "";
+      // A hybrid block open as source is a `<p>` whatever it is; what it is
+      // is on its attribute. (The heading button showed "H" on a heading.)
+      var sourceKind = block && block.getAttribute ? block.getAttribute("data-leaf-source") : null;
+      if (sourceKind && /^(p|h[1-6])$/.test(sourceKind)) blockTag = sourceKind;
 
       var buttons = this.el.querySelectorAll("[data-toolbar-action]");
       buttons.forEach(function (btn) {
@@ -18187,7 +19346,7 @@
             // without an explicit <b>/<strong>. Probe for the actual element
             // ancestor instead so the bold button only lights up for real
             // bold spans.
-            active = self._isInsideTag("b") || self._isInsideTag("strong");
+            active = !!self._formatWrapper("bold");
             break;
           case "italic":
             active = document.queryCommandState("italic");
@@ -18196,10 +19355,10 @@
             active = document.queryCommandState("strikeThrough");
             break;
           case "superscript":
-            active = document.queryCommandState("superscript");
+            active = !!self._formatWrapper("superscript");
             break;
           case "subscript":
-            active = document.queryCommandState("subscript");
+            active = !!self._formatWrapper("subscript");
             break;
           case "orderedList":
             active = document.queryCommandState("insertOrderedList");
@@ -18219,6 +19378,15 @@
           case "heading4":
             active = blockTag === "h4";
             break;
+          case "heading5":
+            active = blockTag === "h5";
+            break;
+          case "heading6":
+            active = blockTag === "h6";
+            break;
+          case "paragraph":
+            active = blockTag === "p";
+            break;
           case "blockquote":
             active = blockTag === "blockquote";
             break;
@@ -18229,13 +19397,10 @@
             active = self._isInsideTag("a");
             break;
           case "code":
-            active = self._isInsideTag("code");
+            active = blockTag !== "pre" && !!self._formatWrapper("code");
             break;
           case "spoiler":
-            var sel = window.getSelection();
-            active =
-              sel.rangeCount > 0 &&
-              !!self._spoilerAncestor(sel.anchorNode);
+            active = !!self._formatWrapper("spoiler");
             break;
         }
 
@@ -18244,7 +19409,19 @@
         } else {
           btn.classList.remove("btn-active");
         }
+        if (self._TOGGLE_ACTIONS[action]) {
+          btn.setAttribute("aria-pressed", active ? "true" : "false");
+        }
       });
+
+      // The tools that act on a table are offered only while the caret is in
+      // one (they silently did nothing anywhere else).
+      var inTable =
+        (this._mode === "visual" || this._mode === "hybrid") && !!this._getTableContext();
+      var tableOnly = this.el.querySelectorAll("[data-table-only]");
+      for (var t = 0; t < tableOnly.length; t++) {
+        tableOnly[t].classList.toggle("hidden", !inTable);
+      }
 
       // Reflect the current heading level on the heading dropdown trigger so
       // users can see at a glance whether the cursor sits in a heading and
@@ -18262,6 +19439,23 @@
           headingTrigger.classList.remove("btn-active");
         }
       }
+    },
+
+    _TOOLBAR_SHORTCUTS: {
+      bold: { key: "B" },
+      italic: { key: "I" },
+      strike: { key: "X", shift: true },
+      link: { key: "K" },
+      undo: { key: "Z" },
+      redo: { key: "Z", shift: true }
+    },
+
+    // The buttons that are on or off for the text at the caret.
+    _TOGGLE_ACTIONS: {
+      bold: 1, italic: 1, strike: 1, superscript: 1, subscript: 1, code: 1,
+      spoiler: 1, bulletList: 1, orderedList: 1, blockquote: 1, codeBlock: 1,
+      link: 1, heading1: 1, heading2: 1, heading3: 1, heading4: 1,
+      heading5: 1, heading6: 1, paragraph: 1
     },
 
     _isInsideTag: function (tagName) {

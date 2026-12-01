@@ -1283,6 +1283,7 @@ defmodule Leaf do
                 data-toolbar-action="undo"
                 class="btn btn-xs btn-ghost px-2"
                 title={t("Undo")}
+                aria-label={t("Undo")}
               >
                 <svg
                   xmlns="http://www.w3.org/2000/svg"
@@ -1302,6 +1303,7 @@ defmodule Leaf do
                 data-toolbar-action="redo"
                 class="btn btn-xs btn-ghost px-2"
                 title={t("Redo")}
+                aria-label={t("Redo")}
               >
                 <svg
                   xmlns="http://www.w3.org/2000/svg"
@@ -1328,6 +1330,7 @@ defmodule Leaf do
                   type="button"
                   class="btn btn-xs btn-ghost font-bold px-2"
                   title={t("Headings")}
+                  aria-label={t("Headings")}
                   data-heading-trigger
                 >
                   <span data-heading-trigger-label>H</span>
@@ -1337,6 +1340,11 @@ defmodule Leaf do
                   data-leaf-menu
                   data-heading-menu
                 >
+                  <li>
+                    <button type="button" data-toolbar-action="paragraph">
+                      {t("Normal text")}
+                    </button>
+                  </li>
                   <li>
                     <button
                       type="button"
@@ -1398,6 +1406,7 @@ defmodule Leaf do
                 data-toolbar-action="bold"
                 class="btn btn-xs btn-ghost font-bold px-2"
                 title={t("Bold")}
+                aria-label={t("Bold")}
               >
                 B
               </button>
@@ -1406,6 +1415,7 @@ defmodule Leaf do
                 data-toolbar-action="italic"
                 class="btn btn-xs btn-ghost italic px-2"
                 title={t("Italic")}
+                aria-label={t("Italic")}
               >
                 I
               </button>
@@ -1414,6 +1424,7 @@ defmodule Leaf do
                 data-toolbar-action="strike"
                 class="btn btn-xs btn-ghost line-through px-2"
                 title={t("Strikethrough")}
+                aria-label={t("Strikethrough")}
               >
                 S
               </button>
@@ -1424,6 +1435,7 @@ defmodule Leaf do
                     type="button"
                     class="btn btn-xs btn-ghost px-1.5"
                     title={t("More formatting")}
+                    aria-label={t("More formatting")}
                     data-inline-more-trigger
                   >
                     <.tool_icon name="ellipsis" />
@@ -1599,6 +1611,7 @@ defmodule Leaf do
                   data-toolbar-action="code"
                   class="btn btn-xs btn-ghost px-2"
                   title={t("Inline Code")}
+                  aria-label={t("Inline Code")}
                 >
                   <svg
                     xmlns="http://www.w3.org/2000/svg"
@@ -1626,6 +1639,7 @@ defmodule Leaf do
                 data-toolbar-overflow="list-bullet"
                 class="btn btn-xs btn-ghost px-2"
                 title={t("Bullet List")}
+                aria-label={t("Bullet List")}
               >
                 <svg
                   xmlns="http://www.w3.org/2000/svg"
@@ -1646,6 +1660,7 @@ defmodule Leaf do
                 data-toolbar-overflow="list-ordered"
                 class="btn btn-xs btn-ghost px-2"
                 title={t("Numbered List")}
+                aria-label={t("Numbered List")}
               >
                 <svg
                   xmlns="http://www.w3.org/2000/svg"
@@ -1667,6 +1682,7 @@ defmodule Leaf do
                 data-toolbar-overflow="list-indent"
                 class="btn btn-xs btn-ghost px-2"
                 title={t("Increase Indent")}
+                aria-label={t("Increase Indent")}
               >
                 <svg
                   xmlns="http://www.w3.org/2000/svg"
@@ -1687,6 +1703,7 @@ defmodule Leaf do
                 data-toolbar-overflow="list-outdent"
                 class="btn btn-xs btn-ghost px-2"
                 title={t("Decrease Indent")}
+                aria-label={t("Decrease Indent")}
               >
                 <svg
                   xmlns="http://www.w3.org/2000/svg"
@@ -1714,6 +1731,7 @@ defmodule Leaf do
                   data-toolbar-overflow="insert-link"
                   class="btn btn-xs btn-ghost px-2"
                   title={t("Insert Link")}
+                  aria-label={t("Insert Link")}
                 >
                   <svg
                     xmlns="http://www.w3.org/2000/svg"
@@ -1732,6 +1750,7 @@ defmodule Leaf do
                 data-toolbar-overflow="insert-emoji"
                 class="btn btn-xs btn-ghost px-2"
                 title={t("Insert Emoji")}
+                aria-label={t("Insert Emoji")}
               >
                 <svg
                   xmlns="http://www.w3.org/2000/svg"
@@ -1753,6 +1772,7 @@ defmodule Leaf do
                     data-toolbar-action="insert-image"
                     class="btn btn-xs btn-ghost px-2 rounded-r-none"
                     title={t("Insert Image")}
+                    aria-label={t("Insert Image")}
                   >
                     <svg
                       xmlns="http://www.w3.org/2000/svg"
@@ -1771,6 +1791,7 @@ defmodule Leaf do
                     type="button"
                     class="btn btn-xs btn-ghost px-0.5 rounded-l-none border-l border-base-300"
                     title={t("Image options")}
+                    aria-label={t("Image options")}
                     data-image-dropdown-trigger
                   >
                     <svg
@@ -1819,6 +1840,7 @@ defmodule Leaf do
                   data-toolbar-overflow="insert-video"
                   class="btn btn-xs btn-ghost px-2"
                   title={t("Insert Video")}
+                  aria-label={t("Insert Video")}
                 >
                   <svg
                     xmlns="http://www.w3.org/2000/svg"
@@ -1836,6 +1858,7 @@ defmodule Leaf do
                   type="button"
                   class="btn btn-xs btn-ghost px-2"
                   title={t("Table")}
+                  aria-label={t("Table")}
                   data-table-trigger
                 >
                   <svg
@@ -1858,65 +1881,52 @@ defmodule Leaf do
                 >
                   <li>
                     <button type="button" data-toolbar-action="table">
-                      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="w-3.5 h-3.5">
-                        <path fill-rule="evenodd" d="M.99 5.24A2.25 2.25 0 013.25 3h13.5A2.25 2.25 0 0119 5.25v9.5A2.25 2.25 0 0116.75 17H3.25A2.25 2.25 0 011 14.75v-9.5zm1.5 0v2.5h7v-3H3.25a.75.75 0 00-.75.75zm8.5-.75v3h7v-2.5a.75.75 0 00-.75-.75h-6.25zM2.5 9.25v2.5h7v-2.5h-7zm8.5 0v2.5h7v-2.5h-7zM2.5 13.25v1.5c0 .414.336.75.75.75h6.25v-2.25h-7zm8.5 0v2.25h6.25a.75.75 0 00.75-.75v-1.5h-7z" clip-rule="evenodd" />
-                      </svg>
-                      <span>{t("Insert Table")}</span>
+                      <.tool_icon name="table" /><span>{t("Insert Table")}</span>
                     </button>
                   </li>
-                  <li class="menu-title text-xs px-2 pt-1">{t("Rows")}</li>
-                  <li>
+                  <%!-- The rest act on the table the caret is in, and are
+                       shown only while it is in one (`data-table-only`). --%>
+                  <li class="menu-title text-xs px-2 pt-1 hidden" data-table-only>{t("Rows")}</li>
+                  <li class="hidden" data-table-only>
                     <button type="button" data-toolbar-action="tableAddRow">
-                      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="w-3.5 h-3.5">
-                        <path d="M10.75 4.75a.75.75 0 0 0-1.5 0v4.5h-4.5a.75.75 0 0 0 0 1.5h4.5v4.5a.75.75 0 0 0 1.5 0v-4.5h4.5a.75.75 0 0 0 0-1.5h-4.5v-4.5Z" />
-                      </svg>
-                      <span>{t("Add Row Below")}</span>
+                      <.tool_icon name="plus" /><span>{t("Add Row Below")}</span>
                     </button>
                   </li>
-                  <li>
+                  <li class="hidden" data-table-only>
                     <button type="button" data-toolbar-action="tableRemoveRow">
-                      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="w-3.5 h-3.5">
-                        <path fill-rule="evenodd" d="M4 10a.75.75 0 0 1 .75-.75h10.5a.75.75 0 0 1 0 1.5H4.75A.75.75 0 0 1 4 10Z" clip-rule="evenodd" />
-                      </svg>
-                      <span>{t("Remove Row")}</span>
+                      <.tool_icon name="minus" /><span>{t("Remove Row")}</span>
                     </button>
                   </li>
-                  <li class="menu-title text-xs px-2 pt-1">{t("Columns")}</li>
-                  <li>
+                  <li class="menu-title text-xs px-2 pt-1 hidden" data-table-only>{t("Columns")}</li>
+                  <li class="hidden" data-table-only>
                     <button type="button" data-toolbar-action="tableAddCol">
-                      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="w-3.5 h-3.5">
-                        <path d="M10.75 4.75a.75.75 0 0 0-1.5 0v4.5h-4.5a.75.75 0 0 0 0 1.5h4.5v4.5a.75.75 0 0 0 1.5 0v-4.5h4.5a.75.75 0 0 0 0-1.5h-4.5v-4.5Z" />
-                      </svg>
-                      <span>{t("Add Column Right")}</span>
+                      <.tool_icon name="plus" /><span>{t("Add Column Right")}</span>
                     </button>
                   </li>
-                  <li>
+                  <li class="hidden" data-table-only>
                     <button type="button" data-toolbar-action="tableRemoveCol">
-                      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="w-3.5 h-3.5">
-                        <path fill-rule="evenodd" d="M4 10a.75.75 0 0 1 .75-.75h10.5a.75.75 0 0 1 0 1.5H4.75A.75.75 0 0 1 4 10Z" clip-rule="evenodd" />
-                      </svg>
-                      <span>{t("Remove Column")}</span>
+                      <.tool_icon name="minus" /><span>{t("Remove Column")}</span>
                     </button>
                   </li>
-                  <li class="menu-title text-xs px-2 pt-1">{t("Column align")}</li>
-                  <li>
+                  <li class="menu-title text-xs px-2 pt-1 hidden" data-table-only>{t("Column align")}</li>
+                  <li class="hidden" data-table-only>
                     <button type="button" data-toolbar-action="tableAlignLeft">
-                      <span class="font-mono text-xs">⌑</span><span>{t("Align Left")}</span>
+                      <.tool_icon name="align-left" /><span>{t("Align Left")}</span>
                     </button>
                   </li>
-                  <li>
+                  <li class="hidden" data-table-only>
                     <button type="button" data-toolbar-action="tableAlignCenter">
-                      <span class="font-mono text-xs">⌑</span><span>{t("Align Center")}</span>
+                      <.tool_icon name="align-center" /><span>{t("Align Center")}</span>
                     </button>
                   </li>
-                  <li>
+                  <li class="hidden" data-table-only>
                     <button type="button" data-toolbar-action="tableAlignRight">
-                      <span class="font-mono text-xs">⌑</span><span>{t("Align Right")}</span>
+                      <.tool_icon name="align-right" /><span>{t("Align Right")}</span>
                     </button>
                   </li>
-                  <li>
+                  <li class="hidden" data-table-only>
                     <button type="button" data-toolbar-action="tableToggleHeader">
-                      <span class="font-mono text-xs">▤</span><span>{t("Toggle Header Row")}</span>
+                      <.tool_icon name="table-header" /><span>{t("Toggle Header Row")}</span>
                     </button>
                   </li>
                 </ul>
@@ -1927,6 +1937,7 @@ defmodule Leaf do
                   type="button"
                   class="btn btn-xs btn-ghost px-1.5"
                   title={t("More inserts")}
+                  aria-label={t("More inserts")}
                   data-insert-more-trigger
                 >
                   <%!-- Same ellipsis as "More formatting": every overflow
@@ -1989,6 +2000,7 @@ defmodule Leaf do
                 data-toolbar-overflow="remove-format"
                 class="btn btn-xs btn-ghost px-2"
                 title={t("Remove Formatting")}
+                aria-label={t("Remove Formatting")}
               >
                 <.tool_icon name="remove-format" />
               </button>
@@ -2025,13 +2037,13 @@ defmodule Leaf do
         <%= if @export and not @readonly do %>
           <div class="divider divider-horizontal mx-0.5 h-6" data-toolbar-divider="export"></div>
           <div class="flex items-center gap-0.5" data-toolbar-export data-toolbar-overflow="export">
-            <button type="button" data-toolbar-action="copyMarkdown" class="btn btn-xs btn-ghost px-2" title={t("Copy as Markdown")}>
+            <button type="button" data-toolbar-action="copyMarkdown" class="btn btn-xs btn-ghost px-2" title={t("Copy as Markdown")} aria-label={t("Copy as Markdown")}>
               <span class="text-xs font-semibold">MD</span>
             </button>
-            <button type="button" data-toolbar-action="copyHtml" class="btn btn-xs btn-ghost px-2" title={t("Copy as HTML")}>
+            <button type="button" data-toolbar-action="copyHtml" class="btn btn-xs btn-ghost px-2" title={t("Copy as HTML")} aria-label={t("Copy as HTML")}>
               <span class="text-xs font-semibold">HTML</span>
             </button>
-            <button type="button" data-toolbar-action="downloadMarkdown" class="btn btn-xs btn-ghost px-2" title={t("Download .md")}>
+            <button type="button" data-toolbar-action="downloadMarkdown" class="btn btn-xs btn-ghost px-2" title={t("Download .md")} aria-label={t("Download .md")}>
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="w-3.5 h-3.5">
                 <path d="M10.75 2.75a.75.75 0 0 0-1.5 0v8.614L6.295 8.235a.75.75 0 1 0-1.09 1.03l4.25 4.5a.75.75 0 0 0 1.09 0l4.25-4.5a.75.75 0 0 0-1.09-1.03l-2.955 3.129V2.75Z" />
                 <path d="M3.5 12.75a.75.75 0 0 0-1.5 0v2.5A2.75 2.75 0 0 0 4.75 18h10.5A2.75 2.75 0 0 0 18 15.25v-2.5a.75.75 0 0 0-1.5 0v2.5c0 .69-.56 1.25-1.25 1.25H4.75c-.69 0-1.25-.56-1.25-1.25v-2.5Z" />
@@ -2054,6 +2066,7 @@ defmodule Leaf do
               data-mode-tab="hybrid"
               class={["btn btn-xs px-2", (@mode == :hybrid && "btn-active") || "btn-ghost"]}
               title={t("Hybrid mode")}
+              aria-label={t("Hybrid mode")}
             >
               <%!-- The sparkle is drawn off-center in its 20x20 box (ink centre
                    at 8.5, 11.58), so the viewBox is shifted onto it. --%>
@@ -2077,6 +2090,7 @@ defmodule Leaf do
               data-mode-tab="visual"
               class={["btn btn-xs px-2", (@mode == :visual && "btn-active") || "btn-ghost"]}
               title={t("Visual mode")}
+              aria-label={t("Visual mode")}
             >
               <svg
                 xmlns="http://www.w3.org/2000/svg"
@@ -2099,6 +2113,7 @@ defmodule Leaf do
               data-mode-tab="markdown"
               class={["btn btn-xs px-2", (@mode == :markdown && "btn-active") || "btn-ghost"]}
               title={t("Markdown mode")}
+              aria-label={t("Markdown mode")}
             >
               <svg viewBox="23.5 26 168 76" fill="currentColor" class="w-5 h-2.5">
                 <path d="M30 98V30h20l20 25 20-25h20v68H90V59L70 84 50 59v39zm125 0l-30-33h20V30h20v35h20z" />
@@ -2111,6 +2126,7 @@ defmodule Leaf do
               data-mode-tab="html"
               class={["btn btn-xs px-2", (@mode == :html && "btn-active") || "btn-ghost"]}
               title={t("HTML mode")}
+              aria-label={t("HTML mode")}
             >
               &lt;/&gt;
             </button>
@@ -2127,6 +2143,7 @@ defmodule Leaf do
               data-leaf-fullscreen-btn
               class="btn btn-xs btn-ghost px-2"
               title={t("Toggle fullscreen")}
+              aria-label={t("Toggle fullscreen")}
             >
               <svg
                 xmlns="http://www.w3.org/2000/svg"
@@ -2219,21 +2236,7 @@ defmodule Leaf do
               <li class="menu-title text-xs px-2 pt-1">{t("View")}</li>
               <li>
                 <button type="button" data-toolbar-action="fullscreen">
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke-width="2"
-                    stroke="currentColor"
-                    class="w-3.5 h-3.5"
-                  >
-                    <path
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      d="M3.75 3.75v4.5m0-4.5h4.5m-4.5 0L9 9M3.75 20.25v-4.5m0 4.5h4.5m-4.5 0L9 15M20.25 3.75h-4.5m4.5 0v4.5m0-4.5L15 9m5.25 11.25h-4.5m4.5 0v-4.5m0 4.5L15 15"
-                    />
-                  </svg>
-                  <span>{t("Fullscreen")}</span>
+                  <.tool_icon name="fullscreen" /><span>{t("Fullscreen")}</span>
                 </button>
               </li>
             <% end %>
@@ -2255,6 +2258,7 @@ defmodule Leaf do
             data-toolbar-action="bold"
             class="btn btn-sm btn-ghost font-bold px-3"
             title={t("Bold")}
+            aria-label={t("Bold")}
           >
             B
           </button>
@@ -2263,6 +2267,7 @@ defmodule Leaf do
             data-toolbar-action="italic"
             class="btn btn-sm btn-ghost italic px-3"
             title={t("Italic")}
+            aria-label={t("Italic")}
           >
             I
           </button>
@@ -2272,6 +2277,7 @@ defmodule Leaf do
               data-toolbar-action="link"
               class="btn btn-sm btn-ghost px-2.5"
               title={t("Link")}
+              aria-label={t("Link")}
             >
               <svg
                 xmlns="http://www.w3.org/2000/svg"
@@ -2289,6 +2295,7 @@ defmodule Leaf do
             data-toolbar-action="bulletList"
             class="btn btn-sm btn-ghost px-2.5"
             title={t("Bullet List")}
+            aria-label={t("Bullet List")}
           >
             <svg
               xmlns="http://www.w3.org/2000/svg"
@@ -2322,10 +2329,25 @@ defmodule Leaf do
               <.tool_icon name="ellipsis" class="w-4 h-4" />
             </summary>
             <ul class={leaf_menu_class("left-0")} data-leaf-menu>
+              <li data-mobile-history-menu>
+                <button type="button" data-toolbar-action="undo">
+                  <.tool_icon name="undo" /><span>{t("Undo")}</span>
+                </button>
+              </li>
+              <li data-mobile-history-menu>
+                <button type="button" data-toolbar-action="redo">
+                  <.tool_icon name="redo" /><span>{t("Redo")}</span>
+                </button>
+              </li>
               <li class="menu-title text-xs px-2 pt-1">{t("Format")}</li>
               <li>
                 <button type="button" data-toolbar-action="heading2">
                   <.tool_icon name="heading" /><span>{t("Heading")}</span>
+                </button>
+              </li>
+              <li>
+                <button type="button" data-toolbar-action="strike">
+                  <.tool_icon name="strike" /><span>{t("Strikethrough")}</span>
                 </button>
               </li>
               <li>
@@ -2350,6 +2372,36 @@ defmodule Leaf do
                   </button>
                 </li>
                 <li class="menu-title text-xs px-2 pt-1">{t("Insert")}</li>
+                <li>
+                  <button type="button" data-toolbar-action="emoji">
+                    <.tool_icon name="emoji" /><span>{t("Insert Emoji")}</span>
+                  </button>
+                </li>
+                <li>
+                  <button type="button" data-toolbar-action="table">
+                    <.tool_icon name="table" /><span>{t("Insert Table")}</span>
+                  </button>
+                </li>
+                <li class="hidden" data-table-only>
+                  <button type="button" data-toolbar-action="tableAddRow">
+                    <.tool_icon name="plus" /><span>{t("Add Row Below")}</span>
+                  </button>
+                </li>
+                <li class="hidden" data-table-only>
+                  <button type="button" data-toolbar-action="tableRemoveRow">
+                    <.tool_icon name="minus" /><span>{t("Remove Row")}</span>
+                  </button>
+                </li>
+                <li class="hidden" data-table-only>
+                  <button type="button" data-toolbar-action="tableAddCol">
+                    <.tool_icon name="plus" /><span>{t("Add Column Right")}</span>
+                  </button>
+                </li>
+                <li class="hidden" data-table-only>
+                  <button type="button" data-toolbar-action="tableRemoveCol">
+                    <.tool_icon name="minus" /><span>{t("Remove Column")}</span>
+                  </button>
+                </li>
                 <li>
                   <button type="button" data-toolbar-action="horizontalRule">
                     <.tool_icon name="horizontal-rule" /><span>{t("Horizontal Rule")}</span>
@@ -2430,6 +2482,30 @@ defmodule Leaf do
           </details>
 
           <div class="flex-1"></div>
+
+          <%!-- Undo / redo: a phone has no Ctrl+Z. On the row while the
+               editor is wide enough for two more buttons; below that they
+               are the first rows of the "…" menu instead (`styles.ex`). --%>
+          <div class="flex items-center gap-1" data-mobile-history>
+            <button
+              type="button"
+              data-toolbar-action="undo"
+              class="btn btn-sm btn-ghost px-2"
+              title={t("Undo")}
+              aria-label={t("Undo")}
+            >
+              <.tool_icon name="undo" class="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              data-toolbar-action="redo"
+              class="btn btn-sm btn-ghost px-2"
+              title={t("Redo")}
+              aria-label={t("Redo")}
+            >
+              <.tool_icon name="redo" class="w-4 h-4" />
+            </button>
+          </div>
 
           <details class="relative" data-mobile-options-menu>
             <summary
@@ -2701,6 +2777,30 @@ defmodule Leaf do
       >
         <path :for={d <- @glyph} fill-rule="evenodd" clip-rule="evenodd" d={d} />
       </svg>
+      <%!-- A glyph with a box or a drawing style of its own: an outline
+           icon, or one that is not square. --%>
+      <svg
+        :if={is_map(@glyph) and @glyph[:stroke]}
+        xmlns="http://www.w3.org/2000/svg"
+        viewBox={@glyph.view_box}
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        class={@glyph[:class] || @class}
+      >
+        <path :for={d <- @glyph.paths} d={d} />
+      </svg>
+      <svg
+        :if={is_map(@glyph) and !@glyph[:stroke]}
+        xmlns="http://www.w3.org/2000/svg"
+        viewBox={@glyph.view_box}
+        fill="currentColor"
+        class={@glyph[:class] || @class}
+      >
+        <path :for={d <- @glyph.paths} d={d} />
+      </svg>
       <span :if={is_binary(@glyph)} class="text-[0.7rem] font-semibold leading-none">
         {@glyph}
       </span>
@@ -2734,8 +2834,51 @@ defmodule Leaf do
   defp tool_glyph("subscript"), do: "X₂"
   defp tool_glyph("symbols"), do: "Ω"
   defp tool_glyph("heading"), do: "H"
-  defp tool_glyph("markdown"), do: "M"
-  defp tool_glyph("html"), do: "<>"
+  # The same marks the mode tabs on the bar carry: the Markdown "M↓" and
+  # the "</>" of HTML. (The menu used to say "M" and "<>", the second too
+  # wide for its slot.)
+  defp tool_glyph("markdown"),
+    do: %{
+      view_box: "23.5 26 168 76",
+      class: "w-4 h-2",
+      paths: ["M30 98V30h20l20 25 20-25h20v68H90V59L70 84 50 59v39zm125 0l-30-33h20V30h20v35h20z"]
+    }
+
+  defp tool_glyph("html"),
+    do: [
+      "M6.28 5.22a.75.75 0 0 1 0 1.06L2.56 10l3.72 3.72a.75.75 0 0 1-1.06 1.06L.97 10.53a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 0 1 1.06 0Zm7.44 0a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06-1.06L17.44 10l-3.72-3.72a.75.75 0 0 1 0-1.06ZM11.377 2.011a.75.75 0 0 1 .612.867l-2.5 14.5a.75.75 0 0 1-1.478-.255l2.5-14.5a.75.75 0 0 1 .866-.612Z"
+    ]
+
+  # Table tools. Alignment is drawn as the lines of text it produces.
+  defp tool_glyph("align-left"), do: [bar(2, 4.75, 16), bar(2, 10, 10), bar(2, 15.25, 13)]
+  defp tool_glyph("align-center"), do: [bar(2, 4.75, 16), bar(5, 10, 10), bar(3.5, 15.25, 13)]
+  defp tool_glyph("align-right"), do: [bar(2, 4.75, 16), bar(8, 10, 10), bar(5, 15.25, 13)]
+
+  # A table whose top row is filled in.
+  defp tool_glyph("table-header"),
+    do: [
+      "M3.25 3A2.25 2.25 0 0 0 1 5.25v9.5A2.25 2.25 0 0 0 3.25 17h13.5A2.25 2.25 0 0 0 19 14.75v-9.5A2.25 2.25 0 0 0 16.75 3H3.25ZM2.5 8.5h15v6.25a.75.75 0 0 1-.75.75H3.25a.75.75 0 0 1-.75-.75V8.5Z"
+    ]
+
+  defp tool_glyph("plus"),
+    do: [
+      "M10.75 4.75a.75.75 0 0 0-1.5 0v4.5h-4.5a.75.75 0 0 0 0 1.5h4.5v4.5a.75.75 0 0 0 1.5 0v-4.5h4.5a.75.75 0 0 0 0-1.5h-4.5v-4.5Z"
+    ]
+
+  defp tool_glyph("minus"), do: [bar(4, 10, 12)]
+
+  defp tool_glyph("undo"),
+    do: [
+      "M7.793 2.232a.75.75 0 01-.025 1.06L3.622 7.25h10.003a5.375 5.375 0 010 10.75H10.75a.75.75 0 010-1.5h2.875a3.875 3.875 0 000-7.75H3.622l4.146 3.957a.75.75 0 01-1.036 1.085l-5.5-5.25a.75.75 0 010-1.085l5.5-5.25a.75.75 0 011.06.025z"
+    ]
+
+  defp tool_glyph("redo"),
+    do: [
+      "M12.207 2.232a.75.75 0 00.025 1.06l4.146 3.958H6.375a5.375 5.375 0 000 10.75H9.25a.75.75 0 000-1.5H6.375a3.875 3.875 0 010-7.75h10.003l-4.146 3.957a.75.75 0 001.036 1.085l5.5-5.25a.75.75 0 000-1.085l-5.5-5.25a.75.75 0 00-1.06.025z"
+    ]
+
+  defp tool_glyph("strike"), do: "S̶"
+  defp tool_glyph("paragraph"), do: "¶"
 
   defp tool_glyph("bold"), do: "B"
   defp tool_glyph("italic"), do: "I"
@@ -2812,16 +2955,25 @@ defmodule Leaf do
       "M2.625 13.875C2.21079 13.875 1.875 14.2108 1.875 14.625C1.875 15.0392 2.21079 15.375 2.625 15.375H4.125C4.19404 15.375 4.25 15.431 4.25 15.5C4.25 15.569 4.19404 15.625 4.125 15.625H3.5C3.08579 15.625 2.75 15.9608 2.75 16.375C2.75 16.7892 3.08579 17.125 3.5 17.125H4.125C4.19404 17.125 4.25 17.181 4.25 17.25C4.25 17.319 4.19404 17.375 4.125 17.375H2.625C2.21079 17.375 1.875 17.7108 1.875 18.125C1.875 18.5392 2.21079 18.875 2.625 18.875H4.125C5.02246 18.875 5.75 18.1475 5.75 17.25C5.75 16.9278 5.65625 16.6276 5.49454 16.375C5.65625 16.1224 5.75 15.8222 5.75 15.5C5.75 14.6025 5.02246 13.875 4.125 13.875H2.625Z"
     ]
 
+  # Indent / outdent: the two inner lines are short, and a solid arrowhead
+  # in the gap points the way they move. (The arrow used to be a hairline
+  # chevron, and the two buttons were hard to tell apart.)
   defp tool_glyph("indent"),
     do: [
-      "M2 4.75A.75.75 0 0 1 2.75 4h14.5a.75.75 0 0 1 0 1.5H2.75A.75.75 0 0 1 2 4.75Zm6 5A.75.75 0 0 1 8.75 9h8.5a.75.75 0 0 1 0 1.5h-8.5A.75.75 0 0 1 8 9.75Zm-6 5a.75.75 0 0 1 .75-.75h14.5a.75.75 0 0 1 0 1.5H2.75a.75.75 0 0 1-.75-.75Z",
-      "M2.22 8.22a.75.75 0 0 1 1.06 0L5 9.94l-1.72 1.72a.75.75 0 1 1-1.06-1.06l.69-.69-.69-.69a.75.75 0 0 1 0-1Z"
+      bar(2, 4.75, 16),
+      bar(9, 8.25, 9),
+      bar(9, 11.75, 9),
+      bar(2, 15.25, 16),
+      "M2.5 7.25 6.5 10l-4 2.75v-5.5Z"
     ]
 
   defp tool_glyph("outdent"),
     do: [
-      "M2 4.75A.75.75 0 0 1 2.75 4h14.5a.75.75 0 0 1 0 1.5H2.75A.75.75 0 0 1 2 4.75Zm6 5A.75.75 0 0 1 8.75 9h8.5a.75.75 0 0 1 0 1.5h-8.5A.75.75 0 0 1 8 9.75Zm-6 5a.75.75 0 0 1 .75-.75h14.5a.75.75 0 0 1 0 1.5H2.75a.75.75 0 0 1-.75-.75Z",
-      "M5.03 8.22a.75.75 0 0 0-1.06 0L2.25 9.94l1.72 1.72a.75.75 0 1 0 1.06-1.06l-.69-.69.69-.69a.75.75 0 0 0 0-1Z"
+      bar(2, 4.75, 16),
+      bar(9, 8.25, 9),
+      bar(9, 11.75, 9),
+      bar(2, 15.25, 16),
+      "M6.5 7.25 2.5 10l4 2.75v-5.5Z"
     ]
 
   defp tool_glyph("link"),
@@ -2867,10 +3019,15 @@ defmodule Leaf do
       "M3.5 12.75a.75.75 0 0 0-1.5 0v2.5A2.75 2.75 0 0 0 4.75 18h10.5A2.75 2.75 0 0 0 18 15.25v-2.5a.75.75 0 0 0-1.5 0v2.5c0 .69-.56 1.25-1.25 1.25H4.75c-.69 0-1.25-.56-1.25-1.25v-2.5Z"
     ]
 
+  # The arrows of the bar's own fullscreen button.
   defp tool_glyph("fullscreen"),
-    do: [
-      "M3 4.25A1.25 1.25 0 0 1 4.25 3h3a.75.75 0 0 1 0 1.5h-2.5a.25.25 0 0 0-.25.25v2.5a.75.75 0 0 1-1.5 0v-3Zm10-.5a.75.75 0 0 1 .75-.75h3A1.25 1.25 0 0 1 18 4.25v3a.75.75 0 0 1-1.5 0v-2.5a.25.25 0 0 0-.25-.25h-2.5a.75.75 0 0 1-.75-.75ZM3.75 12.25a.75.75 0 0 1 .75.75v2.5c0 .138.112.25.25.25h2.5a.75.75 0 0 1 0 1.5h-3A1.25 1.25 0 0 1 3 16v-3a.75.75 0 0 1 .75-.75Zm13 0a.75.75 0 0 1 .75.75v3A1.25 1.25 0 0 1 16.25 17h-3a.75.75 0 0 1 0-1.5h2.5a.25.25 0 0 0 .25-.25v-2.5a.75.75 0 0 1 .75-.75Z"
-    ]
+    do: %{
+      stroke: true,
+      view_box: "0 0 24 24",
+      paths: [
+        "M3.75 3.75v4.5m0-4.5h4.5m-4.5 0L9 9M3.75 20.25v-4.5m0 4.5h4.5m-4.5 0L9 15M20.25 3.75h-4.5m4.5 0v4.5m0-4.5L15 9m5.25 11.25h-4.5m4.5 0v-4.5m0 4.5L15 15"
+      ]
+    }
 
   defp tool_glyph("eye"),
     do: [
@@ -2901,6 +3058,11 @@ defmodule Leaf do
   # Unknown name → an empty slot of the same width, so a row without an
   # icon still lines its label up with the rest.
   defp tool_glyph(_), do: nil
+
+  # One rounded 1.5-high line of an icon, `w` wide from (`x`, `y` centre).
+  defp bar(x, y, w) do
+    "M#{x} #{y}a.75.75 0 0 1 .75-.75h#{w - 1.5}a.75.75 0 0 1 0 1.5h-#{w - 1.5}a.75.75 0 0 1-.75-.75Z"
+  end
 
   # -- Events from JS Hook --
 

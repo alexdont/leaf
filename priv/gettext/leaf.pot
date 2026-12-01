@@ -276,6 +276,9 @@ msgstr ""
 msgid "No matches"
 msgstr ""
 
+msgid "Normal text"
+msgstr ""
+
 msgid "Numbered List"
 msgstr ""
 
