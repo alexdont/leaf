@@ -151,6 +151,16 @@ defmodule Leaf.Styles do
     /* Toolbar alignment — emitted inline so the icon row sits on a single
        centerline at first paint, before the JS hook injects the full
        editor stylesheet. Without this the toolbar is briefly jagged. */
+    /* Until leaf.js has measured it, the toolbar is one row: the page as
+       the server sent it showed every tool, wrapped over two rows, and then
+       folded into the compact toolbar when the editor connected — a jump.
+       `leaf-toolbar-pending` is not a `data-` attribute on purpose: LiveView
+       keeps the other attributes of a `phx-update="ignore"` element as the
+       browser has them, so it does not come back once removed. */
+    [data-visual-toolbar][leaf-toolbar-pending] {
+      flex-wrap: nowrap;
+      overflow: hidden;
+    }
     [data-visual-toolbar] svg { display: block; }
     [data-visual-toolbar] button { line-height: 1; }
     /* The letter buttons (H B I S </>) are text, not icons. At the 11px
@@ -165,7 +175,11 @@ defmodule Leaf.Styles do
       justify-content: center;
       align-items: center;
     }
-    [data-visual-toolbar] button[data-mode-tab="html"] {
+    /* The inline switcher's tabs only: the same `data-mode-tab` buttons in
+       the "⋮" menu are rows with an icon and a label, and centring them
+       (or shrinking the HTML one) pushed "HTML" right as if after an icon
+       that was not there. */
+    [data-visual-toolbar] [data-mode-switcher="inline"] button[data-mode-tab="html"] {
       font-size: 12px;
       justify-content: center;
       align-items: center;
@@ -177,7 +191,7 @@ defmodule Leaf.Styles do
       width: 18px;
       height: 18px;
     }
-    [data-visual-toolbar] button[data-mode-tab="markdown"] svg {
+    [data-visual-toolbar] [data-mode-switcher="inline"] button[data-mode-tab="markdown"] svg {
       width: 20px;
       height: 9px;
     }

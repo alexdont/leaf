@@ -1272,6 +1272,7 @@ defmodule Leaf do
         class="flex flex-wrap items-center gap-1 mb-2 p-2 bg-base-200 rounded-lg min-w-0"
         data-visual-toolbar
         data-toolbar-preset={to_string(@preset)}
+        leaf-toolbar-pending
       >
         <%= unless @readonly do %>
           <div data-visual-toolbar-buttons class="contents">
@@ -2183,7 +2184,7 @@ defmodule Leaf do
                   data-mode-tab="hybrid"
                   class={(@mode == :hybrid && "btn-active") || "btn-ghost"}
                 >
-                  <span>{t("Hybrid")}</span>
+                  <.tool_icon name="sparkles" /><span>{t("Hybrid")}</span>
                 </button>
               </li>
               <li :if={:visual in @allowed_modes}>
@@ -2192,7 +2193,7 @@ defmodule Leaf do
                   data-mode-tab="visual"
                   class={(@mode == :visual && "btn-active") || "btn-ghost"}
                 >
-                  <span>{t("Visual")}</span>
+                  <.tool_icon name="eye" /><span>{t("Visual")}</span>
                 </button>
               </li>
               <li :if={:markdown in @allowed_modes}>
@@ -2201,7 +2202,7 @@ defmodule Leaf do
                   data-mode-tab="markdown"
                   class={(@mode == :markdown && "btn-active") || "btn-ghost"}
                 >
-                  <span>{t("Markdown")}</span>
+                  <.tool_icon name="markdown" /><span>{t("Markdown")}</span>
                 </button>
               </li>
               <li :if={:html in @allowed_modes}>
@@ -2210,7 +2211,7 @@ defmodule Leaf do
                   data-mode-tab="html"
                   class={(@mode == :html && "btn-active") || "btn-ghost"}
                 >
-                  <span>{t("HTML")}</span>
+                  <.tool_icon name="html" /><span>{t("HTML")}</span>
                 </button>
               </li>
             <% end %>

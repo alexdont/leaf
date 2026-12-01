@@ -915,6 +915,110 @@
     document.head.appendChild(style);
   }
 
+  // Whether the desktop toolbar does not fit on one row as it is laid out
+  // now: the mode switcher or fullscreen toggle sits below the first row, or
+  // ANY primary button (host `toolbar_extra` and export tools included) has
+  // spilled onto a second one. The hook compacts the toolbar when it does.
+  function toolbarWraps(toolbar) {
+    var inlineModes = toolbar.querySelector('[data-mode-switcher="inline"]');
+    var compactModes = toolbar.querySelector("[data-mode-switcher-compact]");
+    var fullscreenSection = toolbar.querySelector('[data-toolbar-section="fullscreen"]');
+    if (!inlineModes || !compactModes) return false;
+
+    var rowTop = null;
+    var maxTop = null;
+    toolbar.querySelectorAll("button, summary").forEach(function (el) {
+      // Skip buttons inside the toolbar's dropdown menus — an open menu
+      // positions its items below the row and would otherwise read as a
+      // wrap. The compact "⋮" counts while it is shown (a hidden one has
+      // no offsetParent): it is the button that spills over first.
+      var inMenu = el.closest("ul");
+      if (
+        inlineModes.contains(el) ||
+        (fullscreenSection && fullscreenSection.contains(el)) ||
+        (inMenu && toolbar.contains(inMenu)) ||
+        el.offsetParent === null
+      ) {
+        return;
+      }
+      var top = el.getBoundingClientRect().top;
+      if (rowTop === null || top < rowTop) rowTop = top;
+      if (maxTop === null || top > maxTop) maxTop = top;
+    });
+
+    if (rowTop === null) rowTop = toolbar.getBoundingClientRect().top;
+
+    var modeTop = inlineModes.getBoundingClientRect().top;
+    var fullscreenTop =
+      fullscreenSection && fullscreenSection.offsetParent !== null
+        ? fullscreenSection.getBoundingClientRect().top
+        : rowTop;
+
+    return (
+      modeTop > rowTop + 2 ||
+      fullscreenTop > rowTop + 2 ||
+      (maxTop !== null && maxTop > rowTop + 2)
+    );
+  }
+
+  // Compact `toolbar`, moving at least `minLevel` overflow tiers into the
+  // tools menu and then one more at a time until the row fits (at most 10).
+  // Returns the level.
+  function fitCompactToolbar(toolbar, minLevel) {
+    toolbar.dataset.compactModes = "true";
+    var level = Math.max(0, Math.min(minLevel || 0, 10));
+    for (;;) {
+      if (level > 0) {
+        toolbar.dataset.toolbarOverflowLevel = String(level);
+      } else {
+        delete toolbar.dataset.toolbarOverflowLevel;
+      }
+      if (level >= 10 || !toolbarWraps(toolbar)) return level;
+      level++;
+    }
+  }
+
+  // The page as the server sent it, before LiveView connects: the toolbar
+  // was the full one — every tool, wrapped over two rows — until the hook
+  // mounted and folded it into the compact one, so the page jumped once
+  // the editor connected (seconds, on a slow connection). The same decision
+  // is made here as soon as this file runs, and again when web fonts and
+  // the page have loaded (they change the widths), on every toolbar whose
+  // hook has not mounted yet. The hook's own measure takes over from there;
+  // on connect it runs before the next paint, so the toolbar keeps its
+  // shape.
+  function precompactToolbars() {
+    var list = document.querySelectorAll("[data-visual-toolbar]");
+    if (!list.length) return;
+    injectStyles();
+    for (var i = 0; i < list.length; i++) {
+      var toolbar = list[i];
+      if (toolbar.__leafLive) continue;
+      // Until it is measured the toolbar is kept to one row (`styles.ex`);
+      // it is measured as it lays out, wrapped.
+      toolbar.removeAttribute("leaf-toolbar-pending");
+      var width = toolbar.getBoundingClientRect().width;
+      if (!width) continue;
+      delete toolbar.dataset.compactModes;
+      delete toolbar.dataset.toolbarOverflowLevel;
+      if (width <= 640 || toolbarWraps(toolbar)) fitCompactToolbar(toolbar, 0);
+    }
+  }
+
+  if (typeof document !== "undefined" && document.addEventListener) {
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", precompactToolbars);
+    } else {
+      precompactToolbars();
+    }
+    if (typeof window !== "undefined" && window.addEventListener) {
+      window.addEventListener("load", precompactToolbars);
+    }
+    if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
+      document.fonts.ready.then(precompactToolbars);
+    }
+  }
+
   // =========================================================================
   // HTML → Markdown converter (pure DOM walking)
   // =========================================================================
@@ -2177,6 +2281,11 @@
   // =========================================================================
 
   window.LeafHooks.Leaf = {
+    // The toolbar measure, reachable by the tests (they run without layout).
+    _toolbarWraps: toolbarWraps,
+    _fitCompactToolbar: fitCompactToolbar,
+    _precompactToolbars: precompactToolbars,
+
     mounted() {
       loadTranslations(this.el.dataset.leafI18n);
       injectStyles();
@@ -2948,6 +3057,7 @@
       textarea.addEventListener("keydown", function (e) {
         if (self._maybeSubmit(e)) return;
         if (self._historyKeydown(e)) return;
+        if (self._maybeFormatShortcutTextarea(e)) return;
         self._maybeSurroundTextarea(e, textarea);
       });
     },
@@ -3468,17 +3578,24 @@
         }
       }
 
-      if (mod && (e.key === "b" || e.key === "i" || (e.shiftKey && e.key === "x"))) {
+      // Lower-cased: with Shift held the key is reported as "X", which the
+      // strikethrough shortcut never matched.
+      var fmtKey = (e.key || "").toLowerCase();
+      if (
+        mod &&
+        !e.altKey &&
+        ((!e.shiftKey && (fmtKey === "b" || fmtKey === "i")) || (e.shiftKey && fmtKey === "x"))
+      ) {
         e.preventDefault();
-        if (e.key === "b" && this._isInsideHeading()) return;
-        if (this._toggleInlineFormat(e.key === "b" ? "bold" : e.key === "i" ? "italic" : "strike")) {
+        if (fmtKey === "b" && this._isInsideHeading()) return;
+        if (this._toggleInlineFormat(fmtKey === "b" ? "bold" : fmtKey === "i" ? "italic" : "strike")) {
           return;
         }
         var preSnapshot = this._snapshotFormattingElements();
         var cmd =
-          e.key === "b"
+          fmtKey === "b"
             ? "bold"
-            : e.key === "i"
+            : fmtKey === "i"
               ? "italic"
               : "strikeThrough";
         document.execCommand(cmd, false, null);
@@ -7059,6 +7176,10 @@
 
       var self = this;
       this._toolbarResizeRaf = null;
+      // From now on the hook measures this toolbar; the pre-connect pass
+      // (`precompactToolbars`) leaves it alone.
+      toolbar.__leafLive = true;
+      toolbar.removeAttribute("leaf-toolbar-pending");
 
       this._syncResponsiveToolbar = function () {
         if (self._toolbarResizeRaf) {
@@ -7093,78 +7214,21 @@
             }
           }
 
-          var rowTop = null;
-          var maxTop = null;
-          toolbar.querySelectorAll("button, summary").forEach(function (el) {
-            // Skip buttons inside the toolbar's dropdown menus — an open
-            // menu positions its items below the row and would otherwise
-            // read as a wrap.
-            var inMenu = el.closest("ul");
-            if (
-              inlineModes.contains(el) ||
-              compactModes.contains(el) ||
-              (fullscreenSection && fullscreenSection.contains(el)) ||
-              (inMenu && toolbar.contains(inMenu)) ||
-              el.offsetParent === null
-            ) {
-              return;
-            }
-            var top = el.getBoundingClientRect().top;
-            if (rowTop === null || top < rowTop) rowTop = top;
-            if (maxTop === null || top > maxTop) maxTop = top;
-          });
-
-          if (rowTop === null) rowTop = toolbar.getBoundingClientRect().top;
-
-          var modeTop = inlineModes.getBoundingClientRect().top;
-          var fullscreenTop =
-            fullscreenSection && fullscreenSection.offsetParent !== null
-              ? fullscreenSection.getBoundingClientRect().top
-              : rowTop;
-
-          // Compact when the mode switcher / fullscreen wrap OR when ANY
-          // primary button (including host toolbar_extra + export tools)
-          // has spilled onto a second row — so the extra tools are part of
-          // the width calculation instead of silently wrapping.
-          if (
-            modeTop > rowTop + 2 ||
-            fullscreenTop > rowTop + 2 ||
-            (maxTop !== null && maxTop > rowTop + 2)
-          ) {
-            shouldCompactModes = true;
-          }
+          if (toolbarWraps(toolbar)) shouldCompactModes = true;
 
           if (!shouldCompactModes) {
             delete toolbar.dataset.compactModes;
             delete toolbar.dataset.toolbarOverflowLevel;
-            self._toolbarCompactStartWidth = null;
             return;
           }
 
-          toolbar.dataset.compactModes = "true";
-
-          if (
-            self._toolbarCompactStartWidth === null ||
-            self._toolbarCompactStartWidth === undefined ||
-            toolbarWidth > self._toolbarCompactStartWidth
-          ) {
-            self._toolbarCompactStartWidth = toolbarWidth;
-          }
-
-          // Keep overflow gradual. Modes collapse first; after that, every
-          // additional ~30px of lost width moves only the next priority tier
-          // into the tools menu instead of collapsing several at once.
-          var overflowStep = 30;
-          var overflowLevel = Math.floor(
-            (self._toolbarCompactStartWidth - toolbarWidth) / overflowStep
-          );
-          if (overflowLevel <= 0) {
-            delete toolbar.dataset.toolbarOverflowLevel;
-          } else {
-            toolbar.dataset.toolbarOverflowLevel = String(
-              Math.min(overflowLevel, 10)
-            );
-          }
+          // Modes collapse first; after that, only as many priority tiers
+          // move into the tools menu as it takes for the row to fit. (It
+          // used to be one tier per ~30px lost since the modes collapsed: a
+          // shrinking editor shed tools it still had room for — at 680px
+          // only B/I/S were left — and one that loaded compact kept every
+          // tier, the "⋮" alone on a second row.)
+          fitCompactToolbar(toolbar, 0);
         });
       };
 
@@ -8307,8 +8371,8 @@
     //
     // Whitespace at the selection's edges stays outside the markers —
     // `**word **` is not bold in Markdown. Returns {text, start, end} with
-    // the selection over the same characters, or null when there is nothing
-    // to format.
+    // the selection over the same characters (and `removed: true` when the
+    // format was taken off), or null when there is nothing to format.
     _toggleInlineMarkdown: function (text, s, e, delim, matches) {
       function isWs(ch) {
         return ch === " " || ch === " " || ch === "\t" || ch === "\n";
@@ -8343,6 +8407,30 @@
         if (m.start <= s && e <= m.end && s < be && e > bs) {
           var ss = Math.max(s, bs);
           var ee = Math.min(e, be);
+          var selS = ss;
+          var selE = ee;
+          // A run of another format inside this one that holds the whole
+          // selection (`**~~word~~**`, or `**one ~~two~~**` with "two") is
+          // kept whole: its markers are no text of their own, so they are
+          // not left behind in a bold of their own (`**~~**word**~~**`).
+          var onlyMarkers = /^(?:[*_~|]|<\/?su[bp]>)*$/;
+          var all = matches || [];
+          for (var n = 0; n < all.length; n++) {
+            var o = all[n];
+            if (o === m || o.start < bs || o.end > be) continue;
+            var os = o.start + o.openLen;
+            var oe = o.end - o.closeLen;
+            if (o.start > ss || o.end < ee || os > selS || oe < selE) continue;
+            if (!onlyMarkers.test(text.slice(os, selS)) || !onlyMarkers.test(text.slice(selE, oe))) continue;
+            ss = Math.min(ss, o.start);
+            ee = Math.max(ee, o.end);
+          }
+          // Pairs the scanner does not report (`<sub>`, `<sup>`): markers on
+          // both sides and nothing else.
+          if (onlyMarkers.test(text.slice(bs, ss)) && onlyMarkers.test(text.slice(ee, be))) {
+            ss = bs;
+            ee = be;
+          }
           var open = text.slice(m.start, bs);
           var close = text.slice(be, m.end);
           var keep = rest(m);
@@ -8352,8 +8440,9 @@
           var head = text.slice(0, m.start) + left + keep;
           return {
             text: head + mid + keep + right + text.slice(m.end),
-            start: head.length,
-            end: head.length + mid.length
+            start: head.length + (selS - ss),
+            end: head.length + (selE - ss),
+            removed: true
           };
         }
       }
@@ -15578,14 +15667,13 @@
       var lnk = window["markdownLink_" + gid];
       var ins = window["markdownEditorInsert_" + gid];
 
+      var inline = this._MARKDOWN_INLINE[action];
+      if (inline) {
+        this._toggleTextareaInline(inline[0], inline[1]);
+        return;
+      }
+
       switch (action) {
-        case "bold": if (fmt) fmt("**", "**"); break;
-        case "italic": if (fmt) fmt("*", "*"); break;
-        case "strike": if (fmt) fmt("~~", "~~"); break;
-        case "superscript": if (fmt) fmt("<sup>", "</sup>"); break;
-        case "subscript": if (fmt) fmt("<sub>", "</sub>"); break;
-        case "code": if (fmt) fmt("`", "`"); break;
-        case "spoiler": if (fmt) fmt("||", "||"); break;
         case "heading1": if (pfx) pfx("# "); break;
         case "heading2": if (pfx) pfx("## "); break;
         case "heading3": if (pfx) pfx("### "); break;
@@ -15644,6 +15732,239 @@
           this._historyRedo();
           break;
       }
+    },
+
+    // The inline formats of the markdown toolbar, as the markers they write.
+    _MARKDOWN_INLINE: {
+      bold: ["**", "**"],
+      italic: ["*", "*"],
+      strike: ["~~", "~~"],
+      superscript: ["<sup>", "</sup>"],
+      subscript: ["<sub>", "</sub>"],
+      code: ["`", "`"],
+      spoiler: ["||", "||"]
+    },
+
+    // Bold, Italic, Strike (and the other inline formats) in markdown mode
+    // TOGGLE, as they do in visual and hybrid mode. They used to wrap the
+    // selection every time: Bold on `**word**` gave `****word****`.
+    //
+    // `**`, `*` and `~~` go through `_toggleInlineMarkdown`, the edit hybrid
+    // mode makes, over the lines the selection is on (their block markers —
+    // `# `, `- `, `> `, `1. ` — are never formatted): off inside a run of
+    // that kind, on otherwise, other formats kept. The marker pairs that
+    // cannot be confused with one another (`<sup>…</sup>`, `` ` ``, `||`) are
+    // taken off when they sit just inside or just outside the selection. A
+    // caret with no selection inserts an empty pair to type into, and takes
+    // an empty pair it sits in back out.
+    //
+    // Only the characters that change are replaced, through the editing
+    // command, so the textarea's own undo and the selection stay right.
+    _toggleTextareaInline: function (before, after) {
+      var ta = this._getMarkdownTextarea();
+      if (!ta || this._readonly) return false;
+
+      var v = ta.value;
+      var s = ta.selectionStart;
+      var e = ta.selectionEnd;
+      var out = null;
+
+      if (before === after && (before === "**" || before === "*" || before === "~~") && s < e) {
+        out = this._toggleTextareaLines(v, s, e, before);
+        // Nothing but whitespace (or block markers) selected.
+        if (!out) return true;
+      } else {
+        out = this._togglePairText(v, s, e, before, after);
+      }
+
+      this._replaceTextareaSpan(ta, out);
+      this._debouncedPushMarkdownChange(ta.value);
+      this._updateCounts();
+      return true;
+    },
+
+    // `**` / `*` / `~~` over [s, e) of a textarea's text, line by line: the
+    // scanner reads runs within a line, so a selection over several lines is
+    // toggled on each of them, in one direction — off when every line's part
+    // is already in a run of that kind, on (where missing) otherwise. A
+    // line's block markers (`# `, `- `, `> `, `1. `) are never formatted.
+    // Pure; null when nothing but whitespace is selected.
+    _toggleTextareaLines: function (v, s, e, delim) {
+      var self = this;
+      var first = v.lastIndexOf("\n", s - 1) + 1;
+      var last = v.indexOf("\n", e);
+      if (last === -1) last = v.length;
+
+      var lines = [];
+      var at = first;
+      while (at <= last) {
+        var end = v.indexOf("\n", at);
+        if (end === -1 || end > last) end = last;
+        var lead = v.slice(at, end).match(
+          /^[ \t]*(?:(?:#{1,6}|>|[-*+](?:[ \t]+\[[ xX]\])?|\d+[.)](?:[ \t]+\[[ xX]\])?)[ \t]+)*/
+        )[0].length;
+        var from = at + lead;
+        var body = v.slice(from, end);
+        var r = self._toggleInlineMarkdown(
+          body,
+          Math.max(0, Math.min(s, end) - from),
+          Math.max(0, Math.min(e, end) - from),
+          delim,
+          self._nestedInlineMatches(body, 0)
+        );
+        lines.push({ from: from, to: end, body: body, r: r });
+        at = end + 1;
+      }
+
+      var used = lines.filter(function (l) { return l.r; });
+      if (!used.length) return null;
+      // A toggle that took markers away found the part inside a run already.
+      var off = used.every(function (l) { return !!l.r.removed; });
+
+      var text = "";
+      var cur = first;
+      var selStart = null;
+      var selEnd = null;
+      for (var i = 0; i < lines.length; i++) {
+        var l = lines[i];
+        text += v.slice(cur, l.from);
+        var base = first + text.length;
+        var apply = l.r && !!l.r.removed === off;
+        var piece = apply ? l.r.text : l.body;
+        if (l.r) {
+          var a = apply ? l.r.start : Math.max(0, Math.min(s, l.to) - l.from);
+          var b = apply ? l.r.end : Math.max(0, Math.min(e, l.to) - l.from);
+          if (selStart === null) selStart = base + a;
+          selEnd = base + b;
+        }
+        text += piece;
+        cur = l.to;
+      }
+      text += v.slice(cur, last);
+      return { from: first, to: last, text: text, selStart: selStart, selEnd: selEnd };
+    },
+
+    // Every inline marker pair, longest first so `***` is not read as `*`.
+    _INLINE_PAIRS: [
+      ["<sup>", "</sup>"],
+      ["<sub>", "</sub>"],
+      ["***", "***"],
+      ["**", "**"],
+      ["~~", "~~"],
+      ["||", "||"],
+      ["`", "`"],
+      ["*", "*"]
+    ],
+
+    // The toggle for a pair of markers by their text alone. Pure.
+    _togglePairText: function (v, s, e, before, after) {
+      var bl = before.length;
+      var al = after.length;
+      var sel = v.slice(s, e);
+      // Stray characters of a longer marker: `*` beside `**` is not italic.
+      var single = before === after && before.length === 1;
+      function lone(i, j) {
+        return !single || (v[i - 1] !== before && v[j] !== before);
+      }
+
+      // The selection holds the markers: `**word**` selected whole.
+      if (
+        sel.length >= bl + al &&
+        sel.slice(0, bl) === before &&
+        sel.slice(sel.length - al) === after &&
+        (!single || (sel[1] !== before && sel[sel.length - 2] !== before))
+      ) {
+        var inner = sel.slice(bl, sel.length - al);
+        return { from: s, to: e, text: inner, selStart: s, selEnd: s + inner.length };
+      }
+
+      // The markers sit just outside it (or around the caret, empty) — or
+      // outside other formats' pairs around it: `<sub>||word||</sub>`,
+      // "word", loses the `<sub>` and keeps the spoiler.
+      var L = s;
+      var R = e;
+      for (var guard = 0; guard < 8; guard++) {
+        if (
+          L >= bl &&
+          v.slice(L - bl, L) === before &&
+          v.slice(R, R + al) === after &&
+          lone(L - bl, R + al)
+        ) {
+          return {
+            from: L - bl,
+            to: R + al,
+            text: v.slice(L, R),
+            selStart: s - bl,
+            selEnd: e - bl
+          };
+        }
+        var step = null;
+        for (var t = 0; t < this._INLINE_PAIRS.length; t++) {
+          var o = this._INLINE_PAIRS[t][0];
+          var c = this._INLINE_PAIRS[t][1];
+          if (L >= o.length && v.slice(L - o.length, L) === o && v.slice(R, R + c.length) === c) {
+            step = [o.length, c.length];
+            break;
+          }
+        }
+        if (!step) break;
+        L -= step[0];
+        R += step[1];
+      }
+
+      return {
+        from: s,
+        to: e,
+        text: before + sel + after,
+        selStart: s + bl,
+        selEnd: e + bl
+      };
+    },
+
+    // Writes `out.text` over [out.from, out.to) and selects
+    // [out.selStart, out.selEnd), replacing only what differs.
+    _replaceTextareaSpan: function (ta, out) {
+      var old = ta.value.slice(out.from, out.to);
+      var text = out.text;
+      var p = 0;
+      while (p < old.length && p < text.length && old[p] === text[p]) p++;
+      var q = 0;
+      while (
+        q < old.length - p &&
+        q < text.length - p &&
+        old[old.length - 1 - q] === text[text.length - 1 - q]
+      ) {
+        q++;
+      }
+      var from = out.from + p;
+      var to = out.to - q;
+      var piece = text.slice(p, text.length - q);
+      if (from === to && piece === "") {
+        ta.focus();
+        ta.setSelectionRange(out.selStart, out.selEnd);
+        return;
+      }
+      replaceRange(ta, from, to, piece, out.selStart, out.selEnd);
+    },
+
+    // Ctrl/Cmd+B, +I and +Shift+X in the markdown textarea: the same toggles
+    // as the toolbar. Returns true when it handled the key.
+    _maybeFormatShortcutTextarea: function (e) {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return false;
+      var key = (e.key || "").toLowerCase();
+      var action =
+        key === "b" && !e.shiftKey ? "bold"
+          : key === "i" && !e.shiftKey ? "italic"
+            : key === "x" && e.shiftKey ? "strike"
+              : null;
+      if (!action) return false;
+      e.preventDefault();
+      if (this._readonly) return true;
+      this._historyCaptureNow("shortcut:" + action);
+      var inline = this._MARKDOWN_INLINE[action];
+      this._toggleTextareaInline(inline[0], inline[1]);
+      this._historyCapture("shortcut");
+      return true;
     },
 
     _toggleHeading: function (tag) {
