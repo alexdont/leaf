@@ -2,6 +2,83 @@
 
 
 
+## 0.13.9 — 2026-12-01
+
+### Added
+
+- **The caret keeps its place across a mode switch.** Switching between
+  visual, hybrid, markdown and HTML left the caret behind, and the new
+  surface started at the very beginning. It now lands at the same spot in
+  the text, with a selection kept as a selection, and the new surface takes
+  focus. That includes a hybrid block open as source and the round trip
+  through the server from markdown. Nothing is carried over (and nothing is
+  focused) when the caret was not in the editor: never placed, or focus
+  has since moved to another field on the page.
+
+- **"Normal text" in the headings menu**, which also marks the level the
+  caret is in (in hybrid too, where the button used to show a bare "H" on a
+  heading).
+- **Phone toolbar: Undo and Redo** (on the row from 400px, in the "…" menu
+  below that), **Strikethrough, Emoji and Table**.
+- **Escape closes the toolbar's menus.** Menu buttons say they open a menu
+  and whether it is open; every icon button has an `aria-label`; toggle
+  buttons carry `aria-pressed`.
+- **Shortcuts in the tooltips**: "Bold (Ctrl+B)", or "(⌘B)" on Apple's.
+- **Table tools appear only while the caret is in a table.** They used to
+  be offered everywhere and do nothing.
+
+### Changed
+
+- **Icons.** The table menu's align and header-row entries were
+  placeholder characters (`⌑`, `▤`) and are drawn icons now. The mode
+  menu shows Markdown and HTML as the bar does (`M↓`, `</>`). One
+  fullscreen icon is used everywhere. Indent and Outdent are easier to
+  tell apart.
+- **One document listener for all the toolbar's menus**, where each menu
+  had its own.
+
+### Fixed
+
+- **Code and Spoiler toggle.** A second press wrapped the word again
+  (`` `` `word` `` ``, `||||word||||`). **Superscript and Subscript come
+  off** on a second press. All four now light up on formatted text, and
+  with only a caret inside a run they take the whole run off.
+- **Numbered List no longer builds the list inside its paragraph**
+  (`<p><ol>…`), and **turning a list off no longer leaves bare text** in
+  the editor with no paragraph around it.
+- **Hybrid: Bullet, Numbered and Task List keep the line's formatting.**
+  With the caret in a paragraph, its bold was saved as literal text
+  (`\*\*word\*\*`).
+- **Hybrid: a list made and unmade no longer ruins the line's
+  formatting.** Bullet (or number, or task) a line with bold in it, take
+  the list off again, and the word showed as `******word******`: the
+  line's source markers were carried into the list as text, and marker
+  decorations were added on top at every press and never removed. The line
+  is rendered before the list command runs, and decorations are cleared
+  from a line once the caret leaves it.
+- **The caret stays on its letter when a line becomes a list item, a
+  quote or a code block, and back.** Bullet, Numbered, Task List and Code
+  Block left it at the end of the line; Blockquote in hybrid moved it a
+  few characters.
+- **Hybrid: undo puts the caret back where it was.** It landed late by
+  the number of marker characters (`**`) before it on the line: the
+  history kept the caret offset of the line's source form with the markup
+  of its rendered form.
+- **Code Block turns off again**, back to paragraphs, and no longer keeps
+  bold or link tags inside the block. **Task List on a task item turns it
+  off** where it used to add an empty item.
+- **Markdown mode: blocks go on their own lines.** A rule, callout, table
+  or details block went into the middle of the line: `---` under text
+  made that text a heading, a callout swallowed the rest of the
+  paragraph. They are placed after the paragraph, with a blank line on
+  each side. Code Block fences whole lines and takes the fences off on a
+  second press.
+- **Markdown mode: Indent only indents list lines.** On a paragraph, two
+  presses made it a code block.
+- **Hybrid: a caret at the start of a task item stays there.** Clicking
+  just before the first letter of a checklist item put the caret after it
+  ("T|ick"), so the first keystroke landed one letter in.
+
 ## 0.13.8 — 2026-12-01
 
 ### Fixed
