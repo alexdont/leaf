@@ -2,6 +2,38 @@
 
 
 
+## 0.13.8 — 2026-12-01
+
+### Fixed
+
+- **Bold, Italic and Strike toggle in markdown mode.** The toolbar wrapped
+  the selection every time, so Bold on `**word**` gave `****word****`, and
+  Ctrl+B did nothing in the textarea. Bold, Italic, Strike, Code,
+  Superscript, Subscript and Spoiler now add and remove their markers, alone
+  or stacked, and the selection stays on the text. Ctrl/Cmd+B, +I and
+  +Shift+X work in the textarea too. A line's block markers (`# `, `- `,
+  `> `, `1. `, `- [ ] `) are never wrapped; a selection over several lines
+  is toggled on each of them, off when all of them carry the format; a
+  caret with no selection gets an empty pair to type into, and an empty
+  pair comes back out.
+- **Taking one format off a word that carries another**, in every mode:
+  Bold, Strike, then Bold again gave `**~~**word**~~**` instead of
+  `~~word~~`. The other format is kept whole.
+- **Ctrl+Shift+X (strikethrough) in visual and hybrid mode** never fired:
+  with Shift held the key is reported as "X".
+- **The "⋮" mode menu** listed the modes without their icons, and the inline
+  `</>` tab's sizing rule (12px, centred) also matched the menu's HTML entry,
+  pushing it right as if after a missing icon. Each mode has its icon now,
+  as in the phone menu.
+- **The toolbar jumped while the page loaded.** The server-rendered toolbar
+  showed every tool over two rows until the editor connected and folded it
+  into the compact one. It is now one row until measured, and measured as
+  soon as leaf.js runs (and again when fonts load), so a page that imports
+  leaf.js settles before LiveView connects. The compact toolbar moves only as
+  many tool groups into "⋮" as it needs to fit on one row: after a page load
+  it left the "⋮" alone on a second row, and while shrinking it shed one
+  group per 30px lost whether it needed to or not.
+
 ## 0.13.7 — 2026-11-30
 
 0.13.6 was tagged but never published to Hex; this release contains all of
