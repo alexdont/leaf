@@ -1403,7 +1403,11 @@
       // Content, not syntax — see "Markdown escaping". Code, a block in
       // source form and the markup Leaf writes itself are left alone.
       if (!inRawContext(node)) {
-        text = escapeInlineMarkdown(text, hasAncestorTag(node, "a"));
+        text = escapeInlineMarkdown(
+          text,
+          hasAncestorTag(node, "a"),
+          text.indexOf("*") !== -1 && hasLoneAsteriskRun(closestBlock(node))
+        );
         if (atLineStart(node)) text = escapeLineStart(text);
       }
 
@@ -1848,9 +1852,89 @@
     return true;
   }
 
+  // Whitespace as the page it was copied from showed it. A web page's markup
+  // is indented and wrapped (`<p>\n      Text…\n    </p>`), and a browser
+  // shows none of that: runs of spaces and line breaks are one space, and
+  // none at the edges of a block or next to a <br>. The clipboard carries
+  // the markup as written, though, and the block the caret is in shows its
+  // text as written too (white-space: pre-wrap), so the paste came in with
+  // an empty line and an indent in front of each paragraph. Collapsed here
+  // the way CSS does it. Left alone: <pre>, and anything whose own style
+  // keeps whitespace (Google Docs marks its text `white-space: pre-wrap`).
+  var PASTE_COLLAPSE_BLOCK = {
+    P: 1, DIV: 1, H1: 1, H2: 1, H3: 1, H4: 1, H5: 1, H6: 1, UL: 1, OL: 1, LI: 1,
+    TABLE: 1, THEAD: 1, TBODY: 1, TFOOT: 1, TR: 1, TD: 1, TH: 1, CAPTION: 1,
+    BLOCKQUOTE: 1, PRE: 1, HR: 1, DETAILS: 1, SUMMARY: 1, SECTION: 1, ARTICLE: 1,
+    HEADER: 1, FOOTER: 1, MAIN: 1, NAV: 1, ASIDE: 1, ADDRESS: 1, FIGURE: 1,
+    FIGCAPTION: 1, DL: 1, DT: 1, DD: 1, BODY: 1, HTML: 1
+  };
+  var PASTE_KEEPS_WHITESPACE = /white-space\s*:\s*(pre|break-spaces)/i;
+
+  function collapsePastedWhitespace(root) {
+    // The last text node that ends in a space, while that space may still
+    // turn out to be at the end of a line.
+    var trailing = null;
+    // A space here would be at the start of a line, or right after another.
+    var swallow = false;
+
+    function lineEdge() {
+      if (trailing) {
+        var value = trailing.nodeValue.replace(/ $/, "");
+        if (value) trailing.nodeValue = value;
+        else if (trailing.parentNode) trailing.parentNode.removeChild(trailing);
+      }
+      trailing = null;
+      swallow = true;
+    }
+
+    function content() {
+      trailing = null;
+      swallow = false;
+    }
+
+    function visit(node) {
+      if (node.nodeType === Node.TEXT_NODE) {
+        var text = node.nodeValue.replace(/[ \t\n\r\f]+/g, " ");
+        if (swallow && text.charAt(0) === " ") text = text.slice(1);
+        if (!text) {
+          node.parentNode.removeChild(node);
+          return;
+        }
+        node.nodeValue = text;
+        swallow = text.charAt(text.length - 1) === " ";
+        trailing = swallow ? node : null;
+        return;
+      }
+      if (node.nodeType !== Node.ELEMENT_NODE) return;
+
+      var tag = node.tagName;
+      var block = PASTE_COLLAPSE_BLOCK[tag] === 1;
+
+      if (tag === "BR") return lineEdge();
+      if (tag === "PRE" || tag === "TEXTAREA" || PASTE_KEEPS_WHITESPACE.test(node.getAttribute("style") || "")) {
+        if (block) lineEdge();
+        else content();
+        if (block) swallow = true;
+        return;
+      }
+      if (tag === "IMG") return content();
+
+      if (block) lineEdge();
+      Array.prototype.slice.call(node.childNodes).forEach(visit);
+      if (block) lineEdge();
+    }
+
+    // The edges of the paste itself are left as they are: a copied " word "
+    // keeps its spaces, they may be the ones between it and its neighbours.
+    Array.prototype.slice.call(root.childNodes).forEach(visit);
+  }
+
   function cleanPastedHtml(html) {
     var container = document.createElement("div");
     container.innerHTML = html;
+
+    // Before the styles go: they say where whitespace is meant to be kept.
+    collapsePastedWhitespace(container);
 
     // Nothing that runs. Markup copied from a web page can carry event
     // handlers, embeds and javascript: links, and insertHTML would put them
@@ -1889,6 +1973,34 @@
       .forEach(function (el) {
         el.remove();
       });
+
+    // Formatting that is carried in styles, kept as elements before the
+    // styles go. Google Docs writes bold as `<span style="font-weight:700">`
+    // and wraps the whole copy in `<b style="font-weight:normal">`: with the
+    // styles simply removed the bold was lost, and that wrapper became a
+    // real <b> around every paragraph, which pasted as a stray `****` line.
+    container.querySelectorAll("b[style], strong[style]").forEach(function (el) {
+      if (!/font-weight\s*:\s*(normal|400)/i.test(el.getAttribute("style"))) return;
+      var parent = el.parentNode;
+      while (el.firstChild) parent.insertBefore(el.firstChild, el);
+      parent.removeChild(el);
+    });
+
+    container.querySelectorAll("span[style], font[style]").forEach(function (el) {
+      var style = el.getAttribute("style");
+      var tags = [];
+      if (/font-weight\s*:\s*(bold|[6-9]00)/i.test(style) && !el.closest("h1, h2, h3, h4, h5, h6, b, strong")) {
+        tags.push("b");
+      }
+      if (/font-style\s*:\s*italic/i.test(style) && !el.closest("i, em")) tags.push("i");
+      if (/text-decoration[^;]*line-through/i.test(style) && !el.closest("s, del, strike")) tags.push("del");
+      if (!tags.length || !/\S/.test(el.textContent)) return;
+      tags.forEach(function (tag) {
+        var wrap = document.createElement(tag);
+        while (el.firstChild) wrap.appendChild(el.firstChild);
+        el.appendChild(wrap);
+      });
+    });
 
     container.querySelectorAll("[style]").forEach(function (el) {
       el.removeAttribute("style");
@@ -2339,12 +2451,39 @@
   var BACKSLASH_BEFORE_PUNCT_RE = new RegExp("\\\\(?=" + ASCII_PUNCT + ")", "g");
   var WORD_CHAR = /[A-Za-z0-9]/;
 
-  function escapeInlineMarkdown(text, inLink) {
+  // A lone run of asterisks is not syntax. Emphasis takes two runs, one to
+  // open and one to close, so `**test` with nothing else on the line reads
+  // as those characters however it is written, and escaping it only gets in
+  // the writer's way: the line came back as `\*\*test`, and the `**` typed
+  // after it later closed nothing. The run is left as typed when it is the
+  // only one in its block and the block has no emphasis of its own. Not
+  // when it would start a list item (`* x`) or stand as a rule (`***`).
+  function hasLoneAsteriskRun(block) {
+    if (!block || block.nodeType !== Node.ELEMENT_NODE) return false;
+    var text = block.textContent;
+    var runs = text.match(/\*+/g);
+    if (!runs || runs.length !== 1) return false;
+    if (block.querySelector("em, strong, b, i, code, pre")) return false;
+    if (/(^|\n)[ \t\u00a0]*\*([ \t\u00a0]|\n|$)/.test(text)) return false;
+    if (/(^|\n)[ \t\u00a0]*\*{3,}[ \t\u00a0]*(\n|$)/.test(text)) return false;
+    return true;
+  }
+
+  function closestBlock(node) {
+    var el = node.parentNode;
+    while (el && el.nodeType === Node.ELEMENT_NODE) {
+      if (BLOCK_LEVEL_RE.test(el.tagName.toLowerCase())) return el;
+      el = el.parentNode;
+    }
+    return null;
+  }
+
+  function escapeInlineMarkdown(text, inLink, keepAsterisks) {
     if (!text) return text;
     var out = text
       .replace(BACKSLASH_BEFORE_PUNCT_RE, "\\\\")
       .replace(/`/g, "\\`")
-      .replace(/\*/g, "\\*")
+      .replace(/\*/g, keepAsterisks ? "*" : "\\*")
       .replace(/~~/g, "\\~\\~")
       .replace(/\[/g, "\\[")
       .replace(/<(?=[A-Za-z\/!?])/g, "\\<")
@@ -3093,6 +3232,7 @@
     },
 
     destroyed() {
+      if (this._wordDragStop) this._wordDragStop();
       this._unlistenDocument();
       if (this._resyncFallbackTimer) {
         clearTimeout(this._resyncFallbackTimer);
@@ -4623,6 +4763,10 @@
       var clipboardData = e.clipboardData || window.clipboardData;
       if (!clipboardData) return;
 
+      // Pasting over everything starts from an empty document, for the
+      // reason typing over everything does (see `_replaceAllContent`).
+      if (this._selectionCoversAllContent()) this._replaceAllContent("");
+
       // 1. Image on the clipboard (screenshot, copied image). Hand the file
       //    to the host's upload flow rather than baking a giant base64 blob
       //    into the content; if no upload_handler is wired, fall back to an
@@ -4986,12 +5130,308 @@
       sel.addRange(range);
     },
 
+    // A line that ends in formatting leaves the caret inside it: in
+    // `<b>bold|</b>`, or in the block that shows its source, in front of the
+    // closing marker (`**bold|**`). A paragraph break made there splits the
+    // formatting: the marker moved down to the next line, and every pasted
+    // line after a bold one came out bold. The caret is stepped out past the
+    // end of each inline element it is at the end of.
+    _caretOutOfInlineEnd: function () {
+      var sel = window.getSelection();
+      if (!sel.rangeCount || !sel.isCollapsed) return;
+      var block = this._getCurrentBlock();
+      if (!block) return;
+
+      var node = sel.anchorNode;
+      var offset = sel.anchorOffset;
+      var moved = false;
+
+      for (;;) {
+        if (node === block || !block.contains(node)) break;
+        if (node.nodeType === Node.TEXT_NODE) {
+          if (offset < node.nodeValue.length) break;
+          offset = Array.prototype.indexOf.call(node.parentNode.childNodes, node) + 1;
+          node = node.parentNode;
+          continue;
+        }
+        // Only empty text and the closing source marker may follow.
+        var atEnd = true;
+        for (var i = offset; i < node.childNodes.length; i++) {
+          var next = node.childNodes[i];
+          var blank = next.nodeType === Node.TEXT_NODE && !next.nodeValue.length;
+          var closer =
+            next.nodeType === Node.ELEMENT_NODE &&
+            next.classList.contains("leaf-source-marker") &&
+            i === node.childNodes.length - 1;
+          if (!blank && !closer) {
+            atEnd = false;
+            break;
+          }
+        }
+        if (!atEnd) break;
+        offset = Array.prototype.indexOf.call(node.parentNode.childNodes, node) + 1;
+        node = node.parentNode;
+        moved = true;
+      }
+
+      if (!moved) return;
+      var range = document.createRange();
+      range.setStart(node, offset);
+      range.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(range);
+    },
+
+    // A new paragraph starts with empty copies of the formatting the line
+    // above ended in (`<p><b><br></b></p>`): the browser carries it over so
+    // that typing goes on in bold. A pasted line brings its own formatting,
+    // and inserted into those copies it came out bold as well, or as text
+    // inside a source marker. The empty copies around the caret are removed.
+    _dropEmptyInlineAtCaret: function () {
+      var sel = window.getSelection();
+      if (!sel.rangeCount || !sel.isCollapsed) return;
+      var block = this._getCurrentBlock();
+      if (!block || !block.contains(sel.anchorNode) || sel.anchorNode === block) return;
+
+      var top = null;
+      for (var node = sel.anchorNode; node && node !== block; node = node.parentNode) {
+        if (node.nodeType !== Node.ELEMENT_NODE) continue;
+        if (/[^\u200B\s]/.test(node.textContent) || node.querySelector("img")) break;
+        top = node;
+      }
+      if (!top) return;
+
+      var parent = top.parentNode;
+      var index = Array.prototype.indexOf.call(parent.childNodes, top);
+      parent.removeChild(top);
+      if (!block.childNodes.length) block.appendChild(document.createElement("br"));
+
+      var range = document.createRange();
+      range.setStart(parent, Math.min(index, parent.childNodes.length));
+      if (parent === block && block.firstChild && block.firstChild.tagName === "BR" && block.childNodes.length === 1) {
+        range.setStart(block, 0);
+      }
+      range.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(range);
+    },
+
+    // Select the text of the block `target` is in: a paragraph, a heading,
+    // a list item (without the lists nested in it) or a table cell. Code
+    // blocks keep the browser's own triple click, which takes one line of
+    // code. False when there is nothing here to select.
+    _selectClickedBlock: function (target) {
+      var root = this._visualEl;
+      var node = target && target.nodeType === Node.TEXT_NODE ? target.parentNode : target;
+      if (!node || node === root || !root.contains(node)) return false;
+
+      var block = null;
+      for (var el = node; el && el !== root; el = el.parentNode) {
+        if (el.tagName === "PRE" || el.getAttribute("contenteditable") === "false") return false;
+        if (!block && /^(P|H[1-6]|LI|TD|TH|SUMMARY|DT|DD)$/.test(el.tagName)) block = el;
+      }
+      if (!block) return false;
+
+      var range = document.createRange();
+      range.selectNodeContents(block);
+      for (var i = 0; i < block.childNodes.length; i++) {
+        var child = block.childNodes[i];
+        if (child.nodeType === Node.ELEMENT_NODE && (child.tagName === "UL" || child.tagName === "OL")) {
+          // Not the line break the markup has in front of the nested list.
+          var end = i;
+          while (
+            end > 0 &&
+            block.childNodes[end - 1].nodeType === Node.TEXT_NODE &&
+            !/\S/.test(block.childNodes[end - 1].nodeValue)
+          ) {
+            end--;
+          }
+          range.setEnd(block, end);
+          break;
+        }
+      }
+      if (range.collapsed || !/[^\u200B\s]/.test(range.toString())) return false;
+
+      var sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+      return true;
+    },
+
+    // Everything is replaced by one paragraph holding `text` (or an empty
+    // one), with the caret at its end. One step on the undo stack.
+    _replaceAllContent: function (text) {
+      this._historyCaptureNow("replace-all");
+      var p = document.createElement("p");
+      if (text) p.appendChild(document.createTextNode(text === " " ? "\u00A0" : text));
+      else p.appendChild(document.createElement("br"));
+      this._visualEl.innerHTML = "";
+      this._visualEl.appendChild(p);
+      this._sourceBlock = null;
+      this._dragHandleBlock = null;
+
+      var range = document.createRange();
+      if (text) range.setStart(p.firstChild, p.firstChild.nodeValue.length);
+      else range.setStart(p, 0);
+      range.collapse(true);
+      var sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+
+      this._visualEl.dispatchEvent(new Event("input", { bubbles: true }));
+    },
+
+    // The word at a caret position in a text node, as offsets in that node.
+    // Between words it is the one before; with none there, the one after
+    // (or, with `touchingOnly`, no word). Null when there is none.
+    _wordAt: function (node, offset, touchingOnly) {
+      if (!node || node.nodeType !== Node.TEXT_NODE) return null;
+      var text = node.nodeValue;
+      var isWord = function (i) {
+        return i >= 0 && i < text.length && /[\p{L}\p{N}\p{M}_]/u.test(text.charAt(i));
+      };
+      var at = offset;
+      if (!isWord(at) && !isWord(at - 1)) {
+        if (touchingOnly) return null;
+        var back = at - 1;
+        while (back >= 0 && !isWord(back)) back--;
+        if (back >= 0) at = back + 1;
+        else {
+          while (at < text.length && !isWord(at)) at++;
+          if (at >= text.length) return null;
+        }
+      }
+      var start = at;
+      var end = at;
+      while (isWord(start - 1)) start--;
+      while (isWord(end)) end++;
+      return { node: node, start: start, end: end };
+    },
+
+    // True when the point is on the text the caret position there belongs
+    // to, rather than in the empty space beside or below it.
+    _pointIsOnText: function (pos, x, y) {
+      if (pos.node.nodeType !== Node.TEXT_NODE) return false;
+      var length = pos.node.nodeValue.length;
+      var range = document.createRange();
+      var candidates = [];
+      if (pos.offset < length) candidates.push([pos.offset, pos.offset + 1]);
+      if (pos.offset > 0) candidates.push([pos.offset - 1, pos.offset]);
+      for (var i = 0; i < candidates.length; i++) {
+        range.setStart(pos.node, candidates[i][0]);
+        range.setEnd(pos.node, candidates[i][1]);
+        var rects = range.getClientRects();
+        for (var r = 0; r < rects.length; r++) {
+          var rect = rects[r];
+          if (x >= rect.left - 2 && x <= rect.right + 2 && y >= rect.top - 2 && y <= rect.bottom + 2) {
+            return true;
+          }
+        }
+      }
+      return false;
+    },
+
+    // Begin a word-by-word selection at a point that is off the text. False
+    // when the browser should handle the double click itself: the point is
+    // on text, or there is no word near it.
+    _startWordDrag: function (x, y) {
+      var pos = this._caretFromPoint(x, y);
+      if (!pos || !this._visualEl.contains(pos.node)) return false;
+      if (this._pointIsOnText(pos, x, y)) return false;
+      var anchor = this._wordAt(pos.node, pos.offset);
+      if (!anchor) return false;
+
+      // The click was past the word, after the full stop that ends the
+      // paragraph (or in front of an opening quote): what lies between the
+      // word and the click belongs to the selection, or a drag upward from
+      // the end of a paragraph leaves its full stop out.
+      var text = pos.node.nodeValue;
+      if (pos.offset > anchor.end) {
+        anchor.end = anchor.end + text.slice(anchor.end, pos.offset).replace(/\s+$/, "").length;
+      } else if (pos.offset < anchor.start) {
+        var lead = text.slice(pos.offset, anchor.start);
+        anchor.start = anchor.start - lead.replace(/^\s+/, "").length;
+      }
+
+      var self = this;
+      var sel = window.getSelection();
+      sel.setBaseAndExtent(anchor.node, anchor.start, anchor.node, anchor.end);
+
+      var onMove = function (e) {
+        self._extendWordDrag(anchor, e.clientX, e.clientY);
+      };
+      var onUp = function () {
+        document.removeEventListener("mousemove", onMove, true);
+        document.removeEventListener("mouseup", onUp, true);
+        self._wordDragStop = null;
+      };
+      if (this._wordDragStop) this._wordDragStop();
+      this._wordDragStop = onUp;
+      document.addEventListener("mousemove", onMove, true);
+      document.addEventListener("mouseup", onUp, true);
+      return true;
+    },
+
+    // The selection runs from the anchor word to the word under the point,
+    // both whole, in whichever direction the point lies.
+    _extendWordDrag: function (anchor, x, y) {
+      var pos = this._caretFromPoint(x, y);
+      if (!pos || !this._visualEl.contains(pos.node)) return;
+      // The word the point is in or against; between words, the point.
+      var word = this._wordAt(pos.node, pos.offset, true);
+      var from = word ? { node: word.node, start: word.start, end: word.end } : { node: pos.node, start: pos.offset, end: pos.offset };
+
+      var probe = document.createRange();
+      probe.setStart(anchor.node, anchor.start);
+      probe.collapse(true);
+      var before;
+      try {
+        before = probe.comparePoint(from.node, from.start) < 0;
+      } catch (_e) {
+        return;
+      }
+
+      var sel = window.getSelection();
+      if (before) sel.setBaseAndExtent(anchor.node, anchor.end, from.node, from.start);
+      else sel.setBaseAndExtent(anchor.node, anchor.start, from.node, Math.max(from.end, from.node === anchor.node ? anchor.end : 0));
+    },
+
+    _selectWholeDocument: function () {
+      var range = document.createRange();
+      range.selectNodeContents(this._visualEl);
+      var sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+    },
+
     // See `pastedLines`. An empty string is an empty line.
     _insertPastedLines: function (lines) {
       for (var i = 0; i < lines.length; i++) {
-        if (i > 0) document.execCommand("insertParagraph", false);
+        if (i > 0) {
+          this._caretOutOfInlineEnd();
+          document.execCommand("insertParagraph", false);
+          this._dropEmptyInlineAtCaret();
+        }
         if (lines[i]) document.execCommand("insertHTML", false, lines[i]);
       }
+
+      // Each paragraph break made inside the block that shows its source
+      // copies that mark onto the new paragraph, so every pasted line but
+      // the first was left marked as source with no caret in it. Only the
+      // block the caret ends up in is one.
+      if (this._mode !== "hybrid" || lines.length < 3) return;
+      var current = this._getCurrentBlock();
+      var self = this;
+      Array.prototype.forEach.call(
+        this._visualEl.querySelectorAll("[data-leaf-source]"),
+        function (block) {
+          if (block === current || block === self._sourceBlock || block.contains(current)) return;
+          // A line that was never shown as source holds what was pasted,
+          // already rendered: only the copied mark is wrong.
+          if (block.querySelector(".leaf-source-marker")) self._exitSourceMode(block);
+          else block.removeAttribute("data-leaf-source");
+        }
+      );
     },
 
     // Find an image File on the clipboard, or null. Covers both the
@@ -8268,6 +8708,42 @@
             self._showHrSource(hr);
           }
         });
+
+        // A triple click selects the paragraph, all of it, in every browser.
+        // Left to the browser it depends on which one: Firefox selects one
+        // LINE where line breaks are kept as written, which the block that
+        // shows its source is, so in a paragraph with a soft break it took
+        // one line of it, and on an empty line nothing at all; Chrome runs
+        // on to the start of the next block, and a copy carries that break.
+        this._visualEl.addEventListener("click", function (e) {
+          if (e.detail < 3 || e.button !== 0) return;
+          if (self._mode !== "visual" && self._mode !== "hybrid") return;
+          if (e.detail === 3) self._selectClickedBlock(e.target);
+          else self._selectWholeDocument();
+        });
+
+        // A double click selects a word, and dragging on from it selects
+        // word by word. Browsers do that on text, but not in the empty
+        // space after a paragraph's last line (or beside it): there Firefox
+        // selects the whole paragraph, and the drag then moves in whole
+        // paragraphs, and Chrome selects the line break. Where the click
+        // lands off the text, the word nearest to it is selected here and
+        // the drag is followed by hand.
+        this._visualEl.addEventListener("mousedown", function (e) {
+          if (e.detail !== 2 || e.button !== 0 || e.shiftKey) return;
+          if (self._mode !== "visual" && self._mode !== "hybrid") return;
+          if (self._startWordDrag(e.clientX, e.clientY)) e.preventDefault();
+        });
+
+        // One click more than that selects everything, as text editors do
+        // (word, paragraph, all). The browser would start over with a caret;
+        // stopping that on the way down keeps the paragraph selected until
+        // the whole text is.
+        this._visualEl.addEventListener("mousedown", function (e) {
+          if (e.detail < 4 || e.button !== 0) return;
+          if (self._mode !== "visual" && self._mode !== "hybrid") return;
+          e.preventDefault();
+        });
       }
 
       // DEFERRED, never synchronous, for the same reason the selection
@@ -9249,7 +9725,15 @@
         // adjacent to another `*`; `(?!\*)` keeps the closing `**` from
         // being followed by one.
         regexAt: /(^|[^*])\*\*([^*\n]+?)\*\*(?!\*)$/,
-        regexAny: /(^|[^*])\*\*([^*\n]+?)\*\*(?!\*)/,
+        // The body may hold whole `*italic*` runs: `**a *b* c**` is bold
+        // with an italic word in it. Without that the inner pair matched
+        // alone and the outer `**` were left as text, then escaped.
+        //
+        // It may run over a soft line break, as it does in markdown; before,
+        // bold that did was turned to literal asterisks by a visit of the
+        // caret. And it may not begin or end with a space: `2 ** 3 ** 4` is
+        // arithmetic, not bold.
+        regexAny: /(^|[^*])\*\*((?!\s)(?:[^*]|\*[^*\n]+\*)*?(?:[^*\s]|\*[^*\n]+\*))\*\*(?!\*)/,
         // The leading group stands in for a lookbehind; see `withoutLead`.
         lead: true,
         tag: "strong",
@@ -9270,7 +9754,10 @@
       },
       {
         regexAt: /(^|[^*])\*([^*\n]+?)\*$/,
-        regexAny: /(^|[^*])\*([^*\n]+?)\*(?!\*)/,
+        // And the other way round: `*a **b** c*`, italic with bold in it.
+        // Over a soft line break too, and not with a space inside either
+        // asterisk: `2 * 3 * 4` typed in hybrid mode made the 3 italic.
+        regexAny: /(^|[^*])\*((?!\s)(?:[^*]|\*\*[^*\n]+\*\*)*?(?:[^*\s]|\*\*[^*\n]+\*\*))\*(?!\*)/,
         lead: true,
         tag: "em",
         delim: "*",
@@ -14912,7 +15399,11 @@
             }
             var unescaped = textPiece;
             if (escaping && codeDepth === 0) {
-              textPiece = escapeInlineMarkdown(textPiece, linkDepth > 0);
+              textPiece = escapeInlineMarkdown(
+                textPiece,
+                linkDepth > 0,
+                textPiece.indexOf("*") !== -1 && hasLoneAsteriskRun(block)
+              );
               if (source.length === 0 || /\n$/.test(source)) {
                 textPiece = escapeLineStart(textPiece);
               }
@@ -17369,6 +17860,18 @@
         // neighbouring rows, and intercepting Backspace along the way broke
         // select-all-delete. Deletes and Enter stay native; engines handle
         // those over non-editable islands themselves.
+        // Typing over everything. Left to the browser, the task boxes,
+        // quotes and headings in the selection stay behind as empty shells
+        // and the typed character lands between them; over a task box the
+        // takeover below replaced one row. The document becomes that one
+        // character, the way select-all + Backspace makes it empty.
+        if (e.inputType === "insertText" && self._selectionCoversAllContent()) {
+          e.preventDefault();
+          self._typingCommandOpen = false;
+          self._replaceAllContent(e.data || "");
+          return;
+        }
+
         if (e.inputType === "insertText" && self._selectionHoldsTaskBox()) {
           e.preventDefault();
           self._typingCommandOpen = false;
@@ -18878,12 +19381,54 @@
       var full = document.createRange();
       full.selectNodeContents(this._visualEl);
       try {
-        return (
+        if (
           range.compareBoundaryPoints(Range.START_TO_START, full) <= 0 &&
           range.compareBoundaryPoints(Range.END_TO_END, full) >= 0
-        );
+        ) {
+          return true;
+        }
+        // Chrome's own select-all stops inside the first and the last text
+        // node rather than at the editor's edges, so the comparison above
+        // misses it. It is everything all the same when nothing is left
+        // outside the range: no text, and nothing that stands for content.
+        var before = document.createRange();
+        before.setStart(this._visualEl, 0);
+        before.setEnd(range.startContainer, range.startOffset);
+        var after = document.createRange();
+        after.setStart(range.endContainer, range.endOffset);
+        after.setEnd(this._visualEl, this._visualEl.childNodes.length);
+        return this._rangeHoldsNothing(before) && this._rangeHoldsNothing(after);
       } catch (_e) {
         return false;
+      }
+    },
+
+    // No text in the range, and no element that is content without text: a
+    // picture, a rule, a chip, a table or another whole block.
+    _rangeHoldsNothing: function (range) {
+      if (range.collapsed) return true;
+      if (/[^\u200B\s]/.test(range.toString())) return false;
+      var holds = range.cloneContents();
+      if (holds.querySelector("img, hr, table, video, audio, iframe, [data-leaf-tag], [contenteditable='false']:not(.leaf-task-box)")) {
+        return false;
+      }
+      // An empty block of its own (a blank line above the selection) is
+      // content too; the shell of the block the selection starts in is not.
+      return this._onlyBoundaryShells(holds);
+    },
+
+    // The copy of a range that begins or ends inside a block carries that
+    // block's ancestors along as shells: one chain, each inside the last.
+    _onlyBoundaryShells: function (fragment) {
+      var node = fragment;
+      for (;;) {
+        var kids = Array.prototype.filter.call(node.childNodes, function (n) {
+          return !(n.nodeType === Node.TEXT_NODE && !/[^\u200B\s]/.test(n.nodeValue));
+        });
+        if (!kids.length) return true;
+        if (kids.length > 1) return false;
+        if (kids[0].nodeType !== Node.ELEMENT_NODE) return false;
+        node = kids[0];
       }
     },
 

@@ -2,6 +2,63 @@
 
 
 
+## Unreleased
+
+### Fixed
+
+- **A paste from a web page no longer brings the page's indentation in.**
+  A site's markup is indented and wrapped, and the clipboard carries it as
+  written, so paragraphs copied from an article pasted with an empty line and
+  an indent in front of each one. Pasted HTML is now collapsed the way the
+  page it came from showed it. Code blocks, and text whose own style keeps
+  its whitespace (Google Docs), are left as they are.
+- **Bold in one pasted paragraph no longer runs on into the next ones.**
+  Pasting several paragraphs where one ended in bold, italic or a link made
+  every paragraph after it come out the same way; in hybrid mode a `**` was
+  left at the start or end of a line.
+- **A triple click selects the whole paragraph, in every browser.** Firefox
+  selected only one line of a paragraph with a line break in it while the
+  paragraph showed its source, and nothing at all on an empty line. Chrome
+  ran on to the start of the next block, so a copy carried that break with
+  it. A list item is selected without the lists nested in it, a table cell
+  without its row; code blocks keep the browser's own triple click.
+- **Italic inside bold, and bold inside italic, in hybrid mode.**
+  `**this is a *test* of a sentence**` is bold with an italic word in it,
+  and visual mode wrote and read it that way. Hybrid mode did not: typed
+  there, only the inner `*test*` took, and putting the caret in such a line
+  and leaving it turned its bold into literal `\*\*`.
+- **An unclosed `**` stays as typed.** Type `**test` in hybrid mode and
+  move to another line: the line was written back as `\*\*test`, the
+  backslashes showed when the caret returned, and a `**` typed at the end
+  later closed nothing. Emphasis takes two runs of asterisks, so a block
+  with only one is no longer escaped, and closing it later makes it bold.
+  Asterisks that could pair up, or would start a list item or a rule, are
+  escaped as before.
+- **A double click in the empty space after a paragraph selects a word, and
+  dragging on selects word by word.** Firefox selected the whole paragraph
+  there, and the drag then moved in whole paragraphs; Chrome selected the
+  line break. The last word is selected with the full stop after it.
+- **Bold and italic over a line break, in hybrid mode.** Bold that ran over
+  a soft line break was turned into literal `\*\*` by putting the caret in
+  the paragraph and leaving it.
+- **`2 * 3 * 4` typed in hybrid mode stays arithmetic.** The 3 came out
+  italic. An asterisk with a space on its inside opens or closes nothing,
+  as in markdown.
+- **Bold, italic and strikethrough pasted from Google Docs are kept.** They
+  are carried in styles there, which the paste cleaner removed, and the
+  wrapper Google Docs puts around a copy pasted as a stray `****` line in
+  visual mode.
+- **A fourth click selects everything.** Word, paragraph, then the whole
+  text, as text editors do; before, further clicks stayed on the paragraph.
+- **Typing or pasting over everything replaces everything.** With the whole
+  text selected, a typed character landed among the empty remains of the
+  task items, quotes and headings, most of the text staying where it was.
+  And Chrome's own select-all was not always recognised as covering
+  everything, so Backspace over it left an empty heading behind.
+- **Pasting several paragraphs in hybrid mode leaves one line showing its
+  source,** the one the caret is in. Each pasted line but the first was left
+  marked as source.
+
 ## 0.13.9 — 2026-12-01
 
 ### Added

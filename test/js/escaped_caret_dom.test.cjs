@@ -35,7 +35,9 @@ test("line-start escapes and brackets count too", { skip: dom.skip }, () => {
 });
 
 test("a backslash that is itself escaped", { skip: dom.skip }, () => {
-  assert.equal(caretIn("<p>a\\*b</p>", 4), "a\\\\\\*b|");
+  // The asterisk is the only one in its block, so it stays as typed.
+  assert.equal(caretIn("<p>a\\*b</p>", 4), "a\\\\*b|");
+  assert.equal(caretIn("<p>a\\*b*</p>", 5), "a\\\\\\*b\\*|");
 });
 
 test("nothing to escape: unchanged", { skip: dom.skip }, () => {

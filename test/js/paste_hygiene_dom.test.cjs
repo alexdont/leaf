@@ -41,7 +41,7 @@ test("handlers, embeds and javascript: links are stripped", { skip: dom.skip }, 
     "text/plain": "x j",
   });
 
-  assert.deepEqual(inserted, [["insertHTML", 'x <a>j</a><img src="https://ok/a.png"> ']]);
+  assert.deepEqual(inserted, [["insertHTML", 'x <a>j</a><img src="https://ok/a.png">']]);
   e.cleanup();
 });
 

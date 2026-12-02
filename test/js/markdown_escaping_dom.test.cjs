@@ -21,7 +21,7 @@ test("inline syntax characters in text are escaped", { skip }, () => {
   assert.equal(markdownOf("<p>price *is* 5_000 and snake_case, __init__</p>"), "price \\*is\\* 5_000 and snake_case, \\_\\_init\\_\\_");
   assert.equal(markdownOf("<p>use `x` or ~~no~~</p>"), "use \\`x\\` or \\~\\~no\\~\\~");
   assert.equal(markdownOf("<p>[not a link] and a &lt;b&gt; tag, &amp;amp; too</p>"), "\\[not a link] and a \\<b> tag, \\&amp; too");
-  assert.equal(markdownOf("<p>a \\* literal backslash \\ alone</p>"), "a \\\\\\* literal backslash \\ alone");
+  assert.equal(markdownOf("<p>a \\* literal * backslash \\ alone</p>"), "a \\\\\\* literal \\* backslash \\ alone");
 });
 
 test("what starts a block is escaped at the start of a line", { skip }, () => {
