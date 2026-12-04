@@ -11711,6 +11711,13 @@
       if (payload.resync) this._pending = [];
       if (typeof payload.revision === "number") this._collabRevision = payload.revision;
 
+      // Only while a caret is being held (a dialog is open): see below.
+      var heldBefore = null;
+      if (this._heldCarets && this._heldCarets.length && this._visualEl &&
+          this._mode !== "markdown" && this._mode !== "html") {
+        try { heldBefore = this._visibleText(this._visualEl); } catch (_e) { heldBefore = null; }
+      }
+
       try {
         var visual = null;
         var local = { content: payload.content, html: payload.html, rendered: rendered };
@@ -11740,11 +11747,19 @@
         // shift is already known — it is the same one this user's caret took —
         // so move them now rather than showing them in the wrong place until
         // their owners next touch the keyboard.
-        // A caret held for an open dialog moves with the text as well.
-        if (visual && this._heldCarets) {
-          for (var h = 0; h < this._heldCarets.length; h++) {
-            if (typeof this._heldCarets[h].offset === "number") {
-              this._heldCarets[h].offset = this._shiftOffset(this._heldCarets[h].offset, visual);
+        // A caret held for an open dialog moves with the text as well. By
+        // what actually changed on this screen, measured before and after:
+        // the sender's own account of its edit can be a character out where
+        // whitespace comes into or goes out of view (a space at the start
+        // of a line that a letter typed before it makes visible), and this
+        // is where something is about to be inserted.
+        if (heldBefore !== null && this._visualEl) {
+          var exact = this._spliceBetween(heldBefore, this._visibleText(this._visualEl));
+          if (exact) {
+            for (var h = 0; h < this._heldCarets.length; h++) {
+              if (typeof this._heldCarets[h].offset === "number") {
+                this._heldCarets[h].offset = this._shiftOffset(this._heldCarets[h].offset, exact);
+              }
             }
           }
         }
@@ -19351,6 +19366,35 @@
     // `multiline` swaps the input for a monospace textarea (Enter inserts a
     // newline; Cmd/Ctrl+Enter submits) — the atomic-block source editor
     // needs room and real line breaks.
+    // The toolbar control a popup opens under: the first of `selectors`
+    // that is actually on screen. The toolbar keeps a second copy of most
+    // buttons in its overflow menu, hidden until the row runs out of room;
+    // taking whichever came first in the markup anchored the picker to a
+    // button with no box at all, and it opened over the toolbar's corner
+    // instead of under the button that was pressed (Leaf #25). With none
+    // on screen (the button is in the closed menu), the first match is
+    // returned and `_popupAnchorRect` puts the popup under the row.
+    _popupButton: function (selectors) {
+      var first = null;
+      for (var i = 0; i < selectors.length; i++) {
+        var found = this.el.querySelectorAll(selectors[i]);
+        for (var j = 0; j < found.length; j++) {
+          if (!first) first = found[j];
+          var r = found[j].getBoundingClientRect();
+          if (r.width > 0 && r.height > 0) return found[j];
+        }
+      }
+      return first;
+    },
+
+    // Where a popup hangs from: the control's box, or for a control that is
+    // not showing, the left end of the toolbar's bottom edge.
+    _popupAnchorRect: function (anchor, toolbarRect) {
+      var r = anchor.getBoundingClientRect();
+      if (r.width > 0 || r.height > 0) return r;
+      return { left: toolbarRect.left + 8, bottom: toolbarRect.bottom, top: toolbarRect.bottom, right: toolbarRect.left + 8 };
+    },
+
     // Make `host` the box its popups are placed against. The toolbar takes
     // a class (see the stylesheet: it must not outrank the sticky rule,
     // and any inline position an older build left is cleared); anything
@@ -19540,7 +19584,7 @@
       // document.
       this._savedRange = this._captureEditorRange();
 
-      var btn = this.el.querySelector('[data-toolbar-action="emoji"]');
+      var btn = this._popupButton(['[data-toolbar-action="emoji"]']);
       if (!btn) return;
 
       var picker = document.createElement("div");
@@ -19652,9 +19696,11 @@
       renderGrid(categories[0].emojis);
 
       // Position below the emoji button
-      var rect = btn.getBoundingClientRect();
       var toolbarRect = btn.closest("[data-visual-toolbar]").getBoundingClientRect();
-      picker.style.left = Math.max(0, rect.left - toolbarRect.left) + "px";
+      var rect = this._popupAnchorRect(btn, toolbarRect);
+      // Kept inside the toolbar's width, so a button near the right edge
+      // does not push the picker off the page.
+      picker.style.left = Math.max(0, Math.min(rect.left - toolbarRect.left, toolbarRect.width - 320)) + "px";
       picker.style.top = (rect.bottom - toolbarRect.top + 4) + "px";
 
       this._anchorPopupHost(btn.closest("[data-visual-toolbar]"));
@@ -19703,9 +19749,7 @@
 
       this._savedRange = this._captureEditorRange();
 
-      var anchor =
-        this.el.querySelector("[data-insert-more-trigger]") ||
-        this.el.querySelector('[data-toolbar-action="symbols"]');
+      var anchor = this._popupButton(["[data-insert-more-trigger]", '[data-toolbar-action="symbols"]']);
       var toolbar = this.el.querySelector("[data-visual-toolbar]");
       if (!anchor || !toolbar) return;
 
@@ -19766,8 +19810,8 @@
         e.preventDefault();
       });
 
-      var rect = anchor.getBoundingClientRect();
       var tbRect = toolbar.getBoundingClientRect();
+      var rect = this._popupAnchorRect(anchor, tbRect);
       this._anchorPopupHost(toolbar);
       picker.classList.add("leaf-symbol-picker");
       picker.style.left =
@@ -21101,6 +21145,9 @@
       // the media UI closed when none was open sent it "closed" right before
       // "opened".
       var wasOpen = !!(this._imageUrlDialog || this._imageUrlBackdrop);
+      // The caret held for it is let go (an insert under way has its own
+      // reference): nothing is left to keep in step with remote edits.
+      this._heldCarets = [];
       if (this._imageUrlDialog) {
         this._imageUrlDialog.remove();
         this._imageUrlDialog = null;
@@ -21157,6 +21204,40 @@
       return out;
     },
 
+    // With the caret at the very end of a line, the browser puts an
+    // inserted picture AFTER the line's element: a bare `<img>` between two
+    // blocks. The serializer then writes it straight against whatever
+    // follows — one newline before a heading (where the server's rendering
+    // reads back two, so the two sides of a live session disagree about the
+    // text from then on), none at all before a paragraph. It goes back into
+    // the line the caret was in, or into a paragraph of its own.
+    _homeBareImage: function () {
+      var root = this._visualEl;
+      var sel = window.getSelection();
+      if (!root || !sel || !sel.rangeCount) return;
+      var at = sel.getRangeAt(0);
+      if (at.startContainer !== root || at.startOffset < 1) return;
+      var img = root.childNodes[at.startOffset - 1];
+      if (!img || img.nodeType !== 1 || img.tagName !== "IMG") return;
+
+      var home = img.previousSibling;
+      if (home && home.nodeType === 1 && /^(P|H[1-6])$/.test(home.tagName)) {
+        var last = home.lastChild;
+        if (last && last.nodeType === 1 && last.tagName === "BR") home.insertBefore(img, last);
+        else home.appendChild(img);
+      } else {
+        home = document.createElement("p");
+        root.insertBefore(home, img);
+        home.appendChild(img);
+      }
+
+      var after = document.createRange();
+      after.setStartAfter(img);
+      after.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(after);
+    },
+
     _insertImageByUrl: function (url, alt, savedRange) {
       var escapedAlt = escapeAttr(alt);
 
@@ -21180,8 +21261,15 @@
           sel.removeAllRanges();
           sel.addRange(endRange);
         }
+        // In hybrid the caret's line is shown as source, and that switch is
+        // normally made by `selectionchange` — which has not run yet for a
+        // caret put back just now. Inserted into the line while it is
+        // still rendered, the picture was there for a few milliseconds and
+        // then gone: the switch rebuilt the line from its text.
+        if (this._mode === "hybrid") this._ensureSourceBlock();
         var imgHtml = '<img src="' + escapeAttr(url) + '" alt="' + escapedAlt + '" draggable="true" />';
         document.execCommand("insertHTML", false, imgHtml);
+        this._homeBareImage();
         if (this._mode === "hybrid") this._refreshSourceBlock();
         this._debouncedPushVisualChange();
       } else if (this._mode === "markdown") {

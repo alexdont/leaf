@@ -679,3 +679,94 @@ test("#28: Enter on a selected block asks the host too; elsewhere it still opens
   assert.equal(note.parentNode.nextSibling.tagName, "P", "a new line after the block, as before");
   ed.cleanup();
 });
+
+test("#29: a picture the browser left between two blocks goes back into the line", { skip: dom.skip }, () => {
+  const ed = dom.editor("<p>sdafgh</p><h1>j</h1>");
+  const root = ed._visualEl;
+  const img = document.createElement("img");
+  root.insertBefore(img, root.lastChild);
+  // Where insertHTML leaves the caret: in the surface, after the picture.
+  const r = document.createRange();
+  r.setStart(root, 2);
+  r.collapse(true);
+  window.getSelection().removeAllRanges();
+  window.getSelection().addRange(r);
+
+  ed._homeBareImage();
+
+  assert.equal(root.innerHTML, "<p>sdafgh<img></p><h1>j</h1>");
+  const at = window.getSelection().getRangeAt(0);
+  assert.equal(at.startContainer, root.firstChild, "the caret is after it, in the line");
+  assert.equal(ed._currentMarkdown(), "sdafgh![]()\n\n# j", "a blank line before the heading, as the server reads it back");
+  ed.cleanup();
+});
+
+test("#29: with no line before it, it gets a paragraph of its own; one already in a line is left alone", { skip: dom.skip }, () => {
+  const ed = dom.editor("<ul><li>x</li></ul><p>next</p>");
+  const root = ed._visualEl;
+  const img = document.createElement("img");
+  root.insertBefore(img, root.lastChild);
+  const r = document.createRange();
+  r.setStart(root, 2);
+  r.collapse(true);
+  window.getSelection().removeAllRanges();
+  window.getSelection().addRange(r);
+  ed._homeBareImage();
+  assert.equal(root.innerHTML, "<ul><li>x</li></ul><p><img></p><p>next</p>");
+
+  const inLine = dom.editor("<p>a<img>b</p>");
+  const p = inLine._visualEl.firstChild;
+  r.setStart(p, 2);
+  r.collapse(true);
+  window.getSelection().removeAllRanges();
+  window.getSelection().addRange(r);
+  inLine._homeBareImage();
+  assert.equal(inLine._visualEl.innerHTML, "<p>a<img>b</p>");
+  ed.cleanup(); inLine.cleanup();
+});
+
+test("#29: a held caret is moved by what changed on screen, not by the sender's account of it", { skip: dom.skip }, () => {
+  const ed = remote("<p>first and</p><p> para</p><p>sdafgh</p>");
+  const text = ed._visualEl.lastChild.firstChild;
+  const r = document.createRange();
+  r.setStart(text, 6);
+  r.collapse(true);
+  const held = ed._holdCaret(r);
+  const before = held.offset;
+  const textBefore = ed._visibleText(ed._visualEl);
+  // The peer types "n" in front of " para". The sender's account of it is
+  // deliberately wrong here (three characters): the held caret must go by
+  // what this screen shows.
+  ed._canFastPath = () => false;
+  ed._applyRemoteOperation({
+    content: "first and\n\nn para\n\nsdafgh", html: "<p>first and</p><p>n para</p><p>sdafgh</p>",
+    rendered: { at: 10, remove: 0, insert: "nnn" }, revision: 2,
+  });
+  const grew = ed._visibleText(ed._visualEl).length - textBefore.length;
+  assert.equal(held.offset - before, grew, "by as much as the text before it grew");
+  const back = ed._resolveHeldCaret(held);
+  assert.equal(back.startContainer.nodeValue, "sdafgh");
+  assert.equal(back.startOffset, 6, "still at the end of its word");
+  ed.cleanup();
+});
+
+test("#25: a popup hangs from the button that is on screen, not its hidden twin", { skip: dom.skip }, () => {
+  const ed = dom.editor("<p>x</p>");
+  const hidden = document.createElement("button");
+  const shown = document.createElement("button");
+  hidden.setAttribute("data-toolbar-action", "emoji");
+  shown.setAttribute("data-toolbar-action", "emoji");
+  hidden.getBoundingClientRect = () => ({ left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 });
+  shown.getBoundingClientRect = () => ({ left: 300, top: 4, right: 332, bottom: 36, width: 32, height: 32 });
+  ed.el.append(hidden, shown);
+  assert.equal(ed._popupButton(['[data-toolbar-action="emoji"]']), shown);
+  shown.remove();
+  assert.equal(ed._popupButton(['[data-toolbar-action="emoji"]']), hidden, "with none on screen, the one there is");
+  // …and then the popup goes under the toolbar's row rather than over its corner.
+  const under = ed._popupAnchorRect(hidden, { left: 100, top: 0, bottom: 40, width: 800 });
+  assert.equal(under.bottom, 40);
+  assert.equal(under.left, 108);
+  assert.equal(ed._popupButton(['[data-nothing]']), null);
+  hidden.remove();
+  ed.cleanup();
+});
