@@ -143,6 +143,7 @@ Then use it in your templates:
 | `notify` | `{module, id}` \| `nil` | `nil` | Send Leaf's messages to that LiveComponent instead of the LiveView — see "An editor inside a component" |
 | `sync_input_name` | string | `nil` | Name of a hidden `<input>` kept equal to the markdown, for a plain form submit |
 | `export` | boolean | `false` | A toolbar button that downloads the document as a `.md` file |
+| `tag_edit` | `:host` \| list \| `nil` | `nil` | Preserved tags the host edits with its own form instead of Leaf's source editor — see "Editing a preserved tag with your own form" |
 | `protect_navigation` | boolean | `false` | Ask before the page is left with unsaved changes (`action: :mark_saved` and `:set_content` re-baseline) |
 | `save_status` | `:saved` \| `:saving` \| `:unsaved` \| `nil` | `nil` | An indicator in the toolbar, set by the host as it saves |
 | `smart_typography` | boolean | `false` | Straight quotes and `--` become typographic as you type |
@@ -241,6 +242,50 @@ document, not an imitation of the published component.
 
 **Double-click** a block to edit its raw source in place; ⌘/Ctrl+Enter or Save
 commits, Escape cancels.
+
+#### Editing a preserved tag with your own form
+
+The raw source is a code editor: a writer has to know the attribute names and
+keep the tag well-formed. A host that knows its components can show a proper
+form instead. Say which tags are yours to edit:
+
+```heex
+<.leaf_editor id="content-editor" preserve_tags={~w(Video Image CTA)}
+  tag_edit={:host} />            <%!-- or a list: ["Video", "Image"] --%>
+```
+
+A double-click on such a block (or Enter on a selected one) then opens nothing
+in Leaf and tells you instead:
+
+```elixir
+def handle_info({:leaf_tag_edit, %{ref: ref, tag: "Video", attrs: attrs} = edit}, socket) do
+  # edit.attrs       %{"url" => "https://…", "caption" => "…"}
+  # edit.attr_order  ["url", "caption"]   the order they were written in
+  # edit.inner       nil for a self-closing tag, else its body
+  # edit.raw         the tag's source as it stands
+  {:noreply, open_video_form(socket, ref, attrs)}
+end
+```
+
+Answer with one of:
+
+```elixir
+# Replace the block: one Undo step, and an ordinary {:leaf_changed, …} follows
+send_update(Leaf, id: "content-editor", action: :replace_tag, ref: ref,
+  markdown: ~s(<Video url="…" caption="…" />))
+
+# Leave it as it is
+send_update(Leaf, id: "content-editor", action: :release_tag, ref: ref)
+
+# Hand it back to Leaf's own source editor
+send_update(Leaf, id: "content-editor", action: :edit_tag_source, ref: ref)
+```
+
+A replacement reports how it went, like a bookmark:
+`{:leaf_tag_replaced, %{ref: ref, status: :applied | :conflict | :unknown}}`.
+`:conflict` means the block was edited or deleted while your form was open
+(by the writer, or by someone else in a live room) and nothing was changed.
+A tag not named in `tag_edit` keeps the source editor.
 
 Silence the warning (e.g. for content that legitimately contains prose like
 `<Not A Tag>`) with `config :leaf, warn_unpreserved_tags: false`.
@@ -508,6 +553,8 @@ Other messages, each with `editor_id`:
 |---|---|
 | `{:leaf_toolbar_action, %{id, selection: %{text, range, markdown, bookmark}}}` | A `toolbar_extra` button was pressed |
 | `{:leaf_bookmark, %{bookmark, status}}` | The outcome of `action: :apply_bookmark` — see [Answering later](#answering-later-bookmarks) |
+| `{:leaf_tag_edit, %{ref, tag, attrs, attr_order, inner, raw}}` | With `tag_edit`: the writer asked to edit a preserved tag — see [Editing a preserved tag with your own form](#editing-a-preserved-tag-with-your-own-form) |
+| `{:leaf_tag_replaced, %{ref, status}}` | The outcome of `action: :replace_tag` |
 | `{:leaf_paste_image, %{data_url, name, mime}}` | A picture was pasted or dropped, with `upload_handler` and `emit_events` set — store it and answer with `action: :insert_image` |
 | `{:leaf_focus, …}`, `{:leaf_blur, …}` | With `emit_events` |
 | `{:leaf_selection_changed, %{text, range}}` | With `emit_events` |
@@ -716,6 +763,24 @@ than pointing at whatever has since taken their place.
 
 Nothing is added to the editable content: the carets are drawn on a layer of
 their own, so they cannot end up in the document.
+
+A person's caret goes when their editor loses the focus, which includes
+switching to another window. To keep it on show, dimmed, for a while:
+
+```elixir
+Leaf.Collab.join(socket,
+  room: room, editor_id: "note-editor",
+  awareness: [keep_on_blur: true, idle_after: 60_000]
+)
+```
+
+`idle_after` (ms) is how long a blurred caret stays; without it, until the
+person leaves. `awareness: true` / `false` still mean on and off. Leaving the
+room, or the process going down, removes the caret either way.
+
+`interval: 80` on `join/2` sets how long the editor gathers keystrokes into
+one operation (ms; 40 by default) — fewer, larger operations for a room with
+many people in a long document.
 
 ### Where documents live
 

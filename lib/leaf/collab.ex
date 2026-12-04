@@ -67,6 +67,10 @@ defmodule Leaf.Collab do
   alias Leaf.Collab.Log
   alias Leaf.Collab.Room
 
+  # How long caret moves are gathered before the room is read and the
+  # carets redrawn.
+  @cursor_gather_ms 40
+
   @doc """
   Join the document this room holds.
 
@@ -77,6 +81,12 @@ defmodule Leaf.Collab do
     * `:identity` — `%{name:, color:}`, both optional. A host with signed-in
       users passes theirs so everyone sees a name rather than an identifier.
     * `:awareness` — show other people's carets and selections. Defaults true.
+      A keyword list turns it on with options: `keep_on_blur: true` keeps a
+      person's caret, marked unfocused (the editor draws it dimmed), when
+      their editor loses the focus; `idle_after: ms` is how long it then
+      stays.
+    * `:interval` — how long the editor gathers keystrokes into one
+      operation, in ms. Defaults to the editor's own 40.
     * `:deny` — the editor's `deny` list, when it has one. An editor that
       shows the document without its links holds a different text from the
       room's; without this it would be taken for a rewrite and adopted, and
@@ -106,6 +116,9 @@ defmodule Leaf.Collab do
       pubsub: info.pubsub,
       debug: Keyword.get(opts, :debug, false),
       deny: Keyword.get(opts, :deny, []),
+      # `awareness: [keep_on_blur: true, idle_after: ms]` — see the
+      # moduledoc. `true` / `false` mean on / off with neither.
+      awareness: awareness_options(Keyword.get(opts, :awareness, true)),
       content: snapshot.document,
       revision: snapshot.revision,
       people: Room.cursors(room, session_id),
@@ -125,7 +138,16 @@ defmodule Leaf.Collab do
       conflict: false,
       collaboration: %{
         operations: true,
-        awareness: Keyword.get(opts, :awareness, true),
+        # A list of options means on; anything else is passed as it was
+        # given (only `true` is on).
+        awareness:
+          case Keyword.get(opts, :awareness, true) do
+            options when is_list(options) -> true
+            other -> other
+          end,
+        # How long the editor gathers keystrokes into one operation, in ms
+        # (`interval: 80`). Nil keeps the editor's own default (40).
+        interval: Keyword.get(opts, :interval),
         debug: Keyword.get(opts, :debug, false),
         revision: snapshot.revision
       }
@@ -170,6 +192,17 @@ defmodule Leaf.Collab do
           # The peers re-pull their cursor lists; ours is not among them now.
           Phoenix.PubSub.broadcast_from(state.pubsub, self(), state.topic, :leaf_collab_cursors)
           Phoenix.PubSub.unsubscribe(state.pubsub, state.topic)
+        end
+
+        # A gathered caret update still on its way (see `:leaf_collab_cursors`)
+        # is ours, not the host's: with the hook gone it would land in the
+        # host's own `handle_info/2`, which has no clause for it.
+        if timer = Map.get(state, :cursors_timer), do: Process.cancel_timer(timer)
+
+        receive do
+          :leaf_collab_cursors_now -> :ok
+        after
+          0 -> :ok
         end
 
         socket
@@ -228,13 +261,16 @@ defmodule Leaf.Collab do
           send_update(Leaf, id: state.editor_id, action: :debug_snapshot)
         end
 
-        push_cursors(state)
+        # One call to the room for both: what the editor draws and what
+        # the host is told (Leaf #26).
+        people = Room.cursors(room, session)
+        push_cursors(state, people)
 
         {:halt,
          put(socket, %{
            content: result.document,
            revision: result.revision,
-           people: Room.cursors(room, session),
+           people: people,
            activity: note_activity(state, result, :you)
          })}
     end
@@ -254,7 +290,11 @@ defmodule Leaf.Collab do
         remove: result.entry.remove,
         insert: result.entry.insert,
         rendered: result.entry.rendered,
-        revision: result.revision
+        revision: result.revision,
+        # Whose edit, and which of theirs: a caret that person reported
+        # after making it must not be moved by it a second time.
+        by: Map.get(result.entry, :session),
+        seq: Map.get(result.entry, :seq)
       }
     )
 
@@ -282,22 +322,54 @@ defmodule Leaf.Collab do
 
     # `focused && offset` would store false on a blur, which is not nil and so
     # would keep drawing the caret of somebody who has left.
-    Room.put_cursor(
-      state.room,
-      state.session_id,
-      if(focused, do: offset),
-      if(focused, do: Map.get(info, :anchor))
-    )
+    # …unless the host asked for carets to be kept (`awareness:
+    # [keep_on_blur: true]`): then a blurred editor's last position stays,
+    # marked unfocused, for peers to draw dimmed.
+    # The blurred editor says where its caret last stood in `last_offset`;
+    # `offset` itself is nil on a blur, as it always was.
+    last = Map.get(info, :last_offset)
+
+    keep? =
+      not focused and Keyword.get(state.awareness, :keep_on_blur, false) and is_integer(last)
+
+    {offset, anchor} =
+      cond do
+        focused -> {offset, Map.get(info, :anchor)}
+        keep? -> {last, Map.get(info, :last_anchor) || last}
+        true -> {nil, nil}
+      end
+
+    Room.put_cursor(state.room, state.session_id, offset, anchor, %{
+      revision: Map.get(info, :revision),
+      seq: Map.get(info, :seq),
+      focused: focused
+    })
 
     broadcast(state, :leaf_collab_cursors)
 
     {:halt, socket}
   end
 
+  # Somebody's caret moved. Gathered for a moment rather than acted on at
+  # once: every caret move by anyone asks every session to read the room
+  # and re-render, and carets move in bursts — one arrow key held down was
+  # thirty of these a second, each (Leaf #26).
   defp handle_message(:leaf_collab_cursors, socket) do
     state = socket.assigns.leaf_collab
-    push_cursors(state)
-    {:halt, put(socket, %{people: Room.cursors(state.room, state.session_id)})}
+
+    if Map.get(state, :cursors_due) do
+      {:halt, socket}
+    else
+      timer = Process.send_after(self(), :leaf_collab_cursors_now, @cursor_gather_ms)
+      {:halt, put(socket, %{cursors_due: true, cursors_timer: timer})}
+    end
+  end
+
+  defp handle_message(:leaf_collab_cursors_now, socket) do
+    state = socket.assigns.leaf_collab
+    people = Room.cursors(state.room, state.session_id)
+    push_cursors(state, people)
+    {:halt, put(socket, %{people: people, cursors_due: false})}
   end
 
   # On load, and again whenever the socket comes back. Either side may have
@@ -422,13 +494,32 @@ defmodule Leaf.Collab do
     send_update(Leaf, id: state.editor_id, action: :revision, revision: revision, seq: seq)
   end
 
-  defp push_cursors(state) do
+  defp push_cursors(state, cursors \\ nil) do
     send_update(Leaf,
       id: state.editor_id,
       action: :peer_cursors,
-      cursors: Room.cursors(state.room, state.session_id)
+      cursors: visible_cursors(state, cursors || Room.cursors(state.room, state.session_id))
     )
   end
+
+  # Everyone else's carets, less the blurred ones that have sat idle past
+  # `idle_after`. The rest of a blurred caret's time is passed along so the
+  # editor can drop it when it runs out without being told again.
+  defp visible_cursors(state, cursors) do
+    idle_after = Keyword.get(Map.get(state, :awareness, []), :idle_after)
+
+    Enum.flat_map(cursors, fn cursor ->
+      cond do
+        Map.get(cursor, :focused, true) -> [cursor]
+        not is_integer(idle_after) -> [cursor]
+        cursor.idle_ms >= idle_after -> []
+        true -> [Map.put(cursor, :hide_in_ms, idle_after - cursor.idle_ms)]
+      end
+    end)
+  end
+
+  defp awareness_options(opts) when is_list(opts), do: opts
+  defp awareness_options(_), do: []
 
   # Replaces the document while keeping the writer's caret, which set_content
   # would drop at the top of the page.

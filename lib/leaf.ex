@@ -617,6 +617,19 @@ defmodule Leaf do
 
   attr(:toolbar_layout, :atom, default: :fixed, values: [:fixed, :floating, :both])
 
+  attr(:tag_edit, :any,
+    default: nil,
+    doc: """
+    Who edits a preserved tag when the writer double-clicks its block (or
+    presses Enter on a selected one). `nil` (the default): Leaf, with its
+    raw source editor. `:host`, or a list of tag names (`["Video", "Image"]`):
+    the host, for those tags — Leaf sends `{:leaf_tag_edit, %{…}}` instead of
+    opening its editor, and the host answers with `action: :replace_tag`,
+    `:release_tag` or `:edit_tag_source`. See "Editing a preserved tag with
+    your own form" in the README.
+    """
+  )
+
   attr(:preserve_tags, :list,
     default: [],
     doc: """
@@ -808,6 +821,7 @@ defmodule Leaf do
      |> assign_new(:toolbar_extra, fn -> [] end)
      |> assign_new(:toolbar_layout, fn -> :fixed end)
      |> assign_new(:preserve_tags, fn -> [] end)
+     |> assign_new(:tag_edit, fn -> nil end)
      |> assign_new(:maxlength, fn -> nil end)
      |> assign_new(:spellcheck, fn -> true end)
      |> assign_new(:dir, fn -> "ltr" end)
@@ -933,11 +947,19 @@ defmodule Leaf do
       |> markdown_to_html(render_opts(socket))
       |> sanitize_html(deny)
 
+    resync? = Map.get(op, :resync, false) == true
+
     {:ok,
      socket
      |> assign(:content, sanitized_markdown)
      |> assign(:visual_html, html)
-     |> assign_rendered(sanitized_markdown, html)
+     # Not `assign_rendered/3` for an ordinary edit: the editor applies it
+     # itself from the event below, and what the template draws from is
+     # `phx-update="ignore"` in the browser. Assigning it sent the whole
+     # document down the socket three more times per keystroke of every
+     # peer — the surface's html and both textareas (Leaf #26). A wholesale
+     # replacement still moves the template's copy along.
+     |> then(&if(resync?, do: assign_rendered(&1, sanitized_markdown, html), else: &1))
      |> assign(:collab_revision, Map.get(op, :revision))
      |> push_event("leaf-remote-operation:#{socket.assigns.id}", %{
        content: sanitized_markdown,
@@ -947,6 +969,11 @@ defmodule Leaf do
        insert: Map.get(op, :insert, ""),
        rendered: normalize_rendered(Map.get(op, :rendered)),
        revision: Map.get(op, :revision),
+       # Whose edit and which of theirs, when the host says (see
+       # `Leaf.Collab`): lets the editor leave that person's caret alone if
+       # it was reported with this edit already in it.
+       by: op |> Map.get(:by) |> then(&if(&1, do: to_string(&1))),
+       seq: Map.get(op, :seq),
        # A wholesale settle-up rather than one edit: the editor drops whatever
        # it still had in the air instead of trying to place this against it.
        resync: Map.get(op, :resync, false) == true
@@ -1042,6 +1069,24 @@ defmodule Leaf do
   # identifiable `{:leaf_flushed, %{ref: …}}` so a host can *await* the
   # flush (save-before-navigate) instead of guessing which `:leaf_changed`
   # was the answer. The ref is echoed verbatim; keep it JSON-encodable.
+  # The host's answer to `{:leaf_tag_edit, …}` (`tag_edit`, Leaf #28).
+  #
+  # `:replace_tag` swaps the block for `markdown` (the tag's new source) as
+  # one Undo step, with an ordinary `{:leaf_changed, …}` after it; the
+  # outcome comes back as `{:leaf_tag_replaced, %{ref:, status:}}` —
+  # `:applied`, `:conflict` (the block was edited or deleted meanwhile) or
+  # `:unknown` (no such ref). `:release_tag` forgets the ref.
+  # `:edit_tag_source` opens Leaf's own source editor on the block after all.
+  def update(%{action: action, ref: ref} = assigns, socket)
+      when action in [:replace_tag, :release_tag, :edit_tag_source] do
+    {:ok,
+     push_event(socket, "leaf-command:#{socket.assigns.id}", %{
+       action: Atom.to_string(action),
+       ref: to_string(ref),
+       markdown: if(action == :replace_tag, do: to_string(Map.get(assigns, :markdown, "")))
+     })}
+  end
+
   def update(%{action: :flush} = assigns, socket) do
     {:ok,
      push_event(socket, "leaf-command:#{socket.assigns.id}", %{
@@ -1194,6 +1239,7 @@ defmodule Leaf do
       data-autofocus={to_string(@autofocus)}
       data-emit-events={to_string(@emit_events)}
       data-preserve-tags={Enum.map_join(@preserve_tags, ",", &String.downcase(to_string(&1)))}
+      data-tag-edit={tag_edit_attr(@tag_edit)}
       data-toolbar-layout={if @minimal, do: "fixed", else: to_string(@toolbar_layout)}
       data-leaf-chrome={if @minimal, do: "minimal", else: "full"}
       data-leaf-inset={to_string(@inset != false)}
@@ -1213,6 +1259,7 @@ defmodule Leaf do
       data-collab-operations={to_string(collab_operations?(@collaboration))}
       data-collab-awareness={to_string(collab_awareness?(@collaboration))}
       data-collab-debug={to_string(collab_debug?(@collaboration))}
+      data-collab-interval={collab_interval(@collaboration)}
       data-debug-typing={to_string(@debug_typing == true)}
       data-collab-revision={collab_revision(@collaboration)}
       data-wikilinks={to_string(wiki_links_enabled?(@wiki_links))}
@@ -3156,6 +3203,45 @@ defmodule Leaf do
     {:reply, %{html: html}, socket}
   end
 
+  # A double-click (or Enter) on a preserved tag the host edits itself.
+  def handle_event("tag_edit", %{"raw" => raw, "ref" => ref}, socket)
+      when is_binary(raw) and is_binary(ref) do
+    parsed = Leaf.PreservedTags.parse_tag(raw)
+
+    notify(
+      socket,
+      {:leaf_tag_edit,
+       %{
+         editor_id: socket.assigns.id,
+         tag: parsed.tag,
+         attrs: parsed.attrs,
+         attr_order: parsed.attr_order,
+         inner: parsed.inner,
+         raw: raw,
+         ref: ref
+       }}
+    )
+
+    {:noreply, socket}
+  end
+
+  def handle_event("tag_replaced", %{"ref" => ref, "status" => status}, socket)
+      when is_binary(ref) do
+    status =
+      case status do
+        "applied" -> :applied
+        "conflict" -> :conflict
+        _ -> :unknown
+      end
+
+    notify(
+      socket,
+      {:leaf_tag_replaced, %{editor_id: socket.assigns.id, ref: ref, status: status}}
+    )
+
+    {:noreply, socket}
+  end
+
   def handle_event("render_preserved", %{"raw" => raw, "token" => token}, socket) do
     {:noreply,
      push_event(socket, "leaf-preserved-html:#{socket.assigns.id}", %{
@@ -3256,6 +3342,14 @@ defmodule Leaf do
          # the caret on the end being moved.
          anchor: Map.get(params, "anchor"),
          focused: Map.get(params, "focused", true) == true,
+         # What the caret was measured against: the document version this
+         # editor held and how many of its own operations it had sent.
+         revision: Map.get(params, "revision"),
+         seq: Map.get(params, "seq"),
+         # On a blur (`offset` nil, `focused` false): where the caret last
+         # stood, for a host that keeps a blurred person's caret on show.
+         last_offset: Map.get(params, "last_offset"),
+         last_anchor: Map.get(params, "last_anchor"),
          debug: atomize_debug(Map.get(params, "debug"))
        }}
     )
@@ -3667,6 +3761,7 @@ defmodule Leaf do
       "Drag to resize · Double-click to fit content" =>
         t("Drag to resize · Double-click to fit content"),
       "Duplicate" => t("Duplicate"),
+      "Double-click to edit" => t("Double-click to edit"),
       "Edit <{tag}> source" => t("Edit <{tag}> source"),
       "Edit image URL" => t("Edit image URL"),
       "Edit link" => t("Edit link"),
@@ -3848,6 +3943,27 @@ defmodule Leaf do
 
   defp collab_revision(_), do: nil
 
+  # How long the editor gathers keystrokes into one operation, in ms
+  # (`collaboration: %{interval: 80}`). Nil leaves the editor's own default.
+  defp collab_interval(%{} = config) do
+    case Map.get(config, :interval) do
+      ms when is_integer(ms) and ms >= 0 -> to_string(ms)
+      _ -> nil
+    end
+  end
+
+  defp collab_interval(_), do: nil
+
+  # `tag_edit` for the editor: "*" for every preserved tag, a comma list of
+  # lower-cased names for some, nothing when Leaf keeps its own editor.
+  defp tag_edit_attr(:host), do: "*"
+  defp tag_edit_attr(true), do: "*"
+
+  defp tag_edit_attr(tags) when is_list(tags) and tags != [],
+    do: Enum.map_join(tags, ",", &String.downcase(to_string(&1)))
+
+  defp tag_edit_attr(_), do: nil
+
   # Diagnostics arrive with string keys like any other client payload; the host
   # reads them as a map, so they are converted once here rather than at every
   # use. Unknown keys are dropped — this is a debug channel, not an open door.
@@ -3880,7 +3996,14 @@ defmodule Leaf do
       color: to_string(Map.get(cursor, :color, "#888")),
       offset: offset,
       # Defaults to the caret, which draws nothing: no selection.
-      anchor: Map.get(cursor, :anchor) || offset
+      anchor: Map.get(cursor, :anchor) || offset,
+      # Optional, from `Leaf.Collab.Room.cursors/2`: what the caret was
+      # measured against, whether its editor has the focus, and for a
+      # blurred one how long until it should be dropped.
+      revision: Map.get(cursor, :revision),
+      seq: Map.get(cursor, :seq),
+      focused: Map.get(cursor, :focused, true) != false,
+      hide_in_ms: Map.get(cursor, :hide_in_ms)
     }
   end
 

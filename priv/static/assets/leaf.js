@@ -695,6 +695,13 @@
     "  z-index: 10000;",
     "  box-sizing: border-box;",
     "}",
+    // A popup opened from the toolbar (emoji, symbols, a prompt) is placed
+    // against it. From the stylesheet and only while the toolbar is in the
+    // flow: set inline, `position: relative` outlived the popup and beat
+    // the rule above, so a toolbar that had ever shown a picker never
+    // stuck again and later pickers opened off screen. A stuck toolbar is
+    // `fixed`, which anchors its popups just as well.
+    "[data-visual-toolbar].leaf-toolbar-anchor:not(.leaf-toolbar-sticky) { position: relative; }",
     ".leaf-toolbar-placeholder { visibility: hidden; }",
     // Scroll anchoring must never pick these: when the toolbar sticks or
     // unsticks, the browser would move the page to keep them in place, that
@@ -940,6 +947,9 @@
       // no offsetParent): it is the button that spills over first.
       var inMenu = el.closest("ul");
       if (
+        // A popup open inside the toolbar (a picker's tabs, a prompt's
+        // Cancel and Save) hangs below the row and is not part of it.
+        el.closest(".leaf-emoji-picker, .leaf-symbol-picker, .leaf-text-prompt") ||
         inlineModes.contains(el) ||
         (fullscreenSection && fullscreenSection.contains(el)) ||
         (inMenu && toolbar.contains(inMenu)) ||
@@ -1797,6 +1807,12 @@
             var st = cells[j].getAttribute("style") || "";
             var m = st.match(/text-align:\s*(left|center|right)/);
             if (m) a = m[1];
+          }
+          // The server's own render (the table extension) marks a column
+          // with the `align` attribute.
+          if (!a) {
+            var at = (cells[j].getAttribute("align") || "").toLowerCase();
+            if (at === "left" || at === "center" || at === "right") a = at;
           }
           aligns.push(a);
         }
@@ -2906,6 +2922,9 @@
       // pending changes on blur (so a host "Save" doesn't lose the last
       // debounced keystrokes).
       this._setupHostEvents();
+      // Before anything can be typed, and not inside `_announceState`'s
+      // timeout: a keystroke that beats the timeout still has to count.
+      this._collabBaseline();
       this._announceState();
 
       // Handle commands from LiveView
@@ -2944,7 +2963,8 @@
       this.handleEvent(
         "leaf-peer-cursors:" + this._editorId,
         function (payload) {
-          this._renderPeerCursors((payload && payload.cursors) || []);
+          this._renderPeerCursors(this._rebasePeerCursors((payload && payload.cursors) || []));
+          this._armPeerCursorExpiry();
         }.bind(this)
       );
 
@@ -3128,6 +3148,7 @@
         compactModes: toolbar.dataset.compactModes,
         overflowLevel: toolbar.dataset.toolbarOverflowLevel,
         sticky: toolbar.classList.contains("leaf-toolbar-sticky"),
+        anchor: toolbar.classList.contains("leaf-toolbar-anchor"),
         width: toolbar.style.width,
         top: toolbar.style.top
       };
@@ -3177,7 +3198,10 @@
       this._hashtags = this.el.dataset.hashtags === "true";
       this._wikiLinks = this.el.dataset.wikilinks === "true";
       this._mentions = this.el.dataset.mentions === "true";
+      var hadOperations = this._collabOperations;
       this._collabOperations = this.el.dataset.collabOperations === "true";
+      // Switched on by the host after mount: the baseline is taken now.
+      if (this._collabOperations && !hadOperations) this._collabBaseline();
       this._collabAwareness = this.el.dataset.collabAwareness === "true";
       this._collabDebug = this.el.dataset.collabDebug === "true";
       // The revision, the unacknowledged edits and the send interval are not
@@ -5691,6 +5715,15 @@
     _emitAwareness: function (blurred) {
       if (!this._collabAwareness) return;
 
+      // An edit still waiting on the operation timer goes out first. The
+      // caret below already stands after it, and a peer that got the caret
+      // before the edit would move it by the edit a second time (Leaf #23).
+      if (this._collabOperations && this._operationTimer && !this._applyingRemote) {
+        clearTimeout(this._operationTimer);
+        this._operationTimer = null;
+        try { this._emitOperation(this._currentMarkdown()); } catch (_e) { /* next timer */ }
+      }
+
       var offset = null;
       // Where the selection started. Equal to the caret when nothing is
       // selected; the two together are what lets a peer draw the range and put
@@ -5732,9 +5765,21 @@
         }
       }
 
+      // Leaving: where the caret last stood goes along in fields of its
+      // own, for a host that keeps a blurred person's caret on show
+      // (`awareness: [keep_on_blur: true]`, Leaf #27). `offset` and
+      // `anchor` stay null, as they always were on a blur: a host reading
+      // those itself must not find a caret there.
+      var lastOffset = null;
+      var lastAnchor = null;
+
       if (offset === null) {
         focused = false;
         anchor = null;
+        if (typeof this._lastAwarenessOffset === "number") {
+          lastOffset = this._lastAwarenessOffset;
+          lastAnchor = typeof this._lastAwarenessAnchor === "number" ? this._lastAwarenessAnchor : lastOffset;
+        }
       }
 
       // Nothing changed — do not spend a round trip saying so.
@@ -5749,13 +5794,67 @@
       this._lastAwarenessFocused = focused;
       this._lastAwarenessOffset = offset;
       this._lastAwarenessAnchor = anchor;
+      // Kept through a blur, so a second blur (or a refocus with no
+      // selection yet) still knows it.
+      if (typeof offset === "number") {
+        this._lastCaretOffset = offset;
+        this._lastCaretAnchor = anchor;
+      } else if (lastOffset === null && typeof this._lastCaretOffset === "number") {
+        lastOffset = this._lastCaretOffset;
+        lastAnchor = typeof this._lastCaretAnchor === "number" ? this._lastCaretAnchor : lastOffset;
+      }
 
       this.pushEventTo(this.el, "awareness", {
         editor_id: this._editorId,
         offset: offset,
         anchor: anchor,
         focused: focused,
+        // What this caret was measured against: the document version held,
+        // and how many of this editor's own operations are in it. A peer
+        // about to apply an operation can then tell whether the caret
+        // already accounts for it.
+        revision: typeof this._collabRevision === "number" ? this._collabRevision : null,
+        seq: this._operationSeq || 0,
+        last_offset: focused ? null : lastOffset,
+        last_anchor: focused ? null : lastAnchor,
         debug: this._collabDebug ? this._debugState() : null
+      });
+    },
+
+    // Whether a caret a peer reported already stands in the text as it is
+    // after `op`: reported against that version or a later one, or reported
+    // by the person who made the edit after they made it. A caret that says
+    // nothing about what it was measured against is taken as stale, as
+    // before.
+    _caretIncludes: function (cursor, op) {
+      if (!cursor || !op) return false;
+      if (op.by && cursor.id === op.by && typeof cursor.seq === "number" && typeof op.seq === "number") {
+        return cursor.seq >= op.seq;
+      }
+      return typeof cursor.revision === "number" && typeof op.revision === "number" &&
+        cursor.revision >= op.revision;
+    },
+
+    // Carets as the host reports them, brought up to the text this editor
+    // holds: each is moved by the operations applied here that it was
+    // reported before. The host passes on the last position each person
+    // sent, however long ago, so one that was right when it arrived the
+    // first time would otherwise go stale on the next push.
+    _rebasePeerCursors: function (cursors) {
+      var log = this._appliedOps;
+      if (!log || !log.length) return cursors;
+      var self = this;
+      return cursors.map(function (cursor) {
+        if (typeof cursor.revision !== "number" && typeof cursor.seq !== "number") return cursor;
+        var out = cursor;
+        for (var i = 0; i < log.length; i++) {
+          if (self._caretIncludes(cursor, log[i])) continue;
+          out = Object.assign({}, out, {
+            offset: self._shiftOffset(out.offset || 0, log[i].splice),
+            anchor: typeof out.anchor === "number" ? self._shiftOffset(out.anchor, log[i].splice) : out.anchor
+          });
+        }
+        return out;
       });
     },
 
@@ -5831,11 +5930,16 @@
 
         var caret = document.createElement("div");
         caret.className = "leaf-peer-caret";
+        // Someone whose editor has lost the focus, kept on show by the
+        // host: where they were, drawn faint.
+        var away = cursor.focused === false;
+        if (away) caret.classList.add("leaf-peer-caret-away");
         this._style(caret, {
           position: "absolute",
           width: "2px",
           pointerEvents: "none",
           borderRadius: "1px",
+          opacity: away ? "0.4" : "",
           backgroundColor: cursor.color || "#888",
           left: rect.left - host.left + "px",
           top: rect.top - host.top + "px",
@@ -5863,6 +5967,34 @@
 
         layer.appendChild(caret);
       }
+    },
+
+    // A blurred caret the host is keeping comes with how long it has left
+    // (`hide_in_ms`). The host does not send another update when that runs
+    // out, so it is dropped here.
+    _armPeerCursorExpiry: function () {
+      var self = this;
+      if (this._peerCursorExpiry) {
+        clearTimeout(this._peerCursorExpiry);
+        this._peerCursorExpiry = null;
+      }
+      var soonest = null;
+      var now = Date.now();
+      (this._peerCursors || []).forEach(function (c) {
+        if (c.focused === false && typeof c.hide_in_ms === "number") {
+          if (typeof c._hideAt !== "number") c._hideAt = now + c.hide_in_ms;
+          if (soonest === null || c._hideAt < soonest) soonest = c._hideAt;
+        }
+      });
+      if (soonest === null) return;
+      this._peerCursorExpiry = setTimeout(function () {
+        self._peerCursorExpiry = null;
+        var at = Date.now();
+        self._renderPeerCursors((self._peerCursors || []).filter(function (c) {
+          return !(typeof c._hideAt === "number" && c._hideAt <= at);
+        }));
+        self._armPeerCursorExpiry();
+      }, Math.max(0, soonest - now) + 20);
     },
 
     // One box per line the selection covers, which is what getClientRects
@@ -7380,7 +7512,7 @@
         ' data-leaf-tag="' + esc(name) + '"' +
         ' title="' + esc(raw.replace(/\s+/g, " ").slice(0, 200)) + '">' +
         '<span class="leaf-atomic-name">' + esc(name) + "</span>" +
-        '<span class="leaf-atomic-hint">Double-click to edit</span>' +
+        '<span class="leaf-atomic-hint">' + esc(tr("Double-click to edit")) + "</span>" +
         content +
         "</span>"
       );
@@ -7489,7 +7621,9 @@
         if (!chip || !self._visualEl.contains(chip)) return;
         e.preventDefault();
         e.stopPropagation();
-        self._openAtomicEditor(chip);
+        // The host's own form for this tag, if it has asked for one.
+        if (self._hostEditsTag(chip)) self._requestTagEdit(chip);
+        else self._openAtomicEditor(chip);
       };
 
       this._visualEl.addEventListener("dblclick", this._onAtomicDblClick);
@@ -7606,6 +7740,14 @@
         return true;
       }
 
+      // Enter on a block the host edits opens the host's form, as a
+      // double-click does. (On any other block it starts a line after it.)
+      if (e.key === "Enter" && !e.shiftKey && this._hostEditsTag(chip)) {
+        e.preventDefault();
+        this._requestTagEdit(chip);
+        return true;
+      }
+
       if (e.key === "Enter") {
         e.preventDefault();
         this._selectAtomicChip(null);
@@ -7664,6 +7806,122 @@
       this._selectAtomicChip(null);
       if (host && this._visualEl.contains(host)) this._placeCaretIn(host);
       return false;
+    },
+
+    // Which preserved tags the host edits with a form of its own
+    // (`tag_edit`): "*" for all of them, or a comma list of names.
+    _hostEditsTag: function (chip) {
+      if (this._readonly || !chip) return false;
+      var spec = (this.el && this.el.dataset && this.el.dataset.tagEdit) || "";
+      if (!spec) return false;
+      if (spec === "*") return true;
+      var tag = (chip.getAttribute("data-leaf-tag") || "").toLowerCase();
+      return !!tag && spec.split(",").indexOf(tag) !== -1;
+    },
+
+    // Tell the host the writer wants to edit this block. The `ref` is the
+    // host's handle on it until it answers (replace, release, or hand it
+    // back to the source editor). The block is found again by the element
+    // while that is still in the document, else by its source and its place
+    // among the blocks with that same source — a re-render (a peer's edit)
+    // replaces every element without changing what the block is.
+    _requestTagEdit: function (chip) {
+      var raw = chip.getAttribute("data-leaf-raw") || "";
+      this._tagRefSeq = (this._tagRefSeq || 0) + 1;
+      var ref = "tag-" + this._tagRefSeq;
+      var same = this._atomicChipsWithRaw(raw);
+      if (!this._tagRefs) this._tagRefs = {};
+      this._tagRefs[ref] = { chip: chip, raw: raw, index: Math.max(0, same.indexOf(chip)), count: same.length };
+      this.pushEventTo(this.el, "tag_edit", {
+        editor_id: this._editorId,
+        ref: ref,
+        raw: raw,
+        tag: chip.getAttribute("data-leaf-tag") || ""
+      });
+      return ref;
+    },
+
+    _atomicChipsWithRaw: function (raw) {
+      var out = [];
+      if (!this._visualEl) return out;
+      var chips = this._visualEl.querySelectorAll(".leaf-atomic");
+      for (var i = 0; i < chips.length; i++) {
+        if ((chips[i].getAttribute("data-leaf-raw") || "") === raw) out.push(chips[i]);
+      }
+      return out;
+    },
+
+    // The block a ref stands for now, or null when it has been edited or
+    // deleted since the host was told about it.
+    _tagForRef: function (entry) {
+      if (!entry) return null;
+      var chip = entry.chip;
+      if (chip && chip.isConnected && this._visualEl && this._visualEl.contains(chip)) {
+        return (chip.getAttribute("data-leaf-raw") || "") === entry.raw ? chip : null;
+      }
+      // Re-rendered: the same block is the one in the same place among
+      // those with its source — as long as there are as many of them as
+      // there were. Fewer or more, and which one was meant is a guess.
+      var same = this._atomicChipsWithRaw(entry.raw);
+      if (same.length !== entry.count) return null;
+      return same[entry.index] || null;
+    },
+
+    // The host's answer to a `tag_edit`.
+    _answerTagEdit: function (action, ref, markdown) {
+      var refs = this._tagRefs || {};
+      var entry = refs[ref];
+      delete refs[ref];
+
+      if (action === "release_tag") return;
+
+      var chip = this._tagForRef(entry);
+
+      if (action === "edit_tag_source") {
+        if (chip) this._openAtomicEditor(chip);
+        return;
+      }
+
+      var status = "applied";
+      if (!entry) status = "unknown";
+      else if (!chip) status = "conflict";
+      else if (!this._replaceAtomicChip(chip, markdown)) status = "conflict";
+
+      this.pushEventTo(this.el, "tag_replaced", {
+        editor_id: this._editorId,
+        ref: ref,
+        status: status
+      });
+    },
+
+    // Put a preserved tag's new source in place of its block: drawn at once
+    // from what the client can work out, the rich preview asked of the
+    // server. One undo step. False when `source` is not a tag.
+    _replaceAtomicChip: function (chip, source) {
+      var trimmed = (source || "").trim();
+      var name = (trimmed.match(/^<([A-Za-z][\w-]*)\b/) || [])[1];
+      if (!trimmed || !name || !chip.parentNode) return false;
+
+      this._historyCaptureNow("tag-replace");
+
+      var tmp = document.createElement("div");
+      tmp.innerHTML = this._buildAtomicChip(trimmed, name);
+      var replacement = tmp.firstElementChild;
+      if (!replacement) return false;
+      if (this._selectedAtomic === chip) this._selectAtomicChip(null);
+      chip.parentNode.replaceChild(replacement, chip);
+
+      var token = "atomic-" + Date.now() + "-" + Math.floor(Math.random() * 1e6);
+      this._pendingPreserved = { token: token, el: replacement };
+      this.pushEventTo(this.el, "render_preserved", {
+        editor_id: this._editorId,
+        token: token,
+        raw: trimmed
+      });
+
+      this._debouncedPushVisualChange();
+      this._updateCounts();
+      return true;
     },
 
     _openAtomicEditor: function (chip) {
@@ -7964,6 +8222,11 @@
 
           self._mode = newMode;
           self._applyModeVisibility(newMode);
+          // The visible text is a different thing in each mode (the source
+          // itself in markdown and HTML, the rendered text otherwise), so
+          // the last one says nothing about the next edit: that edit goes
+          // out without a rendered half and peers draw it from the HTML.
+          self._lastVisibleText = null;
 
           tabs.forEach(function (t) {
             if (t.dataset.modeTab === newMode) {
@@ -11400,6 +11663,17 @@
         this._emitOperation(this._currentMarkdown());
       }
 
+      // A key struck in the instant after the previous remote edit (while
+      // `_applyingRemote` is still set, so nothing above sent it) is on
+      // this screen and not in the room yet. The check below would read
+      // that as this editor being wrong and replace it with the room's
+      // text, typed character and all.
+      var unsentLocal = false;
+      if (this._collabOperations && this._applyingRemote && !payload.resync &&
+          typeof this._lastSentMarkdown === "string") {
+        try { unsentLocal = this._currentMarkdown() !== this._lastSentMarkdown; } catch (_e) { unsentLocal = false; }
+      }
+
       var rendered = payload.resync ? null : this._rebaseOverPending(payload.rendered);
 
       // Can this be written into the text as it stands, or does it need the
@@ -11428,6 +11702,11 @@
       // typing.
       this._applyingRemote = true;
       this._historyRestoring = true;
+      this._checkedMarkdown = null;
+
+      // The newest version this editor knew of before this one arrived
+      // (its own acknowledged edits included).
+      var heardRevision = typeof this._collabRevision === "number" ? this._collabRevision : null;
 
       if (payload.resync) this._pending = [];
       if (typeof payload.revision === "number") this._collabRevision = payload.revision;
@@ -11443,8 +11722,17 @@
             // The caret moved itself: replaceData adjusts live ranges, so this
             // user's selection is already where it should be.
             visual = rendered;
+            // Written blind, so checked: with nothing of ours in flight this
+            // editor must now hold what the room holds. If it does not, the
+            // offset meant something else here than where it was typed, and
+            // the host's html replaces the guess before it is ever painted.
+            if (!unsentLocal && this._fastPathMissed(payload, heardRevision)) {
+              visual = this._applyRemoteToVisual(payload);
+              this._noteRenderDrift(payload, heardRevision);
+            }
           } else {
             visual = this._applyRemoteToVisual(payload);
+            this._noteRenderDrift(payload, heardRevision);
           }
         }
 
@@ -11452,10 +11740,35 @@
         // shift is already known — it is the same one this user's caret took —
         // so move them now rather than showing them in the wrong place until
         // their owners next touch the keyboard.
+        // A caret held for an open dialog moves with the text as well.
+        if (visual && this._heldCarets) {
+          for (var h = 0; h < this._heldCarets.length; h++) {
+            if (typeof this._heldCarets[h].offset === "number") {
+              this._heldCarets[h].offset = this._shiftOffset(this._heldCarets[h].offset, visual);
+            }
+          }
+        }
+
+        // Remembered, for carets the host reports later that were measured
+        // before this edit (see `_rebasePeerCursors`).
+        if (visual && !payload.resync) {
+          if (!this._appliedOps) this._appliedOps = [];
+          this._appliedOps.push({ revision: payload.revision, by: payload.by || null, seq: payload.seq, splice: visual });
+          if (this._appliedOps.length > 64) this._appliedOps.shift();
+        } else if (payload.resync) {
+          this._appliedOps = [];
+        }
+
         if (visual && this._peerCursors && this._peerCursors.length) {
           var shifted = [];
           for (var i = 0; i < this._peerCursors.length; i++) {
             var peer = this._peerCursors[i];
+            // Already in it: the caret was reported after this edit and
+            // reached us first.
+            if (this._caretIncludes(peer, payload)) {
+              shifted.push(peer);
+              continue;
+            }
             shifted.push(
               Object.assign({}, peer, {
                 offset: this._shiftOffset(peer.offset || 0, visual),
@@ -11473,7 +11786,9 @@
         // from payload.content: the HTML round-trip can differ from it in
         // whitespace, and that difference would otherwise be re-sent as this
         // user's edit.
-        this._lastSentMarkdown = this._currentMarkdown();
+        this._lastSentMarkdown =
+          typeof this._checkedMarkdown === "string" ? this._checkedMarkdown : this._currentMarkdown();
+        this._checkedMarkdown = null;
         this._lastVisibleText =
           this._mode === "markdown" || this._mode === "html"
             ? this._lastSentMarkdown
@@ -11558,6 +11873,13 @@
 
       while ((node = walker.nextNode())) {
         if (node.nodeType === 1) {
+          // An empty paragraph (Enter pressed on an empty line) is not in
+          // the markdown — the serializer writes nothing for it — so it is
+          // on the screen of the person who made it and nobody else's. As
+          // a line of the shared text it moved every later offset by one
+          // for that person only, and their next edit was written into the
+          // wrong paragraph on every peer (Leaf #18).
+          if (this._emptyParagraph(node)) continue;
           if (isHardBreak(node) || (segments.length > 0 && this._BLOCK_TAGS.test(node.tagName))) {
             segments.push({ node: null, text: "\n", raw: "\n", map: [0] });
           }
@@ -11594,6 +11916,21 @@
       return kept;
     },
 
+    // A paragraph holding nothing the document would keep: no text beyond
+    // spaces and placeholders, and no element other than line breaks.
+    _emptyParagraph: function (el) {
+      if (!el || (el.tagName !== "P" && el.tagName !== "DIV")) return false;
+      if (el === this._visualEl) return false;
+      for (var c = el.firstChild; c; c = c.nextSibling) {
+        if (c.nodeType === 3) {
+          if ((c.nodeValue || "").replace(/[\s\u00A0\u200B\uFEFF]/g, "") !== "") return false;
+        } else if (c.nodeType === 1 && c.tagName !== "BR") {
+          return false;
+        }
+      }
+      return true;
+    },
+
     // Decide which characters of each segment are part of the shared document,
     // and record where each one really sits so an offset can be turned back
     // into a DOM position.
@@ -11624,7 +11961,10 @@
 
           if (ch === "\u200B" || ch === "\uFEFF") continue;
 
-          if (trailing && (ch === " " || ch === "\u00A0" || ch === "\t")) continue;
+          // A newline character too: Shift+Enter in a line open as source
+          // leaves "\n" at its end until something is typed after it. The
+          // serializer trims it, so no other session has it (Leaf #23).
+          if (trailing && (ch === " " || ch === "\u00A0" || ch === "\t" || ch === "\n" || ch === "\r")) continue;
 
           trailing = false;
           keep.push(j);
@@ -11771,6 +12111,14 @@
       if (!insert && !remove) return false;
       // A newline is structure, and structure is the host's to describe.
       if (insert.indexOf("\n") !== -1) return false;
+      // So is markdown's own punctuation. In hybrid mode a toolbar format
+      // writes its markers into the author's line as text (`**two**`), and
+      // for that moment they are "visible text" there. Written into a text
+      // node here they would BE text: literal asterisks on this screen, and
+      // `\*\*two\*\*` in this editor's markdown, stored for everyone the
+      // next time it reconciled (Leaf #21). The host's html says what they
+      // mean.
+      if (this._SYNTAX_CHARS.test(insert)) return false;
 
       var point = this._visibleNodeAt(rendered.at || 0);
       if (!point || !point.node || point.node.nodeType !== 3) return false;
@@ -11783,11 +12131,106 @@
       // would be guessing about structure a character offset cannot describe.
       if (point.offset + remove > point.node.nodeValue.length) return false;
 
+      // The same goes for the seam between two inline runs. The end of
+      // `code` and the start of the text after it are one offset, and the
+      // author knows which side the caret was on while this side does not:
+      // text typed straight after an inline element was written inside it
+      // (Leaf #22). Likewise text removed there may be the marker that made
+      // the run what it is.
+      if (this._atInlineSeam(point)) return false;
+      if (remove && this._SYNTAX_CHARS.test(point.node.nodeValue.substr(point.offset, remove))) return false;
+
       // `remove` counts visible characters and replaceData counts real ones.
       // They part company wherever this node holds something the document does
       // not — a placeholder, or whitespace at the end of a line — so those are
       // left to the slow path rather than writing over the wrong span.
       return this._fullyVisible(point.node);
+    },
+
+    // Characters that are markdown syntax wherever they stand.
+    _SYNTAX_CHARS: /[*_`~|\[\]<>\\#]/,
+
+    // Whether a resolved point sits where two inline runs meet: at the end
+    // of a text node that is inside an inline element, or whose next text in
+    // the same block belongs to a different element; or at the very start of
+    // one inside an inline element.
+    _INLINE_TAGS: /^(?:CODE|STRONG|B|EM|I|A|DEL|S|STRIKE|U|MARK|SUP|SUB|KBD|SPAN)$/,
+
+    _atInlineSeam: function (point) {
+      var node = point.node;
+      var parent = node.parentNode;
+      if (!parent || parent.nodeType !== 1) return false;
+      var inInline = this._INLINE_TAGS.test(parent.tagName);
+      var atEnd = point.offset >= node.nodeValue.length;
+      var atStart = point.offset === 0;
+      if (!atEnd && !atStart) return false;
+      if (inInline) return true;
+      // Plain text: a seam only if the neighbour on that side is an inline
+      // element with text of its own.
+      var side = atEnd ? node.nextSibling : node.previousSibling;
+      // Past empty text and hybrid's own markers (`- `, `**`): those are
+      // not in the shared text, so they are not a neighbour in it.
+      while (side && (
+        (side.nodeType === 3 && (side.nodeValue || "").replace(/[\u200B\uFEFF]/g, "") === "") ||
+        (side.nodeType === 1 && side.classList &&
+          (side.classList.contains("leaf-source-marker") || side.hasAttribute("data-leaf-syntax-decoration")))
+      )) {
+        side = atEnd ? side.nextSibling : side.previousSibling;
+      }
+      return !!(side && side.nodeType === 1 && this._INLINE_TAGS.test(side.tagName) &&
+        (side.textContent || "") !== "");
+    },
+
+    // Did an edit written straight into the text leave this editor holding
+    // something other than the room's document? Only answerable with none
+    // of our own edits unacknowledged (the room's text does not have those
+    // yet), and only while a plain render of the room's text is known to
+    // come back as that text — see `_noteRenderDrift`.
+    _fastPathMissed: function (payload, heard) {
+      if (!payload || typeof payload.content !== "string") return false;
+      if (this._pending && this._pending.length) return false;
+      if (this._renderDrift) return false;
+      // …and only against a version newer than any this editor has heard
+      // of. Our own edit can be acknowledged (as version 6) before a
+      // peer's earlier one (version 5) is delivered; that payload's text
+      // is the document before ours, and "differs from what we hold" is
+      // then simply true. Taking its html would wipe our edit off our own
+      // screen.
+      if (!this._newerThan(payload, heard)) return false;
+      var held;
+      try { held = this._currentMarkdown(); } catch (_e) { return false; }
+      // Kept for the caller, which needs the same text for its baseline:
+      // serializing the document twice per remote keystroke adds up.
+      this._checkedMarkdown = held;
+      return this._sameText(held, payload.content) === false;
+    },
+
+    // After the host's html has been put in: does it serialize back to the
+    // host's text? Usually yes. Where it does not (a form the serializer
+    // normalizes), comparing the two says nothing about a later edit, and
+    // re-rendering on every keystroke for it would be a loop.
+    _newerThan: function (payload, heard) {
+      if (typeof payload.revision !== "number") return false;
+      return typeof heard !== "number" || payload.revision > heard;
+    },
+
+    _noteRenderDrift: function (payload, heard) {
+      this._checkedMarkdown = null;
+      if (!payload || typeof payload.content !== "string" || !payload.html) return;
+      if (this._pending && this._pending.length) return;
+      if (!this._newerThan(payload, heard)) return;
+      var held;
+      try { held = this._currentMarkdown(); } catch (_e) { return; }
+      this._checkedMarkdown = held;
+      this._renderDrift = this._sameText(held, payload.content) === false;
+    },
+
+    // Two markdown texts, compared without the whitespace a round trip
+    // through html does not promise to keep.
+    _sameText: function (a, b) {
+      if (typeof a !== "string" || typeof b !== "string") return null;
+      var norm = function (t) { return t.replace(/\s+/g, " ").trim(); };
+      return norm(a) === norm(b);
     },
 
     // `checked`: the caller has just asked `_canFastPath` itself, with nothing
@@ -12055,13 +12498,38 @@
       }, this._resyncFallbackMs || 2000);
     },
 
+    // What the next operation is measured from: the document as this
+    // editor holds it now, and the same in visible text. Set when live
+    // editing starts (mount, or the host turning operations on), from the
+    // surface after its own normalization.
+    //
+    // It used to be set by the first operation instead — which made the
+    // first edit after a page load the baseline: never sent, and the next
+    // operation then described a document one edit longer than the room's.
+    // The room refused it and adopted that editor's whole text, replacing
+    // everyone's document (and any edit a peer made in the same moment) the
+    // first time anyone typed after loading (Leaf #20).
+    _collabBaseline: function (force) {
+      if (!this._collabOperations) return;
+      if (!force && typeof this._lastSentMarkdown === "string") return;
+      var markdown;
+      try { markdown = this._currentMarkdown(); } catch (_e) { return; }
+      if (typeof markdown !== "string") return;
+      this._lastSentMarkdown = markdown;
+      this._lastVisibleText =
+        this._mode === "markdown" || this._mode === "html"
+          ? markdown
+          : this._visualEl ? this._visibleText(this._visualEl) : null;
+    },
+
     _emitOperation: function (markdown) {
       if (!this._collabOperations || this._applyingRemote) return;
 
       var previous = this._lastSentMarkdown;
 
-      // First call establishes the baseline. There is no operation from
-      // "nothing known" to the opening document — the host already has that.
+      // No baseline (operations switched on without one being taken): this
+      // call establishes it. There is no operation from "nothing known" to
+      // the opening document — the host already has that.
       if (typeof previous !== "string") {
         this._lastSentMarkdown = markdown;
         return;
@@ -15736,6 +16204,7 @@
           placeholder.nextSibling !== toolbar)) {
         toolbar.parentNode.insertBefore(placeholder, toolbar);
       }
+      if (saved.anchor) toolbar.classList.add("leaf-toolbar-anchor");
       if (saved.sticky) {
         toolbar.classList.add("leaf-toolbar-sticky");
         toolbar.style.width = saved.width;
@@ -16847,8 +17316,7 @@
           this._historyRedo();
           return;
         case "removeFormat":
-          document.execCommand("removeFormat", false, null);
-          document.execCommand("formatBlock", false, "p");
+          this._clearFormatting();
           break;
       }
 
@@ -16859,6 +17327,54 @@
       if (!this._refreshHybridSourceBlockAfterToolbarAction()) {
         this._deferredSyntaxRefresh(preSnapshot);
       }
+    },
+
+    // Clear formatting: the inline formats come off the selection, and a
+    // heading or a quote goes back to a paragraph.
+    //
+    // Over a list (a task list above all), a table or a code block it
+    // stops at the inline formats and leaves the structure as it is. The
+    // browser's `formatBlock` wrapped a selected `<ul>` in a `<p>` rather
+    // than converting its items, and its `removeFormat` deleted the task
+    // checkboxes (non-editable spans): the screen lost them while the
+    // markdown, read from the items' own attributes, did not change, so
+    // the author saw a document nobody else had. The checkboxes are put
+    // back, and what the surface shows is again what it serializes to.
+    _clearFormatting: function () {
+      var root = this._visualEl;
+      var sel = window.getSelection();
+      if (!root || !sel || !sel.rangeCount) return;
+      var range = sel.getRangeAt(0);
+      if (!root.contains(range.commonAncestorContainer)) return;
+
+      var structured = false;
+      var tasks = [];
+      var held = root.querySelectorAll("li, table, pre");
+      for (var i = 0; i < held.length; i++) {
+        var touched = false;
+        try { touched = range.intersectsNode(held[i]); } catch (_e) { touched = false; }
+        if (!touched) continue;
+        structured = true;
+        if (held[i].tagName === "LI" && held[i].classList.contains("leaf-task")) tasks.push(held[i]);
+      }
+
+      document.execCommand("removeFormat", false, null);
+
+      for (var t = 0; t < tasks.length; t++) {
+        var li = tasks[t];
+        if (!li.isConnected || li.hasAttribute("data-leaf-source")) continue;
+        var has = false;
+        for (var k = li.firstChild; k; k = k.nextSibling) {
+          if (k.nodeType === 1 && k.classList.contains("leaf-task-box")) { has = true; break; }
+        }
+        if (has) continue;
+        var box = document.createElement("span");
+        box.className = "leaf-task-box";
+        box.setAttribute("contenteditable", "false");
+        li.insertBefore(box, li.firstChild);
+      }
+
+      if (!structured) document.execCommand("formatBlock", false, "p");
     },
 
     // Where the caret (or selection) is, by the text before it, for a
@@ -17697,6 +18213,24 @@
       var sel = window.getSelection();
       if (!sel.rangeCount || !block.contains(sel.getRangeAt(0).startContainer)) return;
       this._clearSyntaxDecoration();
+      // An empty line has no text to find the caret by: carried as a text
+      // position it came back at the start of the NEXT block, and the
+      // command (Blockquote, a list) then took that paragraph instead of
+      // the empty line. It is put back into the line itself.
+      if (!(block.textContent || "").replace(/[\u200B\uFEFF\s]/g, "")) {
+        var parent = block.parentNode;
+        var before = block.previousSibling;
+        this._exitAllSourceMode();
+        var line = block.isConnected ? block : before ? before.nextSibling : parent && parent.firstChild;
+        if (line && line.nodeType === 1 && line.isConnected) {
+          var at = document.createRange();
+          at.setStart(line, 0);
+          at.collapse(true);
+          sel.removeAllRanges();
+          sel.addRange(at);
+        }
+        return;
+      }
       var live = this._caretSurfaceLive;
       this._caretSurfaceLive = true;
       var caret = this._captureModeCaret("hybrid");
@@ -18817,6 +19351,22 @@
     // `multiline` swaps the input for a monospace textarea (Enter inserts a
     // newline; Cmd/Ctrl+Enter submits) — the atomic-block source editor
     // needs room and real line breaks.
+    // Make `host` the box its popups are placed against. The toolbar takes
+    // a class (see the stylesheet: it must not outrank the sticky rule,
+    // and any inline position an older build left is cleared); anything
+    // else is made relative only when it is not positioned already.
+    _anchorPopupHost: function (host) {
+      if (!host) return;
+      if (host.hasAttribute && host.hasAttribute("data-visual-toolbar")) {
+        if (host.style.position === "relative") host.style.position = "";
+        host.classList.add("leaf-toolbar-anchor");
+        return;
+      }
+      var pos = "";
+      try { pos = window.getComputedStyle(host).position; } catch (_e) { pos = ""; }
+      if (!pos || pos === "static") host.style.position = "relative";
+    },
+
     _openTextPrompt: function (opts) {
       var self = this;
       this._closeTextPrompt();
@@ -18916,7 +19466,7 @@
       // Anchor under the triggering control (same pattern as the emoji /
       // symbol pickers); default to the toolbar's left edge.
       var host = this.el.querySelector("[data-visual-toolbar]") || this.el;
-      host.style.position = "relative";
+      this._anchorPopupHost(host);
       var hostRect = host.getBoundingClientRect();
       var left = 8;
       var top = hostRect.height + 4;
@@ -19107,7 +19657,7 @@
       picker.style.left = Math.max(0, rect.left - toolbarRect.left) + "px";
       picker.style.top = (rect.bottom - toolbarRect.top + 4) + "px";
 
-      btn.closest("[data-visual-toolbar]").style.position = "relative";
+      this._anchorPopupHost(btn.closest("[data-visual-toolbar]"));
       btn.closest("[data-visual-toolbar]").appendChild(picker);
       this._emojiPicker = picker;
 
@@ -19218,7 +19768,8 @@
 
       var rect = anchor.getBoundingClientRect();
       var tbRect = toolbar.getBoundingClientRect();
-      toolbar.style.position = "relative";
+      this._anchorPopupHost(toolbar);
+      picker.classList.add("leaf-symbol-picker");
       picker.style.left =
         Math.max(0, Math.min(rect.left - tbRect.left, tbRect.width - 300)) + "px";
       picker.style.top = rect.bottom - tbRect.top + 4 + "px";
@@ -20455,8 +21006,9 @@
       var savedRange = null;
       if ((this._mode === "visual" || this._mode === "hybrid") && this._visualEl) {
         var sel = window.getSelection();
-        if (sel.rangeCount > 0) {
-          savedRange = sel.getRangeAt(0).cloneRange();
+        if (sel.rangeCount > 0 && this._visualEl.contains(sel.getRangeAt(0).startContainer)) {
+          // Held, not just cloned: see `_holdCaret`.
+          savedRange = this._holdCaret(sel.getRangeAt(0));
         }
       }
 
@@ -20563,16 +21115,70 @@
     },
 
 
+    // A caret kept across something that takes the focus away for a while
+    // (a dialog). A cloned Range is not enough on its own: when the surface
+    // is re-rendered meanwhile — a peer's edit in live editing, a line
+    // leaving source form — the nodes it points into are thrown away, the
+    // browser will not select a range in detached nodes, and the insert
+    // lands where focusing the editor leaves the caret: the very start of
+    // the document. So its place in the shared text is kept as well, moved
+    // along by every remote edit applied in between.
+    _holdCaret: function (range) {
+      var held = { held: true, range: range.cloneRange(), node: range.startContainer, offset: null };
+      try { held.offset = this._visibleOffset(range.startContainer, range.startOffset); } catch (_e) { held.offset = null; }
+      if (!this._heldCarets) this._heldCarets = [];
+      this._heldCarets.push(held);
+      if (this._heldCarets.length > 4) this._heldCarets.shift();
+      return held;
+    },
+
+    // The range a held caret stands for now: the original while its nodes
+    // are still in the surface, else the same place found by its offset.
+    _resolveHeldCaret: function (held) {
+      if (this._heldCarets) {
+        var i = this._heldCarets.indexOf(held);
+        if (i !== -1) this._heldCarets.splice(i, 1);
+      }
+      var el = this._visualEl;
+      var r = held.range;
+      // A live range whose nodes are removed does not go stale, it is
+      // moved: to the removed nodes' parent, which for a re-rendered
+      // surface is the surface itself at offset 0. Still "in the editor",
+      // and exactly the wrong place — so it counts only while it is still
+      // in the node it was taken in.
+      if (r && r.startContainer === held.node && held.node.isConnected && el && el.contains(held.node)) return r;
+      if (typeof held.offset !== "number" || !el) return null;
+      var point = null;
+      try { point = this._visibleNodeAt(held.offset); } catch (_e) { point = null; }
+      if (!point || !point.node || !el.contains(point.node)) return null;
+      var out = document.createRange();
+      out.setStart(point.node, Math.min(point.offset, (point.node.nodeValue || "").length));
+      out.collapse(true);
+      return out;
+    },
+
     _insertImageByUrl: function (url, alt, savedRange) {
       var escapedAlt = escapeAttr(alt);
 
       if ((this._mode === "visual" || this._mode === "hybrid") && this._visualEl) {
         this._visualEl.focus();
         // Restore saved selection
-        if (savedRange) {
-          var sel = window.getSelection();
+        var sel = window.getSelection();
+        var range = savedRange && savedRange.held ? this._resolveHeldCaret(savedRange) : savedRange;
+        if (range) {
           sel.removeAllRanges();
-          sel.addRange(savedRange);
+          sel.addRange(range);
+        }
+        // No caret to go back to (it was never in the editor, or its place
+        // is gone): the end of the document, not wherever focusing the
+        // editor happened to put it — which is its first character, inside
+        // whatever the document starts with (Leaf #29).
+        if (!sel.rangeCount || !this._visualEl.contains(sel.getRangeAt(0).startContainer)) {
+          var endRange = document.createRange();
+          endRange.selectNodeContents(this._visualEl.lastElementChild || this._visualEl);
+          endRange.collapse(false);
+          sel.removeAllRanges();
+          sel.addRange(endRange);
         }
         var imgHtml = '<img src="' + escapeAttr(url) + '" alt="' + escapedAlt + '" draggable="true" />';
         document.execCommand("insertHTML", false, imgHtml);
@@ -22037,6 +22643,12 @@
             );
             if (tab) tab.click();
           }
+          break;
+
+        case "replace_tag":
+        case "release_tag":
+        case "edit_tag_source":
+          this._answerTagEdit(payload.action, payload.ref, payload.markdown);
           break;
 
         case "insert_markdown":

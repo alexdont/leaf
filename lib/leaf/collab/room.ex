@@ -186,6 +186,23 @@ defmodule Leaf.Collab.Room do
   end
 
   @doc """
+  As `put_cursor/4`, with what the caret was measured against and whether
+  its editor has the focus.
+
+  `meta` may carry:
+
+    * `:revision` and `:seq` — the document version the reporting editor
+      held, and the count of its own operations it had sent, when it
+      measured the caret. A peer uses them to tell whether an operation it
+      is about to apply is already counted in that caret (Leaf #23).
+    * `:focused` — `false` for a caret kept after its editor lost the focus
+      (Leaf #27); it is returned by `cursors/2` so a peer can draw it dimmed.
+  """
+  def put_cursor(room, session_id, offset, anchor, meta) when is_map(meta) do
+    GenServer.call(room, {:put_cursor, session_id, offset, anchor, meta})
+  end
+
+  @doc """
   Record what a session says it is holding.
 
   Kept so two sessions can be compared: holding the same document while
@@ -394,11 +411,26 @@ defmodule Leaf.Collab.Room do
     {:reply, :ok, %{state | people: Map.put(state.people, session_id, person)}}
   end
 
-  def handle_call({:put_cursor, session_id, offset, anchor}, _from, state) do
+  def handle_call({:put_cursor, session_id, offset, anchor}, from, state) do
+    handle_call({:put_cursor, session_id, offset, anchor, %{}}, from, state)
+  end
+
+  def handle_call({:put_cursor, session_id, offset, anchor, meta}, _from, state) do
     people =
       case Map.fetch(state.people, session_id) do
         {:ok, person} ->
-          Map.put(state.people, session_id, %{person | offset: offset, anchor: anchor || offset})
+          Map.put(
+            state.people,
+            session_id,
+            Map.merge(person, %{
+              offset: offset,
+              anchor: anchor || offset,
+              caret_revision: integer_or_nil(Map.get(meta, :revision)),
+              caret_seq: integer_or_nil(Map.get(meta, :seq)),
+              focused: Map.get(meta, :focused, true) != false,
+              caret_at: System.monotonic_time(:millisecond)
+            })
+          )
 
         :error ->
           state.people
@@ -456,13 +488,26 @@ defmodule Leaf.Collab.Room do
           label: &1.name,
           color: &1.color,
           offset: &1.offset,
-          anchor: &1.anchor || &1.offset
+          anchor: &1.anchor || &1.offset,
+          # What the caret was measured against (see `put_cursor/5`); nil
+          # from an editor that does not say.
+          revision: Map.get(&1, :caret_revision),
+          seq: Map.get(&1, :caret_seq),
+          focused: Map.get(&1, :focused, true),
+          # How long ago it was reported, for a host that hides idle carets.
+          idle_ms: idle_ms(Map.get(&1, :caret_at))
         }
       )
       |> Enum.sort_by(& &1.id)
 
     {:reply, cursors, state}
   end
+
+  defp integer_or_nil(n) when is_integer(n), do: n
+  defp integer_or_nil(_), do: nil
+
+  defp idle_ms(nil), do: 0
+  defp idle_ms(at), do: max(System.monotonic_time(:millisecond) - at, 0)
 
   @impl true
   def handle_info(:flush, state), do: {:noreply, flush(%{state | timer: nil})}
@@ -694,7 +739,11 @@ defmodule Leaf.Collab.Room do
       insert: op.insert,
       # Passed straight through to the peers: it is the sender's description of
       # its own edit on screen, and only the sender can produce it.
-      rendered: Map.get(op, :rendered)
+      rendered: Map.get(op, :rendered),
+      # The sender's own count of its operations: a peer holding a caret
+      # that sender reported knows from it whether this edit is already in
+      # that caret.
+      seq: Map.get(op, :seq)
     }
 
     revision = state.revision + 1

@@ -157,12 +157,16 @@ test("normalizing twice changes nothing", { skip: dom.skip }, () => {
 const HOST_HTML = "<h1>Collaboration testbed</h1>\n<p>Type here.</p>\n";
 const EXPECTED = "Collaboration testbed\nType here.";
 
-test("html arriving un-normalized counts a line that is not there", { skip: dom.skip }, () => {
+test("html arriving un-normalized no longer counts a line that is not there", { skip: dom.skip }, () => {
   const e = dom.editor(HOST_HTML, "hybrid");
 
-  // Without normalizing, the newline between the two blocks is counted twice:
-  // once as the break between them and once as the text node itself.
-  assert.equal(e._visibleText(e._visualEl), "Collaboration testbed\n\nType here.\n");
+  // Without normalizing, the newline between the two blocks used to be
+  // counted twice: once as the break between them and once as the text node
+  // itself ("…testbed\n\nType here.\n"). A newline character at the end of a
+  // line is no longer text (Leaf #23: Shift+Enter leaves one in a line open
+  // as source, which no other session has), so the pretty-printing ones do
+  // not count either, normalized or not.
+  assert.equal(e._visibleText(e._visualEl), EXPECTED);
 
   e.cleanup();
 });

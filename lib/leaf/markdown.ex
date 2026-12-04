@@ -42,6 +42,100 @@ defmodule Leaf.Markdown do
     if Map.get(opts, :mentions, false), do: decorate_mentions(html), else: html
   end
 
+  @doc """
+  The markdown extensions the server renders with: the two block and inline
+  forms the editor's own toolbar writes and its serializer reads back, beyond
+  plain CommonMark.
+
+  Without them the server drew `~~struck~~` as literal tildes and a table as
+  a paragraph of pipes. The editor then held text the document did not: its
+  serializer escaped the tildes, and the next thing that sent the editor's
+  text stored that for good (Leaf #17). With live editing a peer saw pipes
+  where the author saw a table, so the two counted characters differently.
+
+  Autolinks stay off: a bare URL would come back from the serializer as
+  `[url](url)`, changing stored text.
+
+  Use `to_html/2` rather than passing these to MDEx yourself: it also keeps
+  a single tilde a tilde, and declines to draw a table that would lose text.
+  """
+  @spec extensions() :: keyword()
+  def extensions, do: [strikethrough: true, table: true]
+
+  # The strikethrough extension also strikes text between SINGLE tildes
+  # (`~like this~`), which the editor neither writes nor reads: it would
+  # come back from the serializer as `~~like this~~`. So a lone tilde is
+  # swapped for a stand-in the renderer has no opinion about, and swapped
+  # back in the html. Everywhere, with no attempt to tell prose from code
+  # or a URL: escaping it instead (`\~`) is only undone where markdown
+  # reads escapes, and left a backslash in every other place a tilde can
+  # stand — a link's address, raw html, an indented code block.
+  @tilde_stand_in "\u{E000}\u{E001}"
+  # As a link address carries it.
+  @tilde_stand_in_encoded "%EE%80%80%EE%80%81"
+  @lone_tilde_re ~r/(?<![~\\])~(?!~)/
+
+  @doc false
+  def hide_lone_tildes(markdown) when is_binary(markdown) do
+    if String.contains?(markdown, "~"),
+      do: String.replace(markdown, @lone_tilde_re, @tilde_stand_in),
+      else: markdown
+  end
+
+  @doc false
+  def show_lone_tildes(html) when is_binary(html) do
+    if String.contains?(html, "\u{E000}") or String.contains?(html, "%EE%80%80") do
+      html
+      |> String.replace(@tilde_stand_in, "~")
+      |> String.replace(@tilde_stand_in_encoded, "~")
+    else
+      html
+    end
+  end
+
+  @doc """
+  Markdown to html with Leaf's extensions (`extensions/0`), for `opts` as
+  `MDEx.to_html/2` takes them (`render:`, `sanitize:`).
+
+  Two guards on top of the extensions:
+
+    * a single tilde stays a tilde (see above);
+    * a table is drawn only if nothing is lost by it. GFM drops the cells a
+      row has beyond its header's, and splits a cell at a pipe inside
+      inline code; text the writer can see as a paragraph of pipes would
+      vanish from the editor and, on the next save, from the document. Such
+      a document is rendered without tables, as it always was.
+  """
+  @spec to_html(String.t(), keyword()) :: {:ok, String.t()} | {:error, term()}
+  def to_html(markdown, opts) when is_binary(markdown) and is_list(opts) do
+    hidden = hide_lone_tildes(markdown)
+
+    with {:ok, html} <- MDEx.to_html(hidden, [extension: extensions()] ++ opts) do
+      html =
+        if String.contains?(html, "<table"), do: lossless_tables(hidden, html, opts), else: html
+
+      {:ok, show_lone_tildes(html)}
+    end
+  end
+
+  defp lossless_tables(hidden, html, opts) do
+    case MDEx.to_html(hidden, [extension: [strikethrough: true]] ++ opts) do
+      {:ok, plain} -> if text_weight(html) >= text_weight(plain), do: html, else: plain
+      _ -> html
+    end
+  end
+
+  # How much text an html fragment shows, not counting what a table's own
+  # syntax is made of (pipes, the dashes and colons of its delimiter row),
+  # nor inline markers, which one rendering may consume and the other show
+  # (a code span cut in two by a cell boundary keeps its backticks as text).
+  defp text_weight(html) do
+    html
+    |> String.replace(~r/<[^>]*>/, "")
+    |> String.replace(~r/[\s|:\\`*_~-]/, "")
+    |> String.length()
+  end
+
   def markdown_to_html(nil), do: "<p><br></p>"
   def markdown_to_html(""), do: "<p><br></p>"
 
@@ -50,7 +144,7 @@ defmodule Leaf.Markdown do
     # back from; they are carried through as their source (Leaf #13, #16).
     {protected, refs} = Leaf.References.protect(markdown)
 
-    case MDEx.to_html(protected,
+    case to_html(protected,
            render: [hardbreaks: true, unsafe: true],
            sanitize: Leaf.Sanitizer.options()
          ) do
@@ -217,13 +311,20 @@ defmodule Leaf.Markdown do
 
   @doc false
   def decorate_hashtags(html) do
-    html
-    |> String.split(@hashtag_skip_re, include_captures: true)
-    |> Enum.map_join("", &decorate_hashtags_chunk/1)
+    # A document without a `#` has no tags to find. This runs for every
+    # remote keystroke on every peer; splitting the html and trying the
+    # pattern on each piece of text was most of that cost (Leaf #26).
+    if String.contains?(html, "#") do
+      html
+      |> String.split(@hashtag_skip_re, include_captures: true)
+      |> Enum.map_join("", &decorate_hashtags_chunk/1)
+    else
+      html
+    end
   end
 
   defp decorate_hashtags_chunk(chunk) do
-    if Regex.match?(~r/^<(?:pre|code|a)\b/i, chunk) do
+    if not String.contains?(chunk, "#") or Regex.match?(~r/^<(?:pre|code|a)\b/i, chunk) do
       chunk
     else
       chunk
@@ -235,6 +336,10 @@ defmodule Leaf.Markdown do
   defp decorate_hashtags_text("<" <> _ = tag), do: tag
 
   defp decorate_hashtags_text(text) do
+    if String.contains?(text, "#"), do: tag_hashtags(text), else: text
+  end
+
+  defp tag_hashtags(text) do
     Regex.replace(@hashtag_re, text, ~s(\\1<span class="leaf-hashtag">#\\2</span>))
   end
 
@@ -256,13 +361,17 @@ defmodule Leaf.Markdown do
 
   @doc false
   def decorate_wiki_links(html) do
-    html
-    |> String.split(@wiki_link_skip_re, include_captures: true)
-    |> Enum.map_join("", &decorate_wiki_links_chunk/1)
+    if String.contains?(html, "[[") do
+      html
+      |> String.split(@wiki_link_skip_re, include_captures: true)
+      |> Enum.map_join("", &decorate_wiki_links_chunk/1)
+    else
+      html
+    end
   end
 
   defp decorate_wiki_links_chunk(chunk) do
-    if Regex.match?(~r/^<(?:pre|code|a)\b/i, chunk) do
+    if not String.contains?(chunk, "[[") or Regex.match?(~r/^<(?:pre|code|a)\b/i, chunk) do
       chunk
     else
       chunk
@@ -274,6 +383,10 @@ defmodule Leaf.Markdown do
   defp decorate_wiki_links_text("<" <> _ = tag), do: tag
 
   defp decorate_wiki_links_text(text) do
+    if String.contains?(text, "[["), do: link_wiki_text(text), else: text
+  end
+
+  defp link_wiki_text(text) do
     Regex.replace(@wiki_link_re, text, fn _whole, target, heading, alias_text ->
       wiki_link_span(String.trim(target), String.trim(heading), String.trim(alias_text))
     end)

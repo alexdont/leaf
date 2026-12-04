@@ -171,13 +171,19 @@ test("a caret is reported once per position, not once per selectionchange", { sk
     // Equal to the caret: nothing is selected, so a peer draws no range.
     anchor: 4,
     focused: true,
+    // What it was measured against (Leaf #23): no version heard yet, and
+    // none of this editor's own operations sent.
+    revision: null,
+    seq: 0,
+    last_offset: null,
+    last_anchor: null,
     debug: null,
   });
 
   e.cleanup();
 });
 
-test("leaving the editor reports no caret at all", { skip: dom.skip }, () => {
+test("leaving the editor reports no caret, and says where it last stood", { skip: dom.skip }, () => {
   const e = awarenessEditor("<p>hello world</p>");
 
   const sent = [];
@@ -195,11 +201,19 @@ test("leaving the editor reports no caret at all", { skip: dom.skip }, () => {
   e._emitAwareness(true);
 
   assert.equal(sent.length, 2);
+  // No caret, as it always was: `offset` and `anchor` are null, so a host
+  // reading them itself draws nothing. The last position rides along in
+  // fields of its own, for a host that keeps blurred carets on show (Leaf
+  // #27).
   assert.deepEqual(sent[1], {
     editor_id: "test-editor",
     offset: null,
     anchor: null,
     focused: false,
+    revision: null,
+    seq: 0,
+    last_offset: 4,
+    last_anchor: 4,
     debug: null,
   });
 

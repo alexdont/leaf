@@ -2,6 +2,77 @@
 
 
 
+## Unreleased
+
+Thirteen issues (#17 to #29) from live editing in PhoenixKit Publishing.
+
+### Added
+
+- **A host can edit a preserved tag with its own form (#28).** `tag_edit`
+  (`:host`, or a list of tag names) turns a double-click on such a block, or
+  Enter on a selected one, into `{:leaf_tag_edit, %{ref, tag, attrs,
+  attr_order, inner, raw}}` instead of Leaf's raw source editor. The host
+  answers with `action: :replace_tag` (one Undo step; the outcome comes back
+  as `{:leaf_tag_replaced, %{ref, status}}`), `:release_tag` or
+  `:edit_tag_source`. Off by default.
+- **A blurred person's caret can be kept, dimmed (#27).**
+  `Leaf.Collab.join(…, awareness: [keep_on_blur: true, idle_after: ms])`.
+  `Room.cursors/2` and `@leaf_collab.people` now also carry `focused`,
+  `idle_ms`, `revision` and `seq`. Default behaviour is unchanged.
+- **`interval:` on `Leaf.Collab.join/2`** (and `collaboration: %{interval: ms}`):
+  how long the editor gathers keystrokes into one operation. The editor
+  always read `data-collab-interval`; nothing rendered it (#26).
+- `Leaf.Markdown.extensions/0`, `Leaf.PreservedTags.parse_tag/1`,
+  `Leaf.Collab.Room.put_cursor/5`.
+
+### Fixed
+
+- **Stored `~~strikethrough~~` is no longer rewritten to `\~\~…\~\~` (#17).**
+  The server now renders strikethrough and tables, as the editor's own
+  toolbar writes them, so what loads is what was stored. A single tilde
+  stays a tilde. Tables load as tables (they were a paragraph of pipes, in
+  which a peer's edits landed in the wrong place) and keep their column
+  alignment.
+- **Live editing: the first edit after a page load is sent (#20).** It used
+  to become the baseline instead, so the next operation was refused and the
+  room adopted that editor's whole document, replacing everyone's.
+- **Live editing: toolbar formats in hybrid mode no longer reach peers as
+  literal `**` (#21)**, and **text typed right after inline code, bold, a
+  link or a spoiler no longer lands inside it on the peer (#22).**
+- **Live editing: empty lines no longer shift a peer's edits into the wrong
+  paragraph (#18).** An empty paragraph is on the author's screen only, and
+  is no longer counted as a line of the shared text. (It is still not part
+  of the document; whether it should be is an open question.)
+- **Live editing: carets and edits stay where they belong (#23).** A line
+  ended with Shift+Enter no longer puts the author's caret a line out. A
+  caret report now says which version it was measured against, so an edit
+  arriving after it does not move it a second time. And an edit written
+  straight into a peer's text is now checked against the room's document:
+  if the two differ, the room's rendering replaces it before it is shown.
+- **Hybrid mode: Blockquote (and the list buttons) on an empty line take
+  that line (#19).** Since 0.13.9 they took the next paragraph instead.
+- **Clear formatting over a task list no longer removes the checkboxes from
+  the screen while leaving the document unchanged (#24).** Over a list, a
+  table or a code block it now clears inline formats and leaves the
+  structure; a heading or a quote still goes back to a paragraph.
+- **A picker or prompt no longer unsticks the toolbar (#25).** Opening the
+  emoji picker, the symbol picker or a link prompt left `position: relative`
+  on the toolbar for good, so it stopped following the scroll and later
+  pickers opened off screen.
+- **An image inserted by URL goes where the caret was (#29).** When the
+  surface was re-rendered while the dialog was open (a peer's edit), the
+  saved caret was silently moved to the first character of the document and
+  the image landed there, inside the first block.
+
+### Changed
+
+- **A peer's keystroke costs less (#26).** An ordinary remote edit no longer
+  re-sends the document through the component's template (the surface's
+  html and both textareas, per keystroke, per peer); hashtag and wiki-link
+  decoration is skipped where the text has no `#` or `[[`; the room is read
+  once per operation instead of twice; and caret moves are gathered for 40 ms
+  before peers redraw.
+
 ## 0.13.10 — 2026-12-02
 
 ### Fixed

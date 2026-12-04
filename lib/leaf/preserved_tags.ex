@@ -469,6 +469,32 @@ defmodule Leaf.PreservedTags do
     end)
   end
 
+  @doc """
+  A preserved tag's source, taken apart for a host that edits it with a form
+  of its own (`tag_edit`, Leaf #28): its name, its attributes as the
+  previews see them (and the order they were written in), and its body —
+  `nil` for a self-closing tag.
+  """
+  @spec parse_tag(String.t()) :: %{
+          tag: String.t(),
+          attrs: %{String.t() => String.t()},
+          attr_order: [String.t()],
+          inner: String.t() | nil
+        }
+  def parse_tag(raw) when is_binary(raw) do
+    {name, attrs, inner} = parse_preserved_tag(raw)
+
+    self_closing? =
+      Regex.match?(~r{/>\s*$}, raw) and not Regex.match?(~r{</[A-Za-z][\w.-]*\s*>\s*$}, raw)
+
+    %{
+      tag: name,
+      attrs: Map.new(attrs),
+      attr_order: attrs |> Enum.map(&elem(&1, 0)) |> Enum.uniq(),
+      inner: if(self_closing?, do: nil, else: inner)
+    }
+  end
+
   # {tag_name, [{attr, value}], inner_source}. Only the OPENING tag is
   # scanned for attributes — attributes on nested tags belong to those.
   defp parse_preserved_tag(raw) do
@@ -619,7 +645,7 @@ defmodule Leaf.PreservedTags do
   # is phrasing content living inside MDEx's own `<p>` — a nested `<p>`
   # would close it and split the chip in half.
   defp render_inner_markdown(source) do
-    case MDEx.to_html(source, render: [hardbreaks: true, unsafe: false]) do
+    case Leaf.Markdown.to_html(source, render: [hardbreaks: true, unsafe: false]) do
       {:ok, html} ->
         html
         |> String.replace(~r{<!--\s*raw HTML omitted\s*-->}i, "")
