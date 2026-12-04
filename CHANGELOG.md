@@ -22,17 +22,21 @@ Thirteen issues (#17 to #29) from live editing in PhoenixKit Publishing.
 - **`interval:` on `Leaf.Collab.join/2`** (and `collaboration: %{interval: ms}`):
   how long the editor gathers keystrokes into one operation. The editor
   always read `data-collab-interval`; nothing rendered it (#26).
-- `Leaf.Markdown.extensions/0`, `Leaf.PreservedTags.parse_tag/1`,
-  `Leaf.Collab.Room.put_cursor/5`.
+- `Leaf.Markdown.to_html/2` and `extensions/0`,
+  `Leaf.PreservedTags.parse_tag/1`, `Leaf.Collab.Room.put_cursor/5`. The
+  editor's `awareness` event also carries `revision`, `seq`, `last_offset`
+  and `last_anchor`; `offset` is still nil on a blur.
 
 ### Fixed
 
 - **Stored `~~strikethrough~~` is no longer rewritten to `\~\~…\~\~` (#17).**
   The server now renders strikethrough and tables, as the editor's own
   toolbar writes them, so what loads is what was stored. A single tilde
-  stays a tilde. Tables load as tables (they were a paragraph of pipes, in
-  which a peer's edits landed in the wrong place) and keep their column
-  alignment.
+  stays a tilde, wherever it stands (a link's address, raw html, code).
+  Tables load as tables (they were a paragraph of pipes, in which a peer's
+  edits landed in the wrong place) and keep their column alignment. A table
+  that would lose text as one — a row with more cells than its header, a
+  pipe inside inline code — is left as the paragraph of pipes it was.
 - **Live editing: the first edit after a page load is sent (#20).** It used
   to become the baseline instead, so the next operation was refused and the
   room adopted that editor's whole document, replacing everyone's.
@@ -49,6 +53,8 @@ Thirteen issues (#17 to #29) from live editing in PhoenixKit Publishing.
   arriving after it does not move it a second time. And an edit written
   straight into a peer's text is now checked against the room's document:
   if the two differ, the room's rendering replaces it before it is shown.
+  (Only against a version newer than any the editor has heard of, and
+  never over a key struck but not yet sent.)
 - **Hybrid mode: Blockquote (and the list buttons) on an empty line take
   that line (#19).** Since 0.13.9 they took the next paragraph instead.
 - **Clear formatting over a task list no longer removes the checkboxes from
@@ -58,11 +64,16 @@ Thirteen issues (#17 to #29) from live editing in PhoenixKit Publishing.
 - **A picker or prompt no longer unsticks the toolbar (#25).** Opening the
   emoji picker, the symbol picker or a link prompt left `position: relative`
   on the toolbar for good, so it stopped following the scroll and later
-  pickers opened off screen.
+  pickers opened off screen. The emoji and symbol pickers also open under
+  the button that is on screen; they were placed against its hidden twin in
+  the overflow menu, over the toolbar's corner.
 - **An image inserted by URL goes where the caret was (#29).** When the
   surface was re-rendered while the dialog was open (a peer's edit), the
   saved caret was silently moved to the first character of the document and
-  the image landed there, inside the first block.
+  the image landed there, inside the first block. In hybrid mode an image
+  put into a line that was not showing its source disappeared again a
+  moment later, and one inserted at the very end of a line was left between
+  two blocks; both are fixed.
 
 ### Changed
 
