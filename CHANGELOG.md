@@ -2,6 +2,17 @@
 
 
 
+## 0.14.1 — 2026-12-04
+
+0.14.0 was tagged but not published; this is the first release with its
+changes.
+
+### Fixed
+
+- **`Leaf.Markdown.to_html/2` and `Leaf.Markdown.extensions/0` are documented.**
+  The README pointed hosts at `to_html/2` to draw empty lines, but the
+  module was hidden from the docs.
+
 ## 0.14.0 — 2026-12-04
 
 Thirteen issues (#17 to #29) from live editing in PhoenixKit Publishing.
@@ -23,7 +34,7 @@ Thirteen issues (#17 to #29) from live editing in PhoenixKit Publishing.
   how long the editor gathers keystrokes into one operation. The editor
   always read `data-collab-interval`; nothing rendered it (#26).
 - `Leaf.Markdown.to_html/2` and `extensions/0`,
-  `Leaf.PreservedTags.parse_tag/1`, `Leaf.Collab.Room.put_cursor/5`. The
+  `Leaf.Collab.Room.put_cursor/5`. The
   editor's `awareness` event also carries `revision`, `seq`, `last_offset`
   and `last_anchor`; `offset` is still nil on a blur.
 

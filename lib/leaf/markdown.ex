@@ -1,5 +1,32 @@
 defmodule Leaf.Markdown do
-  @moduledoc false
+  @moduledoc """
+  Markdown to html, the way the editor draws it.
+
+  For a host that renders what a Leaf editor stored and wants the page to
+  show what the writer saw. `to_html/2` is MDEx with the extensions Leaf
+  writes (`extensions/0`: strikethrough and tables) and three things plain
+  markdown does not give you:
+
+    * **empty lines** — a line the writer left empty with Enter is stored as
+      one more newline than the blank line between two blocks, and drawn
+      here as an empty paragraph; another renderer shows no gap for it;
+    * a single tilde stays a tilde (the strikethrough extension alone would
+      strike `~this~`);
+    * a table is drawn only if no text is lost by it.
+
+  For example:
+
+  ```elixir
+  {:ok, html} =
+    Leaf.Markdown.to_html(markdown,
+      render: [unsafe: true],
+      sanitize: Leaf.Sanitizer.options()
+    )
+  ```
+
+  Everything else in this module is the editor's own.
+  """
+
   # Markdown to the editor's HTML: MDEx with the sanitizer, the extensions
   # Leaf adds on top (callouts, task lists, spoilers), hashtags and wiki links.
 
@@ -97,9 +124,13 @@ defmodule Leaf.Markdown do
   Markdown to html with Leaf's extensions (`extensions/0`), for `opts` as
   `MDEx.to_html/2` takes them (`render:`, `sanitize:`).
 
-  Two guards on top of the extensions:
+  On top of the extensions:
 
-    * a single tilde stays a tilde (see above);
+    * an empty line of the document (each blank line beyond the one that
+      separates two blocks) is drawn as an empty paragraph, `<p><br></p>`.
+      Blank lines inside a code block are left to the code; those above the
+      first line of the document are not kept;
+    * a single tilde stays a tilde;
     * a table is drawn only if nothing is lost by it. GFM drops the cells a
       row has beyond its header's, and splits a cell at a pipe inside
       inline code; text the writer can see as a paragraph of pipes would
@@ -234,6 +265,7 @@ defmodule Leaf.Markdown do
     |> String.length()
   end
 
+  @doc false
   def markdown_to_html(nil), do: "<p><br></p>"
   def markdown_to_html(""), do: "<p><br></p>"
 
