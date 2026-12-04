@@ -56,6 +56,13 @@ Thirteen issues (#17 to #29) from live editing in PhoenixKit Publishing.
   another renderer will see ordinary markdown, where extra blank lines do
   not show** — use `Leaf.Markdown.to_html/2` to draw them, or leave them
   out.
+- **Live editing: other people's carets no longer blink, and show on empty
+  lines.** The layer they are drawn on is not in the server's markup, so
+  every patch of the editor removed them until the next caret report: they
+  flickered on each keystroke by anyone. And a caret moved onto an empty
+  line was not reported at all (an empty line has no offset of its own, so
+  it looked unmoved); it now says which empty line it is on, and peers draw
+  it there.
 - **Live editing: carets and edits stay where they belong (#23).** A line
   ended with Shift+Enter no longer puts the author's caret a line out. A
   caret report now says which version it was measured against, so an edit

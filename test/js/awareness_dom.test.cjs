@@ -177,6 +177,7 @@ test("a caret is reported once per position, not once per selectionchange", { sk
     seq: 0,
     last_offset: null,
     last_anchor: null,
+    gap: null,
     debug: null,
   });
 
@@ -214,6 +215,7 @@ test("leaving the editor reports no caret, and says where it last stood", { skip
     seq: 0,
     last_offset: 4,
     last_anchor: 4,
+    gap: null,
     debug: null,
   });
 

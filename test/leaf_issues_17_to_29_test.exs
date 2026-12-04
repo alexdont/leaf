@@ -83,6 +83,17 @@ defmodule Leaf.Issues17To29Test do
       assert result.entry.seq == 5
     end
 
+    test "a caret on an empty line says which one" do
+      room = room()
+      socket = joined(room)
+
+      assert {:halt, _} = awareness(socket, %{offset: 12, focused: true, gap: 2})
+      assert [%{offset: 12, gap: 2}] = Room.cursors(room, "someone-else")
+
+      assert {:halt, _} = awareness(socket, %{offset: 12, focused: true})
+      assert [%{offset: 12, gap: nil}] = Room.cursors(room, "someone-else")
+    end
+
     test "Leaf.Collab passes them from the editor's report to the room" do
       room = room()
       socket = joined(room)

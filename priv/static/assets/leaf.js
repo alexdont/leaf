@@ -3213,6 +3213,15 @@
       this.el.dataset.leafMountState = "ready";
       applyDataStyles(this.el);
       this._restoreToolbarState();
+      // The layer the other people's carets are drawn on is not in the
+      // server's markup, so the patch took it away; the carets were gone
+      // until the next caret report came in, a frame or several later, on
+      // every keystroke by anyone: they blinked. Drawn again here, in the
+      // same task as the patch, the gap is never painted.
+      if (this._peerCursors && this._peerCursors.length &&
+          !(this._peerLayer && this._peerLayer.isConnected)) {
+        this._renderPeerCursors(this._peerCursors);
+      }
       // The patch drops `data-leaf-fullscreen` (the server never renders
       // it) while the browser is still fullscreen, and no
       // `fullscreenchange` follows — the layout fell back to the
@@ -5824,6 +5833,13 @@
       // those itself must not find a caret there.
       var lastOffset = null;
       var lastAnchor = null;
+      // On an empty line: which one, counted from the line above. An empty
+      // line has no character to stand at, so its offset is that of the
+      // end of the text before it — the same for every empty line in the
+      // gap, and the same as the end of that text itself. Without this a
+      // caret moved onto an empty line looked unmoved, was not reported,
+      // and stayed where it had last been on everyone else's screen.
+      var gap = focused && offset !== null ? this._caretGap() : 0;
 
       if (offset === null) {
         focused = false;
@@ -5838,10 +5854,12 @@
       if (
         focused === this._lastAwarenessFocused &&
         offset === this._lastAwarenessOffset &&
-        anchor === this._lastAwarenessAnchor
+        anchor === this._lastAwarenessAnchor &&
+        gap === (this._lastAwarenessGap || 0)
       ) {
         return;
       }
+      this._lastAwarenessGap = gap;
 
       this._lastAwarenessFocused = focused;
       this._lastAwarenessOffset = offset;
@@ -5869,8 +5887,53 @@
         seq: this._operationSeq || 0,
         last_offset: focused ? null : lastOffset,
         last_anchor: focused ? null : lastAnchor,
+        gap: gap || null,
         debug: this._collabDebug ? this._debugState() : null
       });
+    },
+
+    // The top-level block a node is in.
+    _topBlock: function (node) {
+      var root = this._visualEl;
+      while (node && node.parentNode !== root) node = node.parentNode;
+      return node && node.nodeType === 1 ? node : null;
+    },
+
+    // For a caret on an empty line: how many empty lines down from the
+    // last line with something on it (1 for the first). 0 for a caret
+    // anywhere else, for a selection, and for empty lines above the first
+    // line of the document (which only their author has).
+    _caretGap: function () {
+      if (this._mode === "markdown" || this._mode === "html" || !this._visualEl) return 0;
+      var sel = window.getSelection();
+      if (!sel || !sel.rangeCount || !sel.isCollapsed) return 0;
+      var block = this._topBlock(sel.anchorNode);
+      if (!block || !this._emptyParagraph(block)) return 0;
+      var gap = 1;
+      var above = block.previousElementSibling;
+      while (above && this._emptyParagraph(above)) {
+        gap++;
+        above = above.previousElementSibling;
+      }
+      return above ? gap : 0;
+    },
+
+    // Where a caret on the `gap`-th empty line below the text at `offset`
+    // is drawn: the start of that line. Null when this editor has no such
+    // line (the document has changed), and the caller draws it at the
+    // offset instead.
+    _rectInEmptyLine: function (offset, gap) {
+      var point = this._visibleNodeAt(offset || 0);
+      var line = point && this._topBlock(point.node);
+      for (var i = 0; line && i < gap; i++) {
+        line = line.nextElementSibling;
+        if (line && !this._emptyParagraph(line)) return null;
+      }
+      if (!line) return null;
+      var box = line.getBoundingClientRect();
+      var pad = 0;
+      try { pad = parseFloat(window.getComputedStyle(line).paddingLeft) || 0; } catch (_e) { pad = 0; }
+      return { left: box.left + pad, top: box.top, height: box.height || 16, width: 0 };
     },
 
     // Whether a caret a peer reported already stands in the text as it is
@@ -5977,7 +6040,8 @@
           this._drawSelection(layer, host, cursor);
         }
 
-        var rect = this._rectAtVisibleOffset(cursor.offset);
+        var rect = cursor.gap ? this._rectInEmptyLine(cursor.offset, cursor.gap) : null;
+        if (!rect) rect = this._rectAtVisibleOffset(cursor.offset);
         if (!rect) continue;
 
         var caret = document.createElement("div");

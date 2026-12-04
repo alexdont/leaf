@@ -197,6 +197,8 @@ defmodule Leaf.Collab.Room do
       is about to apply is already counted in that caret (Leaf #23).
     * `:focused` — `false` for a caret kept after its editor lost the focus
       (Leaf #27); it is returned by `cursors/2` so a peer can draw it dimmed.
+    * `:gap` — for a caret on an empty line, which one, counted down from
+      the text at `offset`. An empty line has no offset of its own.
   """
   def put_cursor(room, session_id, offset, anchor, meta) when is_map(meta) do
     GenServer.call(room, {:put_cursor, session_id, offset, anchor, meta})
@@ -428,6 +430,7 @@ defmodule Leaf.Collab.Room do
               caret_revision: integer_or_nil(Map.get(meta, :revision)),
               caret_seq: integer_or_nil(Map.get(meta, :seq)),
               focused: Map.get(meta, :focused, true) != false,
+              caret_gap: positive_or_nil(Map.get(meta, :gap)),
               caret_at: System.monotonic_time(:millisecond)
             })
           )
@@ -494,6 +497,9 @@ defmodule Leaf.Collab.Room do
           revision: Map.get(&1, :caret_revision),
           seq: Map.get(&1, :caret_seq),
           focused: Map.get(&1, :focused, true),
+          # For a caret on an empty line: which one below the text at
+          # `offset`.
+          gap: Map.get(&1, :caret_gap),
           # How long ago it was reported, for a host that hides idle carets.
           idle_ms: idle_ms(Map.get(&1, :caret_at))
         }
@@ -505,6 +511,9 @@ defmodule Leaf.Collab.Room do
 
   defp integer_or_nil(n) when is_integer(n), do: n
   defp integer_or_nil(_), do: nil
+
+  defp positive_or_nil(n) when is_integer(n) and n > 0, do: n
+  defp positive_or_nil(_), do: nil
 
   defp idle_ms(nil), do: 0
   defp idle_ms(at), do: max(System.monotonic_time(:millisecond) - at, 0)

@@ -342,7 +342,8 @@ defmodule Leaf.Collab do
     Room.put_cursor(state.room, state.session_id, offset, anchor, %{
       revision: Map.get(info, :revision),
       seq: Map.get(info, :seq),
-      focused: focused
+      focused: focused,
+      gap: if(focused, do: Map.get(info, :gap))
     })
 
     broadcast(state, :leaf_collab_cursors)

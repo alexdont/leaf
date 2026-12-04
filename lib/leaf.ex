@@ -3350,6 +3350,9 @@ defmodule Leaf do
          # stood, for a host that keeps a blurred person's caret on show.
          last_offset: Map.get(params, "last_offset"),
          last_anchor: Map.get(params, "last_anchor"),
+         # A caret on an empty line: which one, counted down from the text
+         # at `offset` (an empty line has no offset of its own).
+         gap: Map.get(params, "gap"),
          debug: atomize_debug(Map.get(params, "debug"))
        }}
     )
@@ -4003,7 +4006,8 @@ defmodule Leaf do
       revision: Map.get(cursor, :revision),
       seq: Map.get(cursor, :seq),
       focused: Map.get(cursor, :focused, true) != false,
-      hide_in_ms: Map.get(cursor, :hide_in_ms)
+      hide_in_ms: Map.get(cursor, :hide_in_ms),
+      gap: Map.get(cursor, :gap)
     }
   end
 

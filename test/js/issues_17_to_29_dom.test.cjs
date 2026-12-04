@@ -814,3 +814,59 @@ test("#18: only an empty line of the document itself counts", { skip: dom.skip }
 test("#18: a line open as source in hybrid mode counts the same", { skip: dom.skip }, () => {
   assert.equal(md('<p>A</p><p data-leaf-source=""><br></p><p>B</p>', "hybrid"), "A\n\n\nB");
 });
+
+// ── a caret on an empty line, and carets through a patch ────────────────────
+
+function awareOn(html) {
+  const ed = collab(html);
+  ed._collabAwareness = true;
+  ed._collabBaseline();
+  return ed;
+}
+
+test("a caret moved onto an empty line is reported, with which line it is", { skip: dom.skip }, () => {
+  const ed = awareOn("<p>Hello world.</p><p><br></p><p><br></p><p>Second.</p>");
+  const kids = ed._visualEl.children;
+  caretIn(kids[0].firstChild, 12);
+  ed._emitAwareness();
+  // Onto the first empty line: the same offset as the end of the text
+  // above, which used to look like no move at all.
+  caretIn(kids[1], 0);
+  ed._emitAwareness();
+  caretIn(kids[2], 0);
+  ed._emitAwareness();
+  caretIn(kids[3].firstChild, 0);
+  ed._emitAwareness();
+  const sent = ed.sent.filter((m) => m[0] === "awareness").map((m) => [m[1].offset, m[1].gap]);
+  assert.deepEqual(sent, [[12, null], [12, 1], [12, 2], [13, null]]);
+  ed.cleanup();
+});
+
+test("no gap for a selection, for text, or above the first line", { skip: dom.skip }, () => {
+  const ed = awareOn("<p><br></p><p>A</p><p><br></p>");
+  const kids = ed._visualEl.children;
+  caretIn(kids[0], 0);
+  assert.equal(ed._caretGap(), 0, "above the first line: only its author has it");
+  caretIn(kids[1].firstChild, 1);
+  assert.equal(ed._caretGap(), 0);
+  caretIn(kids[2], 0);
+  assert.equal(ed._caretGap(), 1);
+  ed.cleanup();
+});
+
+test("a peer's caret on an empty line is drawn on that line", { skip: dom.skip }, () => {
+  const ed = dom.editor("<p>Hello world.</p><p><br></p><p><br></p><p>Second.</p>");
+  const kids = ed._visualEl.children;
+  kids[1].getBoundingClientRect = () => ({ left: 10, top: 40, height: 20, width: 300 });
+  kids[2].getBoundingClientRect = () => ({ left: 10, top: 60, height: 20, width: 300 });
+  assert.deepEqual(ed._rectInEmptyLine(12, 1), { left: 10, top: 40, height: 20, width: 0 });
+  assert.deepEqual(ed._rectInEmptyLine(12, 2), { left: 10, top: 60, height: 20, width: 0 });
+  assert.equal(ed._rectInEmptyLine(12, 3), null, "no third empty line here: drawn at the offset instead");
+  ed.cleanup();
+});
+
+test("carets wiped by a patch are drawn again before anything is painted", { skip: dom.skip }, () => {
+  const src = require("node:fs").readFileSync(require.resolve("../../priv/static/assets/leaf.js"), "utf8");
+  const updated = src.slice(src.indexOf("    updated() {"), src.indexOf("    updated() {") + 1400);
+  assert.ok(/!\(this\._peerLayer && this\._peerLayer\.isConnected\)\) \{\s+this\._renderPeerCursors\(this\._peerCursors\);/.test(updated));
+});
