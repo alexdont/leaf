@@ -2,7 +2,7 @@
 
 
 
-## Unreleased
+## 0.14.0 — 2026-12-04
 
 Thirteen issues (#17 to #29) from live editing in PhoenixKit Publishing.
 
