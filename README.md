@@ -290,6 +290,31 @@ A tag not named in `tag_edit` keeps the source editor.
 Silence the warning (e.g. for content that legitimately contains prose like
 `<Not A Tag>`) with `config :leaf, warn_unpreserved_tags: false`.
 
+### Empty lines
+
+A line left empty with Enter is kept. In the markdown it is one more newline
+than the blank line that separates two blocks anyway:
+
+```
+"First.\n\nSecond."          no empty line
+"First.\n\n\nSecond."        one
+"First.\n\n\n\nSecond."      two
+"First.\n\n\n"               one below the last line
+```
+
+Markdown itself reads any number of blank lines as one, so another renderer
+shows no gap for these. `Leaf.Markdown.to_html/2` draws each as an empty
+paragraph, the way the editor shows it:
+
+```elixir
+{:ok, html} =
+  Leaf.Markdown.to_html(markdown, render: [unsafe: true], sanitize: Leaf.Sanitizer.options())
+```
+
+Blank lines inside a code block are the code's own and are left alone. Empty
+lines above the first line of a document are not kept. If your host trims the
+markdown before storing it, empty lines at the end go with the trim.
+
 ### Minimal input
 
 `chrome={:minimal}` is the hybrid editor with nothing drawn around it, for a

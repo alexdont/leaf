@@ -108,6 +108,60 @@ defmodule Leaf.Issues17To29Test do
     end
   end
 
+  describe "an empty line is part of the document (#18)" do
+    test "each blank line beyond the first is an empty paragraph" do
+      assert html("A\n\nB") == "<p>A</p>\n<p>B</p>"
+      assert html("A\n\n\nB") == "<p>A</p>\n<p><br></p>\n<p>B</p>"
+      assert html("A\n\n\n\nB") == "<p>A</p>\n<p><br></p>\n<p><br></p>\n<p>B</p>"
+    end
+
+    test "below the last line too; an ordinary file ending is not one" do
+      assert html("A\n\n\n") == "<p>A</p>\n<p><br></p>"
+      assert html("A\n\n\n\n") == "<p>A</p>\n<p><br></p>\n<p><br></p>"
+      assert html("A\n") == "<p>A</p>"
+      assert html("A\n\n") == "<p>A</p>"
+    end
+
+    test "above the first line they are not kept" do
+      assert html("\n\n\nA") == "<p>A</p>"
+    end
+
+    test "between any two blocks" do
+      assert html("# H\n\n\ntext") == "<h1>H</h1>\n<p><br></p>\n<p>text</p>"
+
+      assert html("- a\n\n\n- b") ==
+               "<ul>\n<li>a</li>\n</ul>\n<p><br></p>\n<ul>\n<li>b</li>\n</ul>"
+
+      assert html("A\n\n\n| x | y |\n| - | - |\n| 1 | 2 |") =~ "<p>A</p>\n<p><br></p>\n<table>"
+    end
+
+    test "blank lines inside code are the code's own" do
+      assert html("```\na\n\n\nb\n```\n\n\nafter") ==
+               "<pre><code>a\n\n\nb\n</code></pre>\n<p><br></p>\n<p>after</p>"
+
+      assert html("~~~~\na\n\n\n```\n\n\nb\n~~~~") =~ "a\n\n\n```\n\n\nb"
+      assert html("    code\n\n\n    more") == "<pre><code>code\n\n\nmore\n</code></pre>"
+    end
+
+    test "the stand-in never reaches the page, and text without a gap is untouched" do
+      for md <- ["A\n\n\nB", "A\n\n\n\n", "> q\n\n\n> r", "- a\n\n\n  b"] do
+        refute html(md) =~ "\u{E002}"
+      end
+
+      assert Leaf.Markdown.mark_empty_lines("A\n\nB\n") == "A\n\nB\n"
+    end
+
+    test "a preserved tag's own blank lines are not the document's" do
+      out =
+        Leaf.Markdown.markdown_to_html("<Note>one\n\n\ntwo</Note>\n\n\nafter", %{
+          preserve_tags: ["Note"]
+        })
+
+      assert out =~ ~s(data-leaf-raw="&lt;Note&gt;one\n\n\ntwo&lt;/Note&gt;")
+      assert out =~ "<p><br></p>"
+    end
+  end
+
   describe "a peer's keystroke costs less (#26)" do
     defp editor_socket(assigns \\ %{}) do
       %Socket{

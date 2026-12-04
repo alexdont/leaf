@@ -770,3 +770,47 @@ test("#25: a popup hangs from the button that is on screen, not its hidden twin"
   hidden.remove();
   ed.cleanup();
 });
+
+// ── #18: an empty line is part of the document ──────────────────────────────
+
+const md = (html, mode = "visual") => { const ed = dom.editor(html, mode); const out = ed._currentMarkdown(); ed.cleanup(); return out; };
+
+test("#18: each empty line is one more newline between two paragraphs", { skip: dom.skip }, () => {
+  assert.equal(md("<p>A</p><p>B</p>"), "A\n\nB", "none: as ever");
+  assert.equal(md("<p>A</p><p><br></p><p>B</p>"), "A\n\n\nB", "one");
+  assert.equal(md("<p>A</p><p><br></p><p><br></p><p>B</p>"), "A\n\n\n\nB", "two");
+  assert.equal(md("<p>A</p><p></p><p>\u200b</p><p> </p><p>B</p>"), "A\n\n\n\n\nB", "however the browser left them empty");
+});
+
+test("#18: empty lines below the last line are kept, above the first they are not", { skip: dom.skip }, () => {
+  assert.equal(md("<p>A</p><p><br></p>"), "A\n\n\n", "one below");
+  assert.equal(md("<p>A</p><p><br></p><p><br></p><p><br></p>"), "A\n\n\n\n\n", "three below");
+  assert.equal(md("<p><br></p><p><br></p><p>A</p>"), "A", "above: dropped");
+  assert.equal(md("<p><br></p>"), "", "an empty document is empty");
+  assert.equal(md("<p><br></p><p><br></p>"), "");
+});
+
+test("#18: after any kind of block, and before any", { skip: dom.skip }, () => {
+  assert.equal(md("<ul><li>a</li></ul><p><br></p><p>B</p>"), "- a\n\n\nB");
+  assert.equal(md("<h2>T</h2><p><br></p><ul><li>a</li></ul>"), "## T\n\n\n- a");
+  assert.equal(md("<pre><code>x</code></pre><p><br></p><p><br></p>").replace(/^```[\s\S]*```/, "CODE"), "CODE\n\n\n\n");
+  assert.equal(md("<ul><li>a</li></ul><p><br></p><ul><li>b</li></ul>"), "- a\n\n\n- b", "two lists with a line between stay two");
+});
+
+test("#18: only an empty line of the document itself counts", { skip: dom.skip }, () => {
+  // Inside a quote, an item or a cell an empty paragraph is that block's
+  // own affair, written as it always was.
+  const quote = md("<blockquote><p>q</p><p><br></p></blockquote><p>B</p>");
+  assert.equal(quote.includes("\uE002"), false);
+  assert.equal(/\n{3}/.test(quote), false, "no extra line from inside a quote");
+  // A paragraph holding a picture or a component is not empty.
+  assert.equal(md('<p>A</p><p><img src="x.png" alt=""></p><p>B</p>'), "A\n\n![](x.png)\n\nB");
+  // The marker never reaches the markdown.
+  for (const html of ["<p><br></p><p>A</p><p><br></p>", "<p>A</p><p><br></p><p>B</p>", "<blockquote><p><br></p></blockquote>"]) {
+    assert.equal(md(html).includes("\uE002"), false, html);
+  }
+});
+
+test("#18: a line open as source in hybrid mode counts the same", { skip: dom.skip }, () => {
+  assert.equal(md('<p>A</p><p data-leaf-source=""><br></p><p>B</p>', "hybrid"), "A\n\n\nB");
+});

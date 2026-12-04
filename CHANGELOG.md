@@ -43,10 +43,19 @@ Thirteen issues (#17 to #29) from live editing in PhoenixKit Publishing.
 - **Live editing: toolbar formats in hybrid mode no longer reach peers as
   literal `**` (#21)**, and **text typed right after inline code, bold, a
   link or a spoiler no longer lands inside it on the peer (#22).**
-- **Live editing: empty lines no longer shift a peer's edits into the wrong
-  paragraph (#18).** An empty paragraph is on the author's screen only, and
-  is no longer counted as a line of the shared text. (It is still not part
-  of the document; whether it should be is an open question.)
+- **Empty lines are part of the document (#18).** Pressing Enter on an
+  empty line left a gap on the writer's own screen that was not in the
+  markdown: nobody else saw it, it was gone on the next load, and in live
+  editing it shifted a peer's edits into the wrong paragraph. An empty line
+  is now written as one more newline than the blank line that separates two
+  blocks anyway (`A`, two empty lines, `B` is `"A\n\n\n\nB"`; one below
+  the last line is `"A\n\n\n"`), and the server draws it back as an empty
+  paragraph, so it reaches peers and survives a reload. Blank lines inside
+  code blocks are untouched; empty lines above the first line of the
+  document are not kept. **A host that renders the stored markdown with
+  another renderer will see ordinary markdown, where extra blank lines do
+  not show** — use `Leaf.Markdown.to_html/2` to draw them, or leave them
+  out.
 - **Live editing: carets and edits stay where they belong (#23).** A line
   ended with Shift+Enter no longer puts the author's caret a line out. A
   caret report now says which version it was measured against, so an edit

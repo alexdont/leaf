@@ -1295,7 +1295,50 @@
   function htmlToMarkdown(html) {
     var container = document.createElement("div");
     container.innerHTML = html;
-    return nodeToMarkdown(container).replace(/\n{3,}/g, "\n\n").trim();
+    return keepEmptyLines(nodeToMarkdown(container).replace(/\n{3,}/g, "\n\n"));
+  }
+
+  // An empty line (Enter pressed on an empty line) is part of the document:
+  // one more newline than the blank line that separates two paragraphs
+  // anyway, for each. `A`, two empty lines, `B` is "A\n\n\n\nB"; one at
+  // the end of the document is "A\n\n\n". The server draws them back as
+  // empty paragraphs (`Leaf.Markdown.to_html/2`).
+  //
+  // They used to be dropped: the writer saw a gap that nobody else did and
+  // that was gone on the next load (Leaf #18). Empty lines above the first
+  // line of the document are still not kept.
+  //
+  // `convertNode` writes each one as a marker paragraph, so they survive
+  // the collapsing of blank lines above; here the markers become newlines.
+  var EMPTY_LINE = "\uE002";
+
+  function keepEmptyLines(markdown) {
+    if (markdown.indexOf(EMPTY_LINE) === -1) return markdown.trim();
+
+    // The text between markers, each piece a run of ordinary blocks.
+    var parts = markdown.split(EMPTY_LINE);
+    var out = "";
+    var empties = 0;
+
+    for (var i = 0; i < parts.length; i++) {
+      if (i > 0) empties++;
+      var text = parts[i].replace(/^\n+|\n+$/g, "");
+      if (text.trim() === "") continue;
+      // Above the first line nothing is kept.
+      out = out === "" ? text.replace(/^\s+/, "") : out + "\n\n" + repeatNewline(empties) + text;
+      empties = 0;
+    }
+
+    if (out === "") return "";
+    out = out.replace(/\s+$/, "");
+    // Empty lines below the last one.
+    return empties ? out + "\n\n" + repeatNewline(empties) : out;
+  }
+
+  function repeatNewline(n) {
+    var s = "";
+    for (var i = 0; i < n; i++) s += "\n";
+    return s;
   }
 
   function nodeToMarkdown(node) {
@@ -1458,6 +1501,15 @@
         return "\n###### " + inner.trim() + "\n\n";
 
       case "p":
+        // An empty line of the document itself (not one inside a quote, a
+        // list item or a cell): see `keepEmptyLines`.
+        if (
+          inner.replace(/[\s\u200B\uFEFF]/g, "") === "" &&
+          node.parentNode && !node.parentNode.parentNode &&
+          !node.querySelector("img, video, audio, iframe, hr, input, [contenteditable='false']")
+        ) {
+          return EMPTY_LINE + "\n\n";
+        }
         return inner.trim() + "\n\n";
 
       case "br":

@@ -108,13 +108,111 @@ defmodule Leaf.Markdown do
   """
   @spec to_html(String.t(), keyword()) :: {:ok, String.t()} | {:error, term()}
   def to_html(markdown, opts) when is_binary(markdown) and is_list(opts) do
-    hidden = hide_lone_tildes(markdown)
+    hidden = markdown |> mark_empty_lines() |> hide_lone_tildes()
 
     with {:ok, html} <- MDEx.to_html(hidden, [extension: extensions()] ++ opts) do
       html =
         if String.contains?(html, "<table"), do: lossless_tables(hidden, html, opts), else: html
 
-      {:ok, show_lone_tildes(html)}
+      {:ok, html |> show_lone_tildes() |> show_empty_lines()}
+    end
+  end
+
+  # An empty line is part of the document: each blank line beyond the one
+  # that separates two blocks anyway is an empty paragraph, as the editor
+  # writes it (`A`, two empty lines, `B` is "A\n\n\n\nB"; one below the
+  # last line is "A\n\n\n"). Markdown itself reads any number of blank
+  # lines as one, so each extra one is given a paragraph to stand in, and
+  # that paragraph is emptied again in the html.
+  #
+  # Not inside a fenced code block, where blank lines are the code's own,
+  # nor between two lines of an indented one. Blank lines above the first
+  # line of the document are not kept, as the editor does not write them.
+  @empty_line "\u{E002}\u{E003}"
+
+  @doc false
+  def mark_empty_lines(markdown) when is_binary(markdown) do
+    if String.contains?(markdown, "\n\n\n") do
+      markdown
+      |> String.split("\n")
+      |> mark_lines([], nil, :start)
+      |> Enum.reverse()
+      |> Enum.join("\n")
+    else
+      markdown
+    end
+  end
+
+  # acc: lines so far (reversed); fence: the open fence's marker or nil;
+  # run: the blank lines waiting to be placed, or :start before any text.
+  defp mark_lines([], acc, _fence, run), do: flush_blank(acc, run, nil, :end)
+
+  defp mark_lines([line | rest], acc, fence, run) do
+    blank? = String.trim(line) == ""
+
+    cond do
+      fence != nil ->
+        mark_lines(rest, [line | acc], if(closes_fence?(line, fence), do: nil, else: fence), 0)
+
+      blank? and run == :start ->
+        mark_lines(rest, [line | acc], fence, :start)
+
+      blank? ->
+        mark_lines(rest, acc, fence, run + 1)
+
+      true ->
+        acc = flush_blank(acc, run, line, :between)
+        mark_lines(rest, [line | acc], opens_fence(line), 0)
+    end
+  end
+
+  defp flush_blank(acc, :start, _next, _where), do: acc
+  defp flush_blank(acc, 0, _next, _where), do: acc
+
+  # Between two lines, `n` blank lines: one separates them, the rest are
+  # empty lines of the document. Below the last line the split leaves `n`
+  # entries for `n` newlines, the first two of which only end the last
+  # block.
+  defp flush_blank(acc, n, next, where) do
+    empties = if where == :between, do: n - 1, else: n - 2
+    plain = fn -> Enum.reduce(1..n//1, acc, fn _, a -> ["" | a] end) end
+
+    cond do
+      empties < 1 -> plain.()
+      where == :between and code_line?(hd(acc)) and code_line?(next) -> plain.()
+      true -> Enum.reduce(1..empties//1, ["" | acc], fn _, a -> ["", @empty_line | a] end)
+    end
+  end
+
+  defp code_line?(nil), do: false
+  defp code_line?(line), do: String.starts_with?(line, ["    ", "\t"])
+
+  defp opens_fence(line) do
+    case Regex.run(~r/^ {0,3}(`{3,}|~{3,})/, line) do
+      [_, marker] -> marker
+      _ -> nil
+    end
+  end
+
+  defp closes_fence?(line, marker) do
+    case Regex.run(~r/^ {0,3}(`{3,}|~{3,})\s*$/, line) do
+      [_, closer] ->
+        String.first(closer) == String.first(marker) and
+          String.length(closer) >= String.length(marker)
+
+      _ ->
+        false
+    end
+  end
+
+  @doc false
+  def show_empty_lines(html) when is_binary(html) do
+    if String.contains?(html, "\u{E002}") do
+      html
+      |> String.replace("<p>" <> @empty_line <> "</p>", "<p><br></p>")
+      |> String.replace(@empty_line, "")
+    else
+      html
     end
   end
 
