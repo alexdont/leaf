@@ -66,8 +66,90 @@ defmodule Leaf.Markdown do
     # Mentions last: their label is text, and the hashtag pass would tag a
     # `#Q3` inside a chip. The token itself is safe from the passes before
     # (`#[` is no tag, `[type:…|…]` no wiki link).
-    if Map.get(opts, :mentions, false), do: decorate_mentions(html), else: html
+    html = if Map.get(opts, :mentions, false), do: decorate_mentions(html), else: html
+
+    # Last, and from the text as it was given: what goes into the attribute
+    # is source, not something for the passes above to decorate.
+    keep_table_sources(html, markdown)
   end
+
+  # Each table carries the lines it was written as (`data-leaf-src`), so the
+  # editor can write an unchanged table back the same way. Without it every
+  # table came back in the editor's own spelling (`|---|` as `| --- |`), and
+  # with live editing the document changed the moment it was opened
+  # (Leaf #35). Only when the tables found in the text are the tables drawn,
+  # one for one; a document where they are not (a table inside a quote, one
+  # written as html) is left as it was.
+  @doc false
+  def keep_table_sources(html, markdown) when is_binary(html) and is_binary(markdown) do
+    with true <- String.contains?(html, "<table>"),
+         sources = table_sources(markdown),
+         true <- sources != [],
+         parts = String.split(html, "<table>"),
+         true <- length(parts) == length(sources) + 1 do
+      [first | rest] = parts
+
+      rest
+      |> Enum.zip(sources)
+      |> Enum.reduce(first, fn {part, source}, acc ->
+        acc <> ~s(<table data-leaf-src=") <> escape_source(source) <> ~s(">) <> part
+      end)
+    else
+      _ -> html
+    end
+  end
+
+  defp escape_source(source) do
+    source
+    |> String.replace("&", "&amp;")
+    |> String.replace("<", "&lt;")
+    |> String.replace(">", "&gt;")
+    |> String.replace("\"", "&quot;")
+    |> String.replace("\n", "&#10;")
+  end
+
+  @table_delimiter ~r/^\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/
+
+  # The tables of a document, each as its lines: a row with a pipe, a
+  # delimiter row under it, and the rows that follow up to a blank line.
+  # Not inside a fenced code block, and only ones that start at the margin
+  # after a blank line, which is all the editor writes.
+  defp table_sources(markdown) do
+    markdown
+    |> String.split("\n")
+    |> find_tables([], nil, true)
+    |> Enum.reverse()
+  end
+
+  # acc: tables found (reversed); fence: the open fence's marker or nil;
+  # fresh?: whether the previous line was blank (or this is the first).
+  defp find_tables([], acc, _fence, _fresh?), do: acc
+
+  defp find_tables([line | rest], acc, fence, fresh?) do
+    cond do
+      fence != nil ->
+        find_tables(rest, acc, if(closes_fence?(line, fence), do: nil, else: fence), false)
+
+      opens_fence(line) != nil ->
+        find_tables(rest, acc, opens_fence(line), false)
+
+      fresh? and table_head?(line, rest) ->
+        {rows, after_table} = Enum.split_while(rest, &(String.trim(&1) != ""))
+        find_tables(after_table, [Enum.join([line | rows], "\n") | acc], nil, false)
+
+      true ->
+        find_tables(rest, acc, nil, String.trim(line) == "")
+    end
+  end
+
+  defp table_head?(line, [delimiter | _]) do
+    String.contains?(line, "|") and not String.starts_with?(line, [" ", "\t"]) and
+      String.contains?(delimiter, "-") and
+      (String.contains?(delimiter, "|") or String.contains?(line, "|")) and
+      Regex.match?(@table_delimiter, delimiter)
+  end
+
+  defp table_head?(_line, []), do: false
 
   @doc """
   The markdown extensions the server renders with: the two block and inline
@@ -296,7 +378,22 @@ defmodule Leaf.Markdown do
     |> apply_task_lists()
     |> apply_callouts()
     |> apply_spoiler_syntax()
+    |> fill_empty_quotes()
     |> String.trim()
+  end
+
+  # A quote with nothing in it yet (`>` alone, what the toolbar's Quote and
+  # Callout buttons write before anything is typed) renders as an empty
+  # element with no height: its writer saw a box to type in, everyone else
+  # a thin line (Leaf #35). It gets the empty line the writer's has.
+  defp fill_empty_quotes(html) do
+    if String.contains?(html, "<blockquote") do
+      html
+      |> String.replace(~r/(<blockquote[^>]*>)\s*(<\/blockquote>)/, "\\1<p><br></p>\\2")
+      |> String.replace(~r/<p>\s*<\/p>(\s*<\/blockquote>)/, "<p><br></p>\\1")
+    else
+      html
+    end
   end
 
   # GFM callouts: `> [!NOTE]` etc. MDEx/comrak leaves `[!NOTE]` as literal text

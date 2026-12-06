@@ -1,6 +1,73 @@
 # Changelog
 
+## 0.14.2 — 2026-12-06
 
+Nine issues (#31 to #39) found on 0.14.1 in PhoenixKit Publishing.
+
+### Fixed
+
+- **Hybrid mode no longer deletes inline HTML and images from a paragraph
+  you edit (#31).** With the caret in a paragraph, `<sup>`, `<sub>`, `<u>`,
+  `<mark>`, `<kbd>` and inline images were missing from its source view,
+  and the next keystroke stored the paragraph without them, for everyone.
+  The tags are now runs like bold (their tags shown as markers while the
+  caret is in them), and an image stands in the line as itself: Backspace
+  next to it removes it whole. Sized images (`<img … width>`) and linked
+  ones (`[![alt](src)](href)`) are kept too. An image inserted by URL
+  survives the next edit of its line.
+- **Superscript / Subscript from the toolbar, and inline preserved tags, are
+  no longer stored escaped in hybrid mode (#32).** `\<sup>word\</sup>` and
+  `\<Note …>` could never render again. A preserved tag inside a line is an
+  inline chip while the line is edited and after, including one put there
+  with `action: :insert_markdown`, whose surrounding spaces are now kept. A
+  tag alone on its line still becomes a block when the caret leaves.
+- **Backspace at the start of the line after a block component selects the
+  component (#33)** instead of deleting it and joining the lines around it.
+  A second Backspace deletes it, as after a click. Delete at the end of the
+  line before one does the same. An empty line next to the component is
+  removed by the key, and the component selected.
+- **A hand-written table is no longer rewritten when the document is opened
+  (#35).** `|---|---|` came back as `| --- | --- |`, so with live editing
+  the first operation was refused and the editor's text adopted. The server
+  now keeps each table's source on it (`data-leaf-src`) and an unchanged
+  table is written back as it was. A table that is edited is written in the
+  editor's form, as before. This also removes the mismatch behind #34,
+  which could not be reproduced on its own: Clear formatting over a table
+  sends its change and the peer applies it, on 0.14.1 too.
+- **Blank lines inside a fenced code block are kept (#35).**
+- **A rule or table from the toolbar no longer stores an empty line after
+  it (#35).** The line it comes with for the caret is not written unless
+  something is typed in it, and is removed when the caret leaves it unused.
+- **An empty quote or callout has height for the other people (#35)**: it
+  renders with an empty line in it instead of as an empty element.
+- **Undo returns the caret to where the undone edit was made (#35)**, not
+  to where the edit before it was.
+- **A space before a Shift+Enter line break is not stored (#35).** Its
+  writer had `Hello \n`, everyone else `Hello\n`, and carets were drawn one
+  character apart.
+- **Backspace at the start of a list item's text, in hybrid mode (#35)**
+  takes a nested item out one level and a top-level item out of the list.
+  It used to delete the space of the hidden marker, leaving `-three` as
+  text, moved above the items it had been below.
+- **A code span's text is not read as markdown in hybrid mode.**
+  `` `**x**` `` and `` `[a](b)` `` lost their characters to bold and a link
+  when the caret left the line.
+- **A `toolbar_extra` button gets the selected block again (#36).** Chromium
+  drops the selection around a clicked component on the next mouse move, so
+  the host was sent `markdown: nil, bookmark: nil`.
+- **A `toolbar_extra` item chosen from a toolbar dropdown closes the
+  dropdown (#37)**, so the first Escape goes to the dialog the host opened.
+- **`Leaf.Collab.leave/1` clears the other people's carets from the editor
+  that left (#38).**
+
+### Added
+
+- **The `:button` tag preview shows the tag's own look (#39).** A `style`
+  or `variant` attribute becomes a class (`leaf-kind-button--outline`), and
+  `size` another (`leaf-kind-button--size-lg`); `secondary`, `accent`,
+  `outline`, `soft`, `ghost`, `link`, `banner`, `sm` and `lg` have built-in
+  looks, and the line under the button names them (`→ /signup · outline ·
+  lg`). A button with neither attribute is drawn as before.
 
 ## 0.14.1 — 2026-12-04
 

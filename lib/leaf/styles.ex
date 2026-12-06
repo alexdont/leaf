@@ -74,6 +74,35 @@ defmodule Leaf.Styles do
       background: color-mix(in oklab, var(--color-primary, #3b82f6) 16%, transparent);
       color: color-mix(in oklab, var(--color-primary, #3b82f6) 90%, var(--color-base-content, #1f2937));
     }
+    /* A button tag's own look (`style` / `variant` / `size`). A name with
+       no rule here keeps the default pill; the meta line still names it. */
+    .content-editor-visual .leaf-kind-button--secondary {
+      background: color-mix(in oklab, var(--color-secondary, #8b5cf6) 16%, transparent);
+      color: color-mix(in oklab, var(--color-secondary, #8b5cf6) 90%, var(--color-base-content, #1f2937));
+    }
+    .content-editor-visual .leaf-kind-button--accent {
+      background: color-mix(in oklab, var(--color-accent, #14b8a6) 18%, transparent);
+      color: color-mix(in oklab, var(--color-accent, #14b8a6) 90%, var(--color-base-content, #1f2937));
+    }
+    .content-editor-visual .leaf-kind-button--outline {
+      background: transparent;
+      box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--color-primary, #3b82f6) 70%, transparent);
+    }
+    .content-editor-visual .leaf-kind-button--soft {
+      background: color-mix(in oklab, var(--color-primary, #3b82f6) 7%, transparent);
+    }
+    .content-editor-visual .leaf-kind-button--ghost { background: transparent; }
+    .content-editor-visual .leaf-kind-button--link {
+      background: transparent; padding-left: 0; padding-right: 0; border-radius: 0;
+      text-decoration: underline; text-underline-offset: 0.2em;
+    }
+    .content-editor-visual .leaf-kind-button--banner {
+      display: block; text-align: center; border-radius: 0.5rem; padding: 0.8em 1.3em;
+    }
+    .content-editor-visual .leaf-kind-button--size-sm,
+    .content-editor-visual .leaf-kind-button--size-xs { font-size: 0.85em; padding: 0.3em 0.95em; }
+    .content-editor-visual .leaf-kind-button--size-lg,
+    .content-editor-visual .leaf-kind-button--size-xl { font-size: 1.15em; padding: 0.6em 1.7em; }
     .content-editor-visual .leaf-kind-frame {
       display: block; padding: 0.8rem 1rem; border-radius: 0.4rem;
       border: 1px solid color-mix(in oklab, var(--color-base-content, #1f2937) 22%, transparent);

@@ -58,7 +58,7 @@
   // its own asset pipeline gets a copy that silently stays behind after
   // `mix deps.update leaf`, and a stale bundle looks exactly like a
   // current one until something it doesn't implement quietly no-ops.
-  window.LeafHooks.version = "0.14.1";
+  window.LeafHooks.version = "0.14.2";
 
   // =========================================================================
   // Reveal hidden spoilers on click (works for any .leaf-spoiler on the page,
@@ -1295,7 +1295,51 @@
   function htmlToMarkdown(html) {
     var container = document.createElement("div");
     container.innerHTML = html;
-    return keepEmptyLines(nodeToMarkdown(container).replace(/\n{3,}/g, "\n\n"));
+    return keepEmptyLines(tidyLines(nodeToMarkdown(container)));
+  }
+
+  // Runs of blank lines are one blank line, and a line does not end in
+  // spaces. Neither inside a fenced code block: there the blank lines are
+  // the code's own (`a`, three blank lines, `b` came back with one,
+  // Leaf #35), and so are its spaces.
+  //
+  // The spaces: a line break keeps what was typed before it, and markdown
+  // does not, so `Hello ` + Shift+Enter was "Hello \n" for its writer and
+  // "Hello\n" for everyone who received it, one character apart from then
+  // on (Leaf #35).
+  // A line that is only a list or quote marker: its space is the marker's.
+  var BARE_MARKER_RE = /^[ \t>]*(?:[-*+]|\d+[.)])?(?: \[[ xX]?\])?[ \t]*$/;
+
+  function tidyLines(markdown) {
+    if (markdown.indexOf("\n") === -1) return markdown;
+    var lines = markdown.split("\n");
+    var out = [];
+    var fence = null;
+    var blanks = 0;
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i];
+      var m = line.match(/^[ \t>]*(`{3,}|~{3,})(.*)$/);
+      if (fence) {
+        out.push(line);
+        if (m && m[1].charAt(0) === fence.charAt(0) && m[1].length >= fence.length && !/\S/.test(m[2])) {
+          fence = null;
+        }
+        blanks = 0;
+        continue;
+      }
+      if (line === "") {
+        blanks++;
+        if (blanks <= 1) out.push(line);
+        continue;
+      }
+      blanks = 0;
+      if (m) fence = m[1];
+      else if (i < lines.length - 1 && !BARE_MARKER_RE.test(line)) {
+        line = line.replace(/[ \t]+$/, "");
+      }
+      out.push(line);
+    }
+    return out.join("\n");
   }
 
   // An empty line (Enter pressed on an empty line) is part of the document:
@@ -1441,6 +1485,28 @@
     return "[" + inner + "][" + label + "]";
   }
 
+  // An image as markdown: `![alt](src)`, or an `<img>` tag when it carries
+  // what markdown has no syntax for (a size, an alignment).
+  function imageMarkdown(node) {
+    var src = node.getAttribute("src") || "";
+    var alt = node.getAttribute("alt") || "";
+    var w = node.getAttribute("width");
+    var h = node.getAttribute("height");
+    var imgAlign = node.getAttribute("data-align");
+    if (w || h || imgAlign) {
+      var tag = '<img src="' + escapeAttr(src) + '" alt="' + escapeAttr(alt) + '"';
+      if (w) tag += ' width="' + escapeAttr(w) + '"';
+      if (h) tag += ' height="' + escapeAttr(h) + '"';
+      if (imgAlign) tag += ' data-align="' + escapeAttr(imgAlign) + '"';
+      tag += ' />';
+      return tag;
+    }
+    return "![" + alt.replace(/[\[\]\\]/g, "\\$&") + "](" + linkDestination(src) + ")";
+  }
+
+  // Inline HTML that markdown has no syntax for and Leaf writes as tags.
+  var INLINE_HTML_TAGS = { sup: true, sub: true, u: true, mark: true, kbd: true };
+
   function convertNode(node) {
     if (node.nodeType === Node.TEXT_NODE) {
       // Hybrid-mode keystroke redirects insert U+00A0 for trailing spaces
@@ -1508,6 +1574,10 @@
           node.parentNode && !node.parentNode.parentNode &&
           !node.querySelector("img, video, audio, iframe, hr, input, [contenteditable='false']")
         ) {
+          // The line a rule or a table was inserted with, for the caret to
+          // go to, is not a line the writer made (Leaf #35).
+          var before = node.previousElementSibling;
+          if (before && before.hasAttribute("data-leaf-seat")) return "";
           return EMPTY_LINE + "\n\n";
         }
         return inner.trim() + "\n\n";
@@ -1552,18 +1622,26 @@
         // Markdown has no superscript syntax — pass through as inline
         // HTML (Earmark/MDEx keep it) so the formatting survives saves
         // and mode switches.
+        //
+        // In a hybrid source block the tags are already there as text, in
+        // marker spans, like `**` in a `<strong>`.
+        if (hasSourceMarkerChild(node)) return inner;
         return "<sup>" + inner + "</sup>";
 
       case "sub":
+        if (hasSourceMarkerChild(node)) return inner;
         return "<sub>" + inner + "</sub>";
 
       case "u":
+        if (hasSourceMarkerChild(node)) return inner;
         return "<u>" + inner + "</u>";
 
       case "mark":
+        if (hasSourceMarkerChild(node)) return inner;
         return "<mark>" + inner + "</mark>";
 
       case "kbd":
+        if (hasSourceMarkerChild(node)) return inner;
         return "<kbd>" + inner + "</kbd>";
 
       case "code":
@@ -1604,20 +1682,7 @@
         return "[" + inner + "](" + linkDestination(href) + ")";
 
       case "img":
-        var src = node.getAttribute("src") || "";
-        var alt = node.getAttribute("alt") || "";
-        var w = node.getAttribute("width");
-        var h = node.getAttribute("height");
-        var imgAlign = node.getAttribute("data-align");
-        if (w || h || imgAlign) {
-          var tag = '<img src="' + escapeAttr(src) + '" alt="' + escapeAttr(alt) + '"';
-          if (w) tag += ' width="' + escapeAttr(w) + '"';
-          if (h) tag += ' height="' + escapeAttr(h) + '"';
-          if (imgAlign) tag += ' data-align="' + escapeAttr(imgAlign) + '"';
-          tag += ' />';
-          return tag;
-        }
-        return "![" + alt.replace(/[\[\]\\]/g, "\\$&") + "](" + linkDestination(src) + ")";
+        return imageMarkdown(node);
 
       case "figure":
         var fimg = node.querySelector("img");
@@ -1883,7 +1948,55 @@
         lines.push("| " + sep.join(" | ") + " |");
       }
     }
-    return lines.join("\n") + "\n";
+    var table = lines.join("\n") + "\n";
+    // A table nobody has changed is written back the way it was written
+    // (the server keeps its source on it): `|---|---|` came back as
+    // `| --- | --- |`, so opening a document rewrote every table in it
+    // (Leaf #35).
+    var written = tableNode.getAttribute("data-leaf-src");
+    if (written && tableCanon(written) === table) return written + "\n";
+    return table;
+  }
+
+  // A table's source in the form `convertTable` writes, to tell whether
+  // the two say the same thing. Null when it is not a plain table.
+  function tableCanon(source) {
+    var rows = source.split("\n");
+    if (rows.length < 2) return null;
+    var out = [];
+    var width = 0;
+    for (var i = 0; i < rows.length; i++) {
+      var row = rows[i].trim();
+      if (row.indexOf("`") !== -1) return null;
+      if (row.charAt(0) === "|") row = row.slice(1);
+      if (/(^|[^\\])\|$/.test(row)) row = row.slice(0, -1);
+      var cells = [];
+      var cell = "";
+      for (var j = 0; j < row.length; j++) {
+        var ch = row.charAt(j);
+        if (ch === "\\" && j + 1 < row.length) {
+          cell += ch + row.charAt(j + 1);
+          j++;
+        } else if (ch === "|") {
+          cells.push(cell.trim());
+          cell = "";
+        } else {
+          cell += ch;
+        }
+      }
+      cells.push(cell.trim());
+      if (i === 0) width = cells.length;
+      if (cells.length !== width) return null;
+      if (i === 1) {
+        for (var k = 0; k < cells.length; k++) {
+          var d = cells[k].match(/^(:?)-+(:?)$/);
+          if (!d) return null;
+          cells[k] = d[1] && d[2] ? ":---:" : d[1] ? ":---" : d[2] ? "---:" : "---";
+        }
+      }
+      out.push("| " + cells.join(" | ") + " |");
+    }
+    return out.join("\n") + "\n";
   }
 
   // =========================================================================
@@ -3791,6 +3904,15 @@
       // Before anything else: undo/redo must win over every shortcut below.
       if (this._historyKeydown(e)) return;
 
+      // A key that is about to change the text.
+      var editKey = e.key || "";
+      if (
+        !e.ctrlKey && !e.metaKey && !e.altKey &&
+        (editKey.length === 1 || editKey === "Enter" || editKey === "Backspace" || editKey === "Delete")
+      ) {
+        this._historyNoteCaret();
+      }
+
       // A click-selected atomic chip owns the keys that act on it —
       // delete, step out, open a line after — before any other handler.
       if (this._atomicSelectionKeydown(e)) return;
@@ -3820,6 +3942,13 @@
         this._debouncedPushVisualChange();
         return;
       }
+
+      // Backspace at the start of the line after a block component (Delete
+      // at the end of the line before one) selects the component. The
+      // browser's own answer was to delete it and join the lines on either
+      // side: a whole component and a paragraph break for one key
+      // (Leaf #33). A second press deletes it, as it does after a click.
+      if (this._maybeSelectChipBeside(e)) return;
 
       // Ctrl/Cmd+Shift+V arms a one-shot "paste as plain text" for the
       // paste event that immediately follows (read + cleared in _onPaste).
@@ -7797,6 +7926,98 @@
       sel.addRange(range);
     },
 
+    // A selected component is selected in two places: the class on it, and
+    // the document's selection parked on it. Chromium drops the second on
+    // the next mouse move (a range around a non-editable node), so by the
+    // time a toolbar button is clicked the editor still shows the block as
+    // selected and there is no selection to read: the host was told about
+    // nothing (Leaf #36). Parked again before anything reads it. Not when
+    // the selection has since gone somewhere of its own.
+    _reparkAtomicSelection: function () {
+      var chip = this._selectedAtomic;
+      if (!chip || !chip.isConnected || !this._visualEl || !this._visualEl.contains(chip)) return false;
+      var sel = window.getSelection();
+      if (sel && sel.rangeCount) {
+        var r = sel.getRangeAt(0);
+        var onChip =
+          chip.contains(r.startContainer) ||
+          (r.startContainer === chip.parentNode &&
+            r.startContainer.childNodes[r.startOffset] === chip);
+        if (onChip) return false;
+        if (!r.collapsed && this._visualEl.contains(r.startContainer)) return false;
+      }
+      this._selectAtomicChip(chip);
+      return true;
+    },
+
+    // The block component a paragraph holds and nothing else, or null.
+    _loneBlockChip: function (block) {
+      if (!block || block.nodeType !== Node.ELEMENT_NODE) return null;
+      if (block.classList && block.classList.contains("leaf-atomic-block")) return block;
+      var chip = null;
+      for (var c = block.firstChild; c; c = c.nextSibling) {
+        if (c.nodeType === Node.TEXT_NODE) {
+          if ((c.nodeValue || "").replace(/[\s\u00A0\u200B\uFEFF]/g, "") !== "") return null;
+        } else if (c.nodeType === Node.ELEMENT_NODE) {
+          if (c.classList.contains("leaf-atomic-block") && !chip) chip = c;
+          else if (c.tagName !== "BR") return null;
+        }
+      }
+      return chip;
+    },
+
+    // True when nothing the reader would see lies between the caret and
+    // the start (or the end) of `block`: no text, no image, no chip.
+    _caretAtBlockEdge: function (block, range, atStart) {
+      var span = document.createRange();
+      span.selectNodeContents(block);
+      try {
+        if (atStart) span.setEnd(range.startContainer, range.startOffset);
+        else span.setStart(range.endContainer, range.endOffset);
+      } catch (_) {
+        return false;
+      }
+      var piece = span.cloneContents();
+      if (piece.querySelector && piece.querySelector("img, .leaf-atomic, .leaf-task-box")) return false;
+      // Markdown markers before the caret (a heading's `# `) are what the
+      // key takes off first.
+      if (piece.querySelector && piece.querySelector(".leaf-source-marker")) return false;
+      return (piece.textContent || "").replace(/[\u200B\uFEFF]/g, "") === "";
+    },
+
+    _maybeSelectChipBeside: function (e) {
+      if (e.key !== "Backspace" && e.key !== "Delete") return false;
+      if (e.ctrlKey || e.metaKey || e.altKey || this._readonly) return false;
+      var sel = window.getSelection();
+      if (!sel || !sel.rangeCount || !sel.isCollapsed) return false;
+      var range = sel.getRangeAt(0);
+      if (!this._visualEl || !this._visualEl.contains(range.startContainer)) return false;
+
+      var block = this._topBlockOf(range.startContainer);
+      if (!block || block === this._visualEl) return false;
+      var tag = block.tagName ? block.tagName.toLowerCase() : "";
+      if (tag !== "p" && !/^h[1-6]$/.test(tag)) return false;
+
+      var back = e.key === "Backspace";
+      var beside = back ? block.previousElementSibling : block.nextElementSibling;
+      var chip = this._loneBlockChip(beside);
+      if (!chip) return false;
+      if (!this._caretAtBlockEdge(block, range, back)) return false;
+
+      e.preventDefault();
+      // An empty line next to the component: the key removes the line, as
+      // it would anywhere else, and the component is what is selected next.
+      if (this._isBlankBlock(block) && !block.querySelector("img, .leaf-atomic")) {
+        this._historyCaptureNow("delete-empty-line");
+        if (this._sourceBlock === block) this._sourceBlock = null;
+        block.remove();
+        this._debouncedPushVisualChange();
+        this._updateCounts();
+      }
+      this._selectAtomicChip(chip);
+      return true;
+    },
+
     // Clicking the editor's padding below the last block: the writer is
     // saying "there is text after this" — give them a paragraph. Reuses a
     // trailing empty one rather than stacking new ones per click.
@@ -8847,6 +9068,7 @@
         });
         btn.addEventListener("click", function (e) {
           e.preventDefault();
+          self._reparkAtomicSelection();
           var info = self._getSelectionInfo() || { text: "", range: null };
           // A bookmark on the selection (or the caret), for a host that will
           // answer later with `action: :apply_bookmark` (#15).
@@ -8949,7 +9171,10 @@
           menu.classList.toggle("hidden");
           syncExpanded();
         });
-        menu.querySelectorAll("[data-toolbar-action]").forEach(function (btn) {
+        // The host's own buttons too (`toolbar_extra` folded into the
+        // menu): left open behind the dialog the host answered with, the
+        // menu took the first Escape meant for that dialog (Leaf #37).
+        menu.querySelectorAll("[data-toolbar-action], [data-host-action]").forEach(function (btn) {
           btn.addEventListener("click", function () {
             menu.classList.add("hidden");
             syncExpanded();
@@ -9140,6 +9365,7 @@
 
         var run = function () {
           self._sourceUpdateScheduled = false;
+          self._tidySeats();
           if (
             (self._mode === "visual" || self._mode === "hybrid") &&
             self._visualEl
@@ -9586,24 +9812,279 @@
     // between two nodes `forward` picks the later one — a selection's start
     // belongs after a `**` marker, its end before the closing one.
     _sourceTextPosition: function (block, offset, forward) {
-      var walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT, {
-        acceptNode: function (n) {
-          var p = n.parentElement;
-          return p && p.closest('[contenteditable="false"]')
-            ? NodeFilter.FILTER_REJECT
-            : NodeFilter.FILTER_ACCEPT;
-        }
-      });
+      var self = this;
       var count = 0;
-      var node;
-      while ((node = walker.nextNode())) {
-        var len = node.nodeValue.length;
-        if (offset < count + len || (offset === count + len && !forward)) {
-          return { node: node, offset: offset - count };
+      var found = null;
+
+      function walk(node) {
+        for (var c = node.firstChild; c && !found; c = c.nextSibling) {
+          if (c.nodeType === Node.TEXT_NODE) {
+            var len = c.nodeValue.length;
+            if (offset < count + len || (offset === count + len && !forward)) {
+              found = { node: c, offset: offset - count };
+              return;
+            }
+            count += len;
+            continue;
+          }
+          if (c.nodeType !== Node.ELEMENT_NODE) continue;
+          // An image or a chip: as long as its source, with a position
+          // only on either side of it.
+          var atom = self._atomSource(c);
+          if (atom !== null) {
+            var index = Array.prototype.indexOf.call(node.childNodes, c);
+            if (offset < count + atom.length && offset > count) {
+              found = { node: node, offset: index + 1 };
+              return;
+            }
+            count += atom.length;
+            continue;
+          }
+          if (c.getAttribute("contenteditable") === "false") continue;
+          walk(c);
         }
-        count += len;
       }
+
+      walk(block);
+      return found;
+    },
+
+    // The empty line that comes with an inserted rule or table, once the
+    // caret has left it: gone if it was not used and something follows
+    // (the writer did not ask for a gap there), an ordinary line if it was.
+    // At the end of the document it stays, as the place to click.
+    _tidySeats: function () {
+      if (!this._visualEl || this._syntaxMutating) return;
+      // Looked for every time: an undo can bring one back.
+      var seats = this._visualEl.querySelectorAll("[data-leaf-seat]");
+      if (!seats.length) return;
+      var sel = window.getSelection();
+      var at = sel && sel.rangeCount ? sel.getRangeAt(0).startContainer : null;
+      for (var i = 0; i < seats.length; i++) {
+        var line = seats[i].nextElementSibling;
+        if (line && at && line.contains(at)) continue;
+        if (line && this._isBlankBlock(line) && !line.nextElementSibling) continue;
+        seats[i].removeAttribute("data-leaf-seat");
+        if (line && this._isBlankBlock(line)) {
+          this._syntaxMutating = true;
+          try {
+            if (this._sourceBlock === line) this._sourceBlock = null;
+            line.remove();
+          } finally {
+            this._syntaxMutating = false;
+          }
+        }
+      }
+    },
+
+    // -- Images and inline preserved tags in a hybrid source block --
+    //
+    // Both are elements with no text of their own: the block's text is not
+    // its source where one stands, so the source is read with
+    // `_serializeBlockInline` there, and offsets counted through it.
+
+    // The source of an element that stands in a source block as itself.
+    _atomSource: function (el) {
+      if (!el || el.nodeType !== Node.ELEMENT_NODE) return null;
+      if (el.classList && el.classList.contains("leaf-atomic")) {
+        return el.getAttribute("data-leaf-raw") || "";
+      }
+      if (el.tagName === "IMG") return imageMarkdown(el);
       return null;
+    },
+
+    // A deletion of [from, to) in the source block's text, widened so that
+    // an image or a chip it reaches into goes whole: one character taken
+    // out of `![alt](url)` leaves the rest of it behind as text.
+    _cutWholeAtoms: function (from, to) {
+      var block = this._sourceBlock;
+      if (!this._hasSourceAtoms(block)) return [from, to];
+      var atoms = this._serializeBlockInline(block, null, 0).atoms;
+      for (var i = 0; i < atoms.length; i++) {
+        if (from < atoms[i][1] && to > atoms[i][0]) {
+          from = Math.min(from, atoms[i][0]);
+          to = Math.max(to, atoms[i][1]);
+        }
+      }
+      return [from, to];
+    },
+
+    _hasSourceAtoms: function (block) {
+      return !!(block && block.querySelector && block.querySelector("img, .leaf-atomic"));
+    },
+
+    _sourceTextOf: function (block) {
+      if (!block) return "";
+      if (!this._hasSourceAtoms(block)) return block.textContent || "";
+      return this._serializeBlockInline(block, null, 0).source;
+    },
+
+    // The chip the server drew for a tag, kept by its source, so a rebuild
+    // of the line shows the same chip and not a plainer one made here.
+    _rememberAtom: function (raw, node) {
+      if (!raw || !node) return;
+      if (!this._atomChips || this._atomChipCount > 200) {
+        this._atomChips = {};
+        this._atomChipCount = 0;
+      }
+      if (!Object.prototype.hasOwnProperty.call(this._atomChips, raw)) this._atomChipCount++;
+      this._atomChips[raw] = node;
+    },
+
+    // Images, linked images and inline preserved tags in `text` (masked, see
+    // `maskEscapes`), in order and not overlapping. A tag that is the whole
+    // text is left out: alone on its line it is a block, drawn when the
+    // caret leaves (`_maybeAtomicChip`).
+    _atomMatches: function (text) {
+      if (!text) return [];
+      var out = [];
+      var m;
+
+      function push(start, end, atom) {
+        out.push({
+          start: start,
+          end: end,
+          delim: "",
+          openLen: end - start,
+          closeLen: 0,
+          pattern: { type: "atom" },
+          raw: unmaskEscapes(text.slice(start, end), true),
+          atom: atom
+        });
+      }
+
+      if (text.indexOf("![") !== -1) {
+        var dest = "(<[^<>\\n]*>|[^)\\s]+)";
+        var image = "!\\[([^\\[\\]\\n]*)\\]\\(" + dest + "\\)";
+        var ire = new RegExp("\\[" + image + "\\]\\(" + dest + "\\)|" + image, "g");
+        while ((m = ire.exec(text)) !== null) {
+          var linked = m[2] !== undefined;
+          var src = this._markdownDestination(linked ? m[2] : m[5]);
+          var href = linked ? this._markdownDestination(m[3]) : null;
+          if (!safeUrl(src, "image")) continue;
+          push(m.index, m.index + m[0].length, {
+            kind: "image",
+            src: src,
+            alt: unmaskEscapes(linked ? m[1] : m[4], false),
+            href: href
+          });
+        }
+      }
+
+      if (/<img\b/i.test(text)) {
+        var tre = /<img\b(?:[^>"'\n]|"[^"\n]*"|'[^'\n]*')*>/gi;
+        while ((m = tre.exec(text)) !== null) {
+          var attrs = {};
+          this._parseTagAttrs(unmaskEscapes(m[0], false)).forEach(function (pair) {
+            attrs[pair[0].toLowerCase()] = pair[1];
+          });
+          if (!attrs.src || !safeUrl(attrs.src, "image")) continue;
+          push(m.index, m.index + m[0].length, {
+            kind: "image",
+            src: attrs.src,
+            alt: attrs.alt || "",
+            width: attrs.width,
+            height: attrs.height,
+            align: attrs["data-align"]
+          });
+        }
+      }
+
+      if (this._preserveTags && this._preserveTags.length && text.indexOf("<") !== -1) {
+        var whole = text.trim();
+        var nre = /<([A-Za-z][\w-]*)\b/g;
+        while ((m = nre.exec(text)) !== null) {
+          var name = m[1];
+          if (this._preserveTags.indexOf(name.toLowerCase()) === -1) continue;
+          var tag = new RegExp(
+            "<" + name + "\\b(?:[^>\"']|\"[^\"]*\"|'[^']*')*?(?:/>|>[\\s\\S]*?</" + name + ">)",
+            "y"
+          );
+          tag.lastIndex = m.index;
+          var tm = tag.exec(text);
+          if (!tm) continue;
+          nre.lastIndex = m.index + tm[0].length;
+          if (tm[0] === whole) continue;
+          push(m.index, m.index + tm[0].length, { kind: "tag", name: name });
+        }
+      }
+
+      out.sort(function (a, b) {
+        return a.start - b.start;
+      });
+      var kept = [];
+      var lastEnd = 0;
+      for (var i = 0; i < out.length; i++) {
+        if (out[i].start >= lastEnd) {
+          kept.push(out[i]);
+          lastEnd = out[i].end;
+        }
+      }
+      return kept;
+    },
+
+    // A markdown link destination as the URL it stands for.
+    _markdownDestination: function (dest) {
+      var url = unmaskEscapes(dest || "", false);
+      if (/^<.*>$/.test(url)) url = url.slice(1, -1);
+      return url;
+    },
+
+    // The element for a match of `_atomMatches`.
+    _atomNode: function (match) {
+      var atom = match.atom;
+
+      if (atom.kind === "image") {
+        var img = document.createElement("img");
+        img.setAttribute("src", safeUrl(atom.src, "image") || "");
+        img.setAttribute("alt", atom.alt || "");
+        if (atom.width) img.setAttribute("width", atom.width);
+        if (atom.height) img.setAttribute("height", atom.height);
+        if (atom.align) img.setAttribute("data-align", atom.align);
+        img.setAttribute("draggable", "true");
+        if (atom.href == null) return img;
+        var link = document.createElement("a");
+        link.setAttribute("href", safeUrl(atom.href, "link") || "");
+        link.appendChild(img);
+        return link;
+      }
+
+      var kept = this._atomChips && this._atomChips[match.raw];
+      if (kept) {
+        var copy = kept.cloneNode(true);
+        copy.classList.remove("leaf-atomic-selected");
+        return copy;
+      }
+
+      // No chip from the server for this source yet: a plain one, with the
+      // same label the server gives an inline tag.
+      var roles = this._atomicRoles(this._parseTagAttrs(match.raw));
+      var inner = match.raw.match(/^<[^>]*>([\s\S]*)<\/[^>]*>$/);
+      var value =
+        roles.title ||
+        roles.subtitle ||
+        roles.ctaLabel ||
+        (inner ? inner[1].replace(/<[^>]*>/g, "").trim() : "") ||
+        roles.link ||
+        "";
+      if (value.length > 40) value = value.slice(0, 39) + "\u2026";
+      var chip = document.createElement("span");
+      chip.className = "leaf-atomic leaf-atomic-inline";
+      chip.setAttribute("contenteditable", "false");
+      chip.setAttribute("data-leaf-raw", match.raw);
+      chip.setAttribute("data-leaf-tag", atom.name);
+      chip.setAttribute("title", match.raw.replace(/\s+/g, " ").slice(0, 200));
+      var nameEl = document.createElement("span");
+      nameEl.className = "leaf-atomic-name";
+      nameEl.textContent = atom.name;
+      chip.appendChild(nameEl);
+      if (value) {
+        var valueEl = document.createElement("span");
+        valueEl.className = "leaf-atomic-value";
+        valueEl.textContent = value;
+        chip.appendChild(valueEl);
+      }
+      return chip;
     },
 
     // Bold / Italic / Strikethrough from any control, before the browser's
@@ -9836,7 +10317,7 @@
         var m = top[i];
         all.push(m);
         var t = m.pattern && m.pattern.type;
-        if (m.delim === "`" || t === "wikilink" || t === "mention") continue;
+        if (m.delim === "`" || t === "wikilink" || t === "mention" || t === "atom") continue;
         var bs = m.start + m.openLen;
         var inner = this._nestedInlineMatches(text.slice(bs, m.end - m.closeLen), depth + 1);
         for (var j = 0; j < inner.length; j++) {
@@ -10147,6 +10628,17 @@
         tag: "code",
         delim: "`",
       },
+      // Inline HTML Leaf writes itself (Superscript, Subscript, underline,
+      // highlight, key). In a hybrid source block these were plain text:
+      // the tags were dropped when the caret entered the paragraph, and the
+      // ones the toolbar wrote were stored escaped (Leaf #31, #32). They
+      // are runs like any other, with the tags as their markers. Never
+      // formed while typing in visual mode (`regexAt` matches nothing).
+      { regexAt: /(?!)/, regexAny: /<sup>([^\n]+?)<\/sup>/, tag: "sup", delim: "<sup>", close: "</sup>" },
+      { regexAt: /(?!)/, regexAny: /<sub>([^\n]+?)<\/sub>/, tag: "sub", delim: "<sub>", close: "</sub>" },
+      { regexAt: /(?!)/, regexAny: /<u>([^\n]+?)<\/u>/, tag: "u", delim: "<u>", close: "</u>" },
+      { regexAt: /(?!)/, regexAny: /<mark>([^\n]+?)<\/mark>/, tag: "mark", delim: "<mark>", close: "</mark>" },
+      { regexAt: /(?!)/, regexAny: /<kbd>([^\n]+?)<\/kbd>/, tag: "kbd", delim: "<kbd>", close: "</kbd>" },
       {
         // Link: `[text](url)`. Asymmetric — opening marker is just `[`
         // (1 char), closing marker is `](url)` (variable length).
@@ -10753,6 +11245,20 @@
           earliestPattern = patterns[i];
         }
       }
+      // An image or an inline preserved tag that starts before any run.
+      var atom = this._atomMatches(text)[0];
+      if (atom && (!earliest || atom.start <= earliest.index)) {
+        var atomOut = [];
+        if (atom.start > 0) {
+          atomOut = atomOut.concat(this._buildFormattedMasked(text.slice(0, atom.start)));
+        }
+        atomOut.push(this._atomNode(atom));
+        if (atom.end < text.length) {
+          atomOut = atomOut.concat(this._buildFormattedMasked(text.slice(atom.end)));
+        }
+        return atomOut;
+      }
+
       if (!earliest) {
         return this._textWithLineBreaks(text);
       }
@@ -10770,7 +11276,12 @@
       }
       var innerHost =
         earliestPattern.type === "boldItalic" ? wrapper.firstChild : wrapper;
-      var innerNodes = this._buildFormattedMasked(innerText);
+      // A code span's text is not markdown: `` `**x**` `` is those
+      // characters, and a backslash in it is a backslash.
+      var innerNodes =
+        earliestPattern.delim === "`"
+          ? [document.createTextNode(unmaskEscapes(innerText, true))]
+          : this._buildFormattedMasked(innerText);
       for (var j = 0; j < innerNodes.length; j++) {
         innerHost.appendChild(innerNodes[j]);
       }
@@ -10885,6 +11396,7 @@
 
       var parent = block.parentNode;
       var hr = document.createElement("hr");
+      hr.setAttribute("data-leaf-seat", "");
       var trailing = document.createElement("p");
       trailing.innerHTML = "<br>";
 
@@ -10930,6 +11442,7 @@
       this._syntaxMutating = true;
       try {
         var hr = document.createElement("hr");
+        hr.setAttribute("data-leaf-seat", "");
         var nextP = document.createElement("p");
         nextP.innerHTML = "<br>";
         parent.insertBefore(hr, block);
@@ -13947,7 +14460,7 @@
         range.startContainer,
         range.startOffset
       );
-      var sourceText = this._sourceBlock.textContent || "";
+      var sourceText = this._sourceTextOf(this._sourceBlock);
 
       if (
         sourceText.length === 0 &&
@@ -13987,18 +14500,46 @@
           }
           return false;
         }
-        if (word) {
-          var backSpan = this._wordDeleteSpan(sourceText, visibleCut, true);
-          newSource =
-            sourceText.slice(0, backSpan[0]) + sourceText.slice(cursorOffset);
-          newCursor = backSpan[0];
-        } else {
-          var backStep = unitsBefore(sourceText, visibleCut);
-          newSource =
-            sourceText.slice(0, visibleCut - backStep) +
-            sourceText.slice(cursorOffset);
-          newCursor = visibleCut - backStep;
+        // At the start of a list item's text, with its marker out of sight:
+        // the key takes the item out one level (a nested item), or out of
+        // the list (a top-level one). It used to eat the space of the
+        // hidden marker, which left `-three` as text, and for a nested
+        // item put that text above the items it had been below (Leaf #35).
+        if (this._sourceBlock.tagName === "LI") {
+          var liMark = sourceText.replace(/\u00a0/g, " ").match(/^(- |\d+\. )(\[[ xX]\] )?/);
+          if (
+            liMark &&
+            visibleCut === liMark[0].length &&
+            !this._sourceBlock.classList.contains("leaf-marker-active")
+          ) {
+            this._historyCaptureNow("list-backspace");
+            var movedItem = this._sourceBlock;
+            if (this._outdentListItem()) {
+              // The caret stays where it was: before the item's first letter.
+              var seat = this._sourceTextPosition(movedItem, liMark[0].length, true);
+              var seatRange = document.createRange();
+              if (seat) seatRange.setStart(seat.node, seat.offset);
+              else seatRange.selectNodeContents(movedItem);
+              seatRange.collapse(!!seat);
+              sel.removeAllRanges();
+              sel.addRange(seatRange);
+              this._sourceBlock = movedItem;
+              this._lastSourceStateKey = null;
+              this._refreshSourceBlock();
+            } else {
+              this._breakSourceListItemToParagraph(sourceText.slice(liMark[0].length), 0);
+            }
+            this._updateCounts();
+            return true;
+          }
         }
+
+        var backFrom = word
+          ? this._wordDeleteSpan(sourceText, visibleCut, true)[0]
+          : visibleCut - unitsBefore(sourceText, visibleCut);
+        var backCut = this._cutWholeAtoms(backFrom, cursorOffset);
+        newSource = sourceText.slice(0, backCut[0]) + sourceText.slice(backCut[1]);
+        newCursor = backCut[0];
       } else {
         if (cursorOffset >= sourceText.length) {
           // Delete at the end of a source-mode block. Chrome's default
@@ -14077,16 +14618,12 @@
           }
           return false;
         }
-        if (word) {
-          var fwdSpan = this._wordDeleteSpan(sourceText, cursorOffset, false);
-          newSource =
-            sourceText.slice(0, cursorOffset) + sourceText.slice(fwdSpan[1]);
-        } else {
-          newSource =
-            sourceText.slice(0, cursorOffset) +
-            sourceText.slice(cursorOffset + unitsAt(sourceText, cursorOffset));
-        }
-        newCursor = cursorOffset;
+        var fwdTo = word
+          ? this._wordDeleteSpan(sourceText, cursorOffset, false)[1]
+          : cursorOffset + unitsAt(sourceText, cursorOffset);
+        var fwdCut = this._cutWholeAtoms(cursorOffset, fwdTo);
+        newSource = sourceText.slice(0, fwdCut[0]) + sourceText.slice(fwdCut[1]);
+        newCursor = fwdCut[0];
       }
 
       this._syntaxMutating = true;
@@ -14219,7 +14756,7 @@
         range.startContainer,
         range.startOffset
       );
-      var sourceText = this._sourceBlock.textContent || "";
+      var sourceText = this._sourceTextOf(this._sourceBlock);
       var firstHalf = sourceText.slice(0, cursorOffset);
       var secondHalf = sourceText.slice(cursorOffset);
 
@@ -14733,8 +15270,9 @@
       // so arrow-key navigation can step through every delimiter
       // char without the inner markers blinking out as the cursor
       // crosses an outer marker boundary.
-      function appendSegment(host, segText, segOffset, ancestorActive) {
-        var matches = self._scanInlineMatches(segText);
+      function appendSegment(host, segText, segOffset, ancestorActive, inCode) {
+        // Nothing inside a code span is a run of its own.
+        var matches = inCode ? [] : self._scanInlineMatches(segText);
         var pos = 0;
         for (var i = 0; i < matches.length; i++) {
           var match = matches[i];
@@ -14743,6 +15281,28 @@
           }
 
           var p = match.pattern;
+          // An image, or an inline preserved tag: the element itself, with
+          // no text of its own. Its source is read back from it by
+          // `_serializeBlockInline`, so it survives every rebuild and goes
+          // only when it is deleted (Leaf #31, #32).
+          if (p.type === "atom") {
+            var atomStart = segOffset + match.start;
+            var atomEnd = segOffset + match.end;
+            var atomNode = self._atomNode(match);
+            if (caretTarget === null && caretOffset === atomStart) {
+              noteCaret(host, host.childNodes.length);
+            }
+            host.appendChild(atomNode);
+            if (
+              caretTarget === null &&
+              caretOffset > atomStart &&
+              caretOffset <= atomEnd
+            ) {
+              noteCaret(host, host.childNodes.length);
+            }
+            pos = match.end;
+            continue;
+          }
           // Bold-italic — `***body***` — is the only pattern whose
           // markers split across two nested wrappers (`**` on strong,
           // `*` on em). Build it explicitly so each wrapper carries
@@ -14936,7 +15496,8 @@
             bodyHost,
             segText.slice(openEnd, closeStart),
             segOffset + openEnd,
-            isActive
+            isActive,
+            match.delim === "`"
           );
 
           // Closing marker.
@@ -15069,7 +15630,7 @@
       if (!sourceBlock || !sourceBlock.parentNode) return;
       if (this._syntaxMutating) return;
 
-      var sourceText = sourceBlock.textContent || "";
+      var sourceText = this._sourceTextOf(sourceBlock);
       // Skip the placeholder `<br>` filler ZWSP that we'd left behind for
       // a never-touched empty source block.
       sourceText = sourceText.replace(/​/g, "");
@@ -15665,6 +16226,11 @@
     // depth-first; element-offset cursors map to the position right
     // before the indexed child.
     _textOffsetInBlock: function (block, cursorNode, cursorOffset) {
+      // An image or a chip takes room in the source and none in the text.
+      if (this._hasSourceAtoms(block)) {
+        return this._serializeBlockInline(block, cursorNode, cursorOffset).cursorOffset;
+      }
+
       var offset = 0;
       var found = false;
 
@@ -15762,12 +16328,14 @@
     _findActiveInlinePath: function (text, startOffset, caretOffset) {
       var path = [];
       var self = this;
-      function recurse(segText, segOffset) {
-        var matches = self._scanInlineMatches(segText);
+      function recurse(segText, segOffset, inCode) {
+        var matches = inCode ? [] : self._scanInlineMatches(segText);
         for (var i = 0; i < matches.length; i++) {
           var m = matches[i];
           var absStart = segOffset + m.start;
           var absEnd = segOffset + m.end;
+          // An image or a chip has no inside for the caret to be in.
+          if (m.pattern && m.pattern.type === "atom") continue;
           if (caretOffset >= absStart && caretOffset <= absEnd) {
             var openLen = m.openLen != null ? m.openLen : m.delim.length;
             var closeLen = m.closeLen != null ? m.closeLen : m.delim.length;
@@ -15784,7 +16352,7 @@
               m.start + openLen,
               m.end - closeLen
             );
-            recurse(bodyText, bodyStart);
+            recurse(bodyText, bodyStart, m.delim === "`");
             return;
           }
         }
@@ -15803,7 +16371,7 @@
       // An escaped character is content: hidden from every pattern here,
       // at the same offset, and put back in what the matches carry.
       text = maskEscapes(text);
-      var candidates = [];
+      var candidates = this._atomMatches(text);
       var patterns = this._autoFormatPatterns;
       // Wiki links first. In hybrid source mode a `[[Target|Alias]]` token
       // renders as its alias chip (the `[[`, target and `|` hidden in
@@ -15895,7 +16463,7 @@
             end: nm.index + nm[0].length,
             delim: delim,
             openLen: delim.length,
-            closeLen: delim.length,
+            closeLen: p.close ? p.close.length : delim.length,
             pattern: p,
             body: nm[1]
           });
@@ -15948,6 +16516,8 @@
     _serializeBlockInline: function (block, cursorNode, cursorOffset) {
       var source = "";
       var markers = [];
+      // Where images and chips stand in the source: [start, end).
+      var atoms = [];
       var cursorAt = -1;
       var self = this;
       // A block already in source form holds markdown; a rendered one holds
@@ -16058,8 +16628,36 @@
 
           prevWasBr = false;
 
+          // An inline preserved tag: the source it carries. Walked like an
+          // unknown element it gave its label, and the tag was gone from
+          // the document on the next keystroke (Leaf #31, #32).
+          if (c.classList && c.classList.contains("leaf-atomic")) {
+            if (c === cursorNode || (c.contains && c.contains(cursorNode))) {
+              noteCursor(source.length);
+            }
+            var atomRaw = c.getAttribute("data-leaf-raw") || "";
+            self._rememberAtom(atomRaw, c);
+            atoms.push([source.length, source.length + atomRaw.length]);
+            source += atomRaw;
+            continue;
+          }
+
+          // An image has no text to walk; it is its markdown.
+          if (tag === "img") {
+            var imageSource = imageMarkdown(c);
+            atoms.push([source.length, source.length + imageSource.length]);
+            source += imageSource;
+            continue;
+          }
+
           if (tag === "a") {
             var href = c.getAttribute("href") || "";
+            // A linked image is one thing, link and all.
+            var linkedImage =
+              c.childNodes.length === 1 &&
+              c.firstChild.nodeType === Node.ELEMENT_NODE &&
+              c.firstChild.tagName === "IMG";
+            var linkStart = source.length;
             // If the `<a>` already carries source-mode marker spans
             // (built by `_buildSourceFragment`), walking will emit
             // their text directly — synthesizing extra `[` / `](url)`
@@ -16082,6 +16680,10 @@
               pushMarker("](" + href + ")");
             }
             linkDepth--;
+            if (linkedImage) {
+              atoms.pop();
+              atoms.push([linkStart, source.length]);
+            }
             continue;
           }
 
@@ -16146,6 +16748,18 @@
             continue;
           }
 
+          // Inline HTML with no markdown form: its tags, as markers.
+          if (INLINE_HTML_TAGS[tag]) {
+            if (self._hasMarkerChildren(c)) {
+              walk(c);
+            } else {
+              pushMarker("<" + tag + ">");
+              walk(c);
+              pushMarker("</" + tag + ">");
+            }
+            continue;
+          }
+
           // Unknown inline tag — recurse into it without wrapping.
           walk(c);
         }
@@ -16161,6 +16775,7 @@
       return {
         source: source,
         markers: markers,
+        atoms: atoms,
         cursorOffset: cursorAt
       };
     },
@@ -16888,6 +17503,7 @@
     // time.
     _historyCapture: function (reason) {
       if (this._historyRestoring || this._readonly) return;
+      this._historyAtRest = false;
 
       var self = this;
       if (this._historyTimer) clearTimeout(this._historyTimer);
@@ -16932,6 +17548,7 @@
         // that many characters late after an undo.
         top.content = content;
         top.selection = this._historySelection();
+        this._historyAtRest = true;
         return;
       }
 
@@ -16955,7 +17572,20 @@
       }
 
       this._historyIndex = this._history.length - 1;
+      this._historyAtRest = true;
       this._updateToolbarState();
+    },
+
+    // Before the first key of an edit: the step undo will return to is the
+    // document as it is now, and the caret is where it is now. The entry
+    // was taken when the last edit ended, and the caret has been moved
+    // since without one; undoing the next edit put it back where the one
+    // before had been made, or nowhere (Leaf #35). Once per pause, so the
+    // keys that follow cost nothing.
+    _historyNoteCaret: function () {
+      if (!this._historyAtRest || this._historyTimer || this._historyRestoring) return;
+      this._historyCaptureNow("caret");
+      this._historyAtRest = false;
     },
 
     // The markdown a visual snapshot stands for, to tell a real edit from a
@@ -20361,7 +20991,7 @@
 
     _insertTable: function () {
       var html =
-        "<table><thead><tr><th>Header 1</th><th>Header 2</th></tr></thead>" +
+        "<table data-leaf-seat><thead><tr><th>Header 1</th><th>Header 2</th></tr></thead>" +
         "<tbody><tr><td>Cell 1</td><td>Cell 2</td></tr>" +
         "<tr><td>Cell 3</td><td>Cell 4</td></tr></tbody></table><p><br></p>";
       document.execCommand("insertHTML", false, html);
@@ -22718,7 +23348,9 @@
     // An inline component (a note on a phrase): at the caret, in place of the
     // selection. On a line that is showing its source, the source is what
     // gets the tag — the line turns it into a chip when the caret leaves.
-    _insertInlineChip: function (chip, raw) {
+    _insertInlineChip: function (chip, raw, lead, trail) {
+      lead = lead || "";
+      trail = trail || "";
       var sel = window.getSelection();
       var inEditor = sel && sel.rangeCount && this._visualEl.contains(sel.anchorNode);
       var block = inEditor ? this._caretBlock() : null;
@@ -22729,10 +23361,18 @@
       }
 
       if (block.hasAttribute("data-leaf-source") || block === this._sourceBlock) {
-        if (!document.execCommand("insertText", false, raw)) {
+        // The line is rebuilt from its source: keep the server's chip for
+        // this source, so that is what the rebuild draws.
+        var drawn = document.createElement("template");
+        drawn.innerHTML = chip || "";
+        var drawnChip = drawn.content.firstElementChild;
+        if (drawnChip && drawnChip.classList.contains("leaf-atomic-inline")) {
+          this._rememberAtom(raw, drawnChip);
+        }
+        if (!document.execCommand("insertText", false, lead + raw + trail)) {
           var range = sel.getRangeAt(0);
           range.deleteContents();
-          var text = document.createTextNode(raw);
+          var text = document.createTextNode(lead + raw + trail);
           range.insertNode(text);
           range.setStartAfter(text);
           range.collapse(true);
@@ -22750,8 +23390,14 @@
       var node = holder.content.firstChild;
       if (!node) return;
       r.insertNode(node);
+      if (lead) node.parentNode.insertBefore(document.createTextNode(lead), node);
+      var last = node;
+      if (trail) {
+        last = document.createTextNode(trail);
+        node.parentNode.insertBefore(last, node.nextSibling);
+      }
       var after = document.createRange();
-      after.setStartAfter(node);
+      after.setStartAfter(last);
       after.collapse(true);
       sel.removeAllRanges();
       sel.addRange(after);
@@ -22877,7 +23523,16 @@
             if (chip) {
               // A preserved custom tag — drop it in as a finished chip.
               if (payload.layout === "inline") {
-                this._insertInlineChip(chip, payload.raw || text.trim());
+                // The spaces the host put around the tag are part of what it
+                // asked for: `<Note>…</Note> ` goes in with its space.
+                var chipRaw = payload.raw || text.trim();
+                var chipAt = text.indexOf(chipRaw);
+                this._insertInlineChip(
+                  chip,
+                  chipRaw,
+                  chipAt > 0 ? text.slice(0, chipAt).replace(/[^ \t]/g, "") : "",
+                  chipAt >= 0 ? text.slice(chipAt + chipRaw.length).replace(/[^ \t]/g, "") : ""
+                );
               } else {
                 this._insertChipBlock(chip);
               }

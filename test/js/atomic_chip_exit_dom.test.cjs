@@ -48,11 +48,18 @@ test("an unlisted tag stays plain text", { skip }, () => {
   e.cleanup();
 });
 
-test("prose around a tag stays a normal paragraph", { skip }, () => {
+test("a tag inside prose exits to an inline chip, with the prose around it", { skip }, () => {
   const e = chipEditor();
   const block = e._renderBlockFromSource('before <Embed src="/x" /> after');
 
-  // Only an exactly-one-tag block chips; mixed rows keep their text.
-  assert.equal(block.querySelector(".leaf-atomic"), null);
+  // The server draws a tag inside a line as an inline chip. Left as text
+  // here it was written back escaped (`\\<Embed`), and the tag was lost
+  // (Leaf #32).
+  const chip = block.querySelector(".leaf-atomic");
+  assert.ok(chip, "inline chip rendered");
+  assert.ok(chip.classList.contains("leaf-atomic-inline"));
+  assert.equal(chip.getAttribute("data-leaf-raw"), '<Embed src="/x" />');
+  assert.equal(block.firstChild.nodeValue, "before ");
+  assert.equal(block.lastChild.nodeValue, " after");
   e.cleanup();
 });

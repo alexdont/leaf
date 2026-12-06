@@ -192,6 +192,13 @@ defmodule Leaf.Collab do
           # The peers re-pull their cursor lists; ours is not among them now.
           Phoenix.PubSub.broadcast_from(state.pubsub, self(), state.topic, :leaf_collab_cursors)
           Phoenix.PubSub.unsubscribe(state.pubsub, state.topic)
+
+          # And the other way round: the carets of the people in the
+          # document we left are still drawn in our editor, which redraws
+          # what it was last told on every patch. Nothing would tell it
+          # otherwise again: the next room may have nobody in it, or there
+          # may be no next room (Leaf #38).
+          send_update(Leaf, id: state.editor_id, action: :peer_cursors, cursors: [])
         end
 
         # A gathered caret update still on its way (see `:leaf_collab_cursors`)

@@ -242,11 +242,27 @@ defmodule Leaf.PreservedTags do
 
     link = first_present([roles.link, attr_value(attrs, "href")], "")
 
-    ~s(<span class="leaf-kind-button">#{label}</span>) <>
-      if(link == "",
-        do: "",
-        else: ~s(<span class="leaf-kind-meta">→ #{escape_text(truncate(link, 60))}</span>)
-      )
+    # The tag's own look, when it names one (`style="outline"`,
+    # `variant="link"`, `size="lg"`): a class for the built-in looks, and
+    # the words on the line below, so two buttons that differ on the site
+    # differ in the editor too.
+    style =
+      button_word(first_present([attr_value(attrs, "style"), attr_value(attrs, "variant")], ""))
+
+    size = button_word(attr_value(attrs, "size"))
+
+    classes =
+      ["leaf-kind-button"] ++
+        if(style == "", do: [], else: ["leaf-kind-button--#{style}"]) ++
+        if(size == "", do: [], else: ["leaf-kind-button--size-#{size}"])
+
+    meta =
+      [if(link == "", do: "", else: "→ " <> truncate(link, 60)), style, size]
+      |> Enum.reject(&(&1 == ""))
+      |> Enum.join(" · ")
+
+    ~s(<span class="#{Enum.join(classes, " ")}">#{label}</span>) <>
+      if(meta == "", do: "", else: ~s(<span class="leaf-kind-meta">#{escape_text(meta)}</span>))
   end
 
   defp kind_preview(:frame, attrs, roles, _inner, _opts) do
@@ -413,6 +429,13 @@ defmodule Leaf.PreservedTags do
       if value == "",
         do: "",
         else: ~s(<span class="leaf-atomic-value">#{escape_text(value)}</span>)
+  end
+
+  # A style or size name as one safe class word, or "" when it is not one
+  # (a CSS declaration in `style`, say).
+  defp button_word(value) do
+    word = value |> to_string() |> String.trim() |> String.downcase()
+    if Regex.match?(~r/^[a-z][a-z0-9_-]{0,23}$/, word), do: word, else: ""
   end
 
   defp role_span("", _class), do: ""
