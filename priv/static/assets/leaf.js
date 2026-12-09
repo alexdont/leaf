@@ -1118,6 +1118,12 @@
     "[data-leaf-focus-mode='true'] [data-mobile-toolbar]:focus-within {",
     "  opacity: 1; filter: none;",
     "}",
+    // ...and while one of its menus or pickers is open: the open menu is
+    // part of the toolbar, so leaving the toolbar with the mouse faded the
+    // menu too, half-transparent and seemingly dead, until the mouse came back.
+    "[data-leaf-focus-mode='true'] :is([data-visual-toolbar], [data-mobile-toolbar]):has(details[open], [data-leaf-menu]:not(.hidden):not(details > [data-leaf-menu]), .leaf-emoji-picker, .leaf-symbol-picker, .leaf-text-prompt) {",
+    "  opacity: 1; filter: none;",
+    "}",
     ".content-editor-visual[data-leaf-focus-armed='true'] > * {",
     "  transition: opacity 0.18s ease;",
     "}",
@@ -10269,6 +10275,131 @@
       return true;
     },
 
+    // Clear formatting over a selection in a hybrid source block. Its
+    // formats are markdown markers (`**`, `*`, `~~`, `<u>`…) typed into the
+    // text, so the browser's `removeFormat` took off the <strong> around
+    // them and the rebuild read the markers straight back: the button did
+    // nothing. Here every format run the selection reaches loses its markers
+    // over the selected part (a run that goes on past the selection keeps
+    // them on the rest), and a heading line goes back to a paragraph. Links,
+    // wiki links, mentions and chips stay. Returns false when it does not
+    // apply (no source block, a collapsed caret, a selection leaving the
+    // block): the caller then clears the rendered formatting as before.
+    _CLEARABLE_DELIMS: {
+      "***": 1, "**": 1, "*": 1, "__": 1, "_": 1, "~~": 1, "||": 1, "`": 1,
+      "<sup>": 1, "<sub>": 1, "<u>": 1, "<mark>": 1, "<kbd>": 1
+    },
+
+    _clearSourceInline: function () {
+      if (this._mode !== "hybrid") return false;
+      var block = this._sourceBlock;
+      if (!block || !block.isConnected || !block.hasAttribute("data-leaf-source")) {
+        return false;
+      }
+      var sel = window.getSelection();
+      if (!sel || !sel.rangeCount) return false;
+      var range = sel.getRangeAt(0);
+      if (range.collapsed) return false;
+      if (!block.contains(range.startContainer) || !block.contains(range.endContainer)) {
+        return false;
+      }
+
+      var a = this._serializeBlockInline(block, range.startContainer, range.startOffset);
+      var b = this._serializeBlockInline(block, range.endContainer, range.endOffset);
+      if (a.source !== b.source || a.cursorOffset < 0 || b.cursorOffset < 0) return false;
+
+      var text = a.source;
+      var prefixLen = this._sourceBlockPrefixLen(block, text);
+      var prefix = text.slice(0, prefixLen);
+      var body = text.slice(prefixLen);
+      var s = Math.max(0, Math.min(a.cursorOffset, b.cursorOffset) - prefixLen);
+      var e = Math.max(0, Math.max(a.cursorOffset, b.cursorOffset) - prefixLen);
+
+      var cleared = this._clearMarkersInSource(body, s, e);
+      var changed = cleared.changed;
+      body = cleared.body;
+      s = cleared.s;
+      e = cleared.e;
+
+      // A heading line goes back to a paragraph, as in the rendered editor.
+      var tag = block.tagName.toLowerCase();
+      var dropPrefix = /^h[1-6]$/.test(tag) && prefixLen > 0;
+      if (!changed && !dropPrefix) return true;
+      if (dropPrefix) prefix = "";
+
+      this._historyCaptureNow("format");
+      this._syntaxMutating = true;
+      try {
+        while (block.firstChild) block.removeChild(block.firstChild);
+        var node = document.createTextNode(prefix + body);
+        block.appendChild(node);
+        var r = document.createRange();
+        r.setStart(node, prefix.length + s);
+        r.setEnd(node, prefix.length + e);
+        sel.removeAllRanges();
+        sel.addRange(r);
+      } finally {
+        this._syntaxMutating = false;
+      }
+
+      this._lastSourceStateKey = null;
+      this._refreshSourceBlock();
+      this._historyCaptureNow("format");
+      this._updateToolbarState();
+      this._debouncedPushVisualChange();
+      return true;
+    },
+
+    // The markdown `body` with the format markers taken off its text between
+    // `s` and `e` (runs going on past them keep their markers on the rest).
+    // Returns the new body and where `s` and `e` moved to.
+    _clearMarkersInSource: function (body, s, e) {
+      var clearable = this._CLEARABLE_DELIMS;
+      function wrap(part, open, close) {
+        if (part.replace(/[\s\u00a0]/g, "") === "") return part;
+        var lead = part.match(/^[\s\u00a0]*/)[0];
+        var trail = part.slice(lead.length).match(/[\s\u00a0]*$/)[0];
+        return lead + open + part.slice(lead.length, part.length - trail.length) + close + trail;
+      }
+
+      var changed = false;
+      for (var guard = 0; guard < 64; guard++) {
+        var matches = this._nestedInlineMatches(body, 0);
+        var m = null;
+        for (var i = 0; i < matches.length; i++) {
+          var c = matches[i];
+          if (!clearable[c.delim]) continue;
+          var cbs = c.start + c.openLen;
+          var cbe = c.end - c.closeLen;
+          // Reached by the selection: its text (not just a marker) is in it.
+          if (Math.max(s, cbs) < Math.min(e, cbe)) { m = c; break; }
+        }
+        if (!m) break;
+
+        var bs = m.start + m.openLen;
+        var be = m.end - m.closeLen;
+        var ss = Math.max(s, bs);
+        var ee = Math.min(e, be);
+        var open = body.slice(m.start, bs);
+        var close = body.slice(be, m.end);
+        var left = wrap(body.slice(bs, ss), open, close);
+        var mid = body.slice(ss, ee);
+        var right = wrap(body.slice(ee, be), open, close);
+        var seg = left + mid + right;
+        var delta = seg.length - (m.end - m.start);
+
+        if (s <= m.start) { /* before the run: unchanged */ }
+        else if (s <= ss) s = m.start + left.length;
+        if (e >= m.end) e += delta;
+        else e = m.start + left.length + mid.length;
+
+        body = body.slice(0, m.start) + seg + body.slice(m.end);
+        changed = true;
+      }
+
+      return { body: body, s: s, e: e, changed: changed };
+    },
+
     // DOM position of a source offset in a rebuilt source block, whose text
     // is the source text character for character (markers included; the
     // task checkbox is contenteditable=false and has none). At a boundary
@@ -18883,6 +19014,15 @@
         return;
       }
 
+      // Clear formatting over a selection in a hybrid source block takes the
+      // markdown markers out (see `_clearSourceInline`).
+      if (action === "removeFormat" && this._clearSourceInline()) {
+        if (!this._refreshHybridSourceBlockAfterToolbarAction()) {
+          this._debouncedPushVisualChange();
+        }
+        return;
+      }
+
       // These rebuild the caret's line as another kind of block, and used to
       // leave the caret at its end. It goes back to the letter it was on.
       var blockCaret =
@@ -19131,7 +19271,14 @@
         if (held[i].tagName === "LI" && held[i].classList.contains("leaf-task")) tasks.push(held[i]);
       }
 
+      var plan = this._sourceClearPlan(range);
+
       document.execCommand("removeFormat", false, null);
+
+      // The browser leaves some formats on: strikethrough as <del>,
+      // highlight, keyboard, inline code and spoilers.
+      if (sel.rangeCount) this._unwrapLeftoverFormats(sel.getRangeAt(0));
+      if (plan) this._applySourceClearPlan(plan);
 
       for (var t = 0; t < tasks.length; t++) {
         var li = tasks[t];
@@ -19148,6 +19295,128 @@
       }
 
       if (!structured) document.execCommand("formatBlock", false, "p");
+    },
+
+    // Formats the browser's `removeFormat` does not take off, unwrapped over
+    // `range`: an element only partly in it is split first, so its part
+    // outside the selection keeps the format. Inside a code block, <code>
+    // is the block's own and stays.
+    _LEFTOVER_FORMATS: "del, s, strike, mark, kbd, code, span.leaf-spoiler, u, sup, sub, b, strong, i, em",
+
+    _unwrapLeftoverFormats: function (range) {
+      var root = this._visualEl;
+      if (!root || !range || range.collapsed) return;
+      var list = root.querySelectorAll(this._LEFTOVER_FORMATS);
+      var hits = [];
+      for (var i = 0; i < list.length; i++) {
+        var el = list[i];
+        if (el.closest("pre, [data-leaf-source]") ) continue;
+        var touched = false;
+        try { touched = range.intersectsNode(el); } catch (_e) { touched = false; }
+        if (touched && (el.textContent || "").length) hits.push(el);
+      }
+      // Innermost first, so splitting an outer one never copies an inner
+      // one that is still to be unwrapped.
+      hits.reverse();
+      this._syntaxMutating = true;
+      try {
+        for (var h = 0; h < hits.length; h++) {
+          var w = hits[h];
+          if (!w.isConnected || !w.parentNode) continue;
+          if (w.contains(range.startContainer) && !(range.startContainer === w && range.startOffset === 0)) {
+            var before = document.createRange();
+            before.setStart(w, 0);
+            before.setEnd(range.startContainer, range.startOffset);
+            if (!before.collapsed) {
+              var lead = w.cloneNode(false);
+              lead.appendChild(before.extractContents());
+              if ((lead.textContent || "").length) w.parentNode.insertBefore(lead, w);
+            }
+          }
+          if (w.contains(range.endContainer) && !(range.endContainer === w && range.endOffset === w.childNodes.length)) {
+            var after = document.createRange();
+            after.setStart(range.endContainer, range.endOffset);
+            after.setEnd(w, w.childNodes.length);
+            if (!after.collapsed) {
+              var tail = w.cloneNode(false);
+              tail.appendChild(after.extractContents());
+              if ((tail.textContent || "").length) w.parentNode.insertBefore(tail, w.nextSibling);
+            }
+          }
+          var parent = w.parentNode;
+          var first = w.firstChild;
+          var last = w.lastChild;
+          while (w.firstChild) parent.insertBefore(w.firstChild, w);
+          parent.removeChild(w);
+          if (first && last) {
+            range.setStartBefore(first);
+            range.setEndAfter(last);
+          }
+        }
+      } finally {
+        this._syntaxMutating = false;
+      }
+      if (hits.length) {
+        var s2 = window.getSelection();
+        s2.removeAllRanges();
+        s2.addRange(range);
+      }
+    },
+
+    // A selection that goes beyond the hybrid source block it touches (two
+    // paragraphs, one of them open as source): the source block's part of
+    // it, as offsets in its markdown, read before the browser's command.
+    _sourceClearPlan: function (range) {
+      if (this._mode !== "hybrid") return null;
+      var block = this._sourceBlock;
+      if (!block || !block.isConnected || !block.hasAttribute("data-leaf-source")) return null;
+      var touched = false;
+      try { touched = range.intersectsNode(block); } catch (_e) { touched = false; }
+      if (!touched) return null;
+      var startIn = block.contains(range.startContainer);
+      var endIn = block.contains(range.endContainer);
+      var whole = this._serializeBlockInline(block, block, 0);
+      var text = whole.source;
+      var prefixLen = this._sourceBlockPrefixLen(block, text);
+      var s = startIn ? this._serializeBlockInline(block, range.startContainer, range.startOffset).cursorOffset : prefixLen;
+      var e = endIn ? this._serializeBlockInline(block, range.endContainer, range.endOffset).cursorOffset : text.length;
+      if (s < 0 || e < 0) return null;
+      return { block: block, text: text, prefixLen: prefixLen, s: s, e: e, startIn: startIn, endIn: endIn };
+    },
+
+    _applySourceClearPlan: function (plan) {
+      var block = plan.block;
+      if (!block.isConnected) return;
+      var prefix = plan.text.slice(0, plan.prefixLen);
+      var cleared = this._clearMarkersInSource(
+        plan.text.slice(plan.prefixLen),
+        Math.max(0, plan.s - plan.prefixLen),
+        Math.max(0, plan.e - plan.prefixLen)
+      );
+      if (!cleared.changed) return;
+
+      var sel = window.getSelection();
+      var cur = sel && sel.rangeCount ? sel.getRangeAt(0) : null;
+      var outStart = cur && !plan.startIn ? [cur.startContainer, cur.startOffset] : null;
+      var outEnd = cur && !plan.endIn ? [cur.endContainer, cur.endOffset] : null;
+
+      this._syntaxMutating = true;
+      try {
+        while (block.firstChild) block.removeChild(block.firstChild);
+        var node = document.createTextNode(prefix + cleared.body);
+        block.appendChild(node);
+        var r = document.createRange();
+        if (outStart && outStart[0].isConnected) r.setStart(outStart[0], outStart[1]);
+        else r.setStart(node, prefix.length + cleared.s);
+        if (outEnd && outEnd[0].isConnected) r.setEnd(outEnd[0], outEnd[1]);
+        else r.setEnd(node, prefix.length + cleared.e);
+        sel.removeAllRanges();
+        sel.addRange(r);
+      } finally {
+        this._syntaxMutating = false;
+      }
+      this._lastSourceStateKey = null;
+      this._refreshSourceBlock();
     },
 
     // Where the caret (or selection) is, by the text before it, for a
