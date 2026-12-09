@@ -255,6 +255,9 @@ msgstr ""
 msgid "Link URL"
 msgstr ""
 
+msgid "List number"
+msgstr ""
+
 msgid "Lists"
 msgstr ""
 
@@ -343,6 +346,9 @@ msgid "Search emoji..."
 msgstr ""
 
 msgid "Searching…"
+msgstr ""
+
+msgid "Set"
 msgstr ""
 
 msgid "Set language"

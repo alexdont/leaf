@@ -3710,6 +3710,8 @@ defmodule Leaf do
       "Exit focus mode" => t("Exit focus mode"),
       "Exit fullscreen" => t("Exit fullscreen"),
       "Exit reading mode" => t("Exit reading mode"),
+      "List number" => t("List number"),
+      "Set" => t("Set"),
       "Focus paragraph" => t("Focus paragraph"),
       "Paragraph focus" => t("Paragraph focus"),
       "Reading mode" => t("Reading mode"),

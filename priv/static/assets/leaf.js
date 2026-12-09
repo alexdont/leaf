@@ -138,6 +138,10 @@
     // Lists
     ".content-editor-visual ul { list-style-type: disc; padding-left: 1.5rem; margin: 0.5em 0; }",
     ".content-editor-visual ol { list-style-type: decimal; padding-left: 1.5rem; margin: 0.5em 0; }",
+    // Numbered lists that touch (a number typed mid-list starts a new one)
+    // read as one run: no list margin between them.
+    ".content-editor-visual ol + ol { margin-top: 0; }",
+    ".content-editor-visual ol:has(+ ol) { margin-bottom: 0; }",
     ".content-editor-visual li { margin: 0.2em 0; }",
     ".content-editor-visual li > p { margin: 0; }",
 
@@ -2093,7 +2097,7 @@
         return "\n" + convertList(node, "ul") + "\n\n";
 
       case "ol":
-        return "\n" + convertList(node, "ol") + "\n\n";
+        return "\n" + convertList(node, "ol", "", olDelimiter(node)) + "\n\n";
 
       case "li":
         return inner;
@@ -2184,8 +2188,27 @@
     return isNaN(parsed) ? 1 : parsed;
   }
 
-  function convertList(listNode, type, indent) {
+  // Two numbered lists right after one another (a number typed on the
+  // third item starts a list of its own there): in markdown only a list's
+  // first number counts, and `2. b` followed by `10. c` is ONE list, 1 2 3.
+  // A list that changes its delimiter is a new one, so lists that touch
+  // take turns between `.` and `)`; a gap (an empty line) between them
+  // keeps them apart already.
+  function olDelimiter(list) {
+    var parent = list.parentElement;
+    if (parent && /^(UL|OL)$/.test(parent.tagName)) return ".";
+    var n = 0;
+    var prev = list.previousElementSibling;
+    while (prev && prev.tagName === "OL") {
+      n++;
+      prev = prev.previousElementSibling;
+    }
+    return n % 2 ? ")" : ".";
+  }
+
+  function convertList(listNode, type, indent, delim) {
     indent = indent || "";
+    delim = delim || ".";
     // Nested content must be indented past the parent marker ("- " → 2
     // chars, "1. " → 3) for CommonMark to treat it as nested.
     var childIndent = indent + (type === "ol" ? "   " : "  ");
@@ -2234,11 +2257,14 @@
       var prefix;
       if (hasListMarkerChild(child)) {
         prefix = "";
+        // The open item's own marker, typed as `N. `, takes the list's
+        // delimiter so it does not join the list above.
+        if (type === "ol") content = content.replace(/^(\d+)[.)] /, "$1" + delim + " ");
       } else if (child.classList && child.classList.contains("leaf-task")) {
         var checked = child.getAttribute("data-checked") === "true";
         prefix = "- [" + (checked ? "x" : " ") + "] ";
       } else {
-        prefix = type === "ol" ? index + ". " : "- ";
+        prefix = type === "ol" ? index + delim + " " : "- ";
       }
       items.push(indent + prefix + content);
       for (var m = 0; m < nestedOut.length; m++) {
@@ -4433,7 +4459,7 @@
               /\u00a0/g,
               " "
             );
-            var alM = alSrc.match(/^(- |\d+\. )(\[[ xX]\] )?/);
+            var alM = alSrc.match(/^(- |\d*[.)] )(\[[ xX]\] )?/);
             var alMarkerLen = alM ? alM[0].length : 0;
             if (
               alMarkerLen > 0 &&
@@ -4638,19 +4664,14 @@
         return;
       }
 
-      if (e.key === "Tab" && !mod) {
-        if (
-          document.queryCommandState("insertUnorderedList") ||
-          document.queryCommandState("insertOrderedList")
-        ) {
-          e.preventDefault();
-          if (e.shiftKey) {
-            document.execCommand("outdent", false, null);
-          } else {
-            document.execCommand("indent", false, null);
-          }
-          return;
-        }
+      // Tab / Shift+Tab in a list item do what the Indent / Outdent buttons
+      // do. They ran the browser's own command, which nests a list straight
+      // in the list (no item to hang under) and, in hybrid, turned the open
+      // item into a paragraph inside the list.
+      if (e.key === "Tab" && !mod && this._caretInListItem()) {
+        e.preventDefault();
+        this._execToolbarAction(e.shiftKey ? "outdent" : "indent");
+        return;
       }
 
       // Arrow-out-of-formatting: when the cursor is at the start/end of an
@@ -8286,6 +8307,16 @@
       if (this._readonly) return;
 
       this._onAtomicDblClick = function (e) {
+        // A double-click on a list number opens a box to change it.
+        if (!self._readingMode && (self._mode === "visual" || self._mode === "hybrid")) {
+          var numLi = self._listItemAtNumber(e.target, e.clientX, e.clientY);
+          if (numLi) {
+            e.preventDefault();
+            e.stopPropagation();
+            self._openListNumberPrompt(numLi);
+            return;
+          }
+        }
         var chip = e.target && e.target.closest && e.target.closest(".leaf-atomic");
         if (!chip || !self._visualEl.contains(chip)) return;
         e.preventDefault();
@@ -9846,6 +9877,7 @@
             ) {
               self._updateToolbarState();
               self._updateSourceBlock();
+              self._caretOutOfHiddenMarker();
               self._sweepSyntaxDecorations();
             } else if (document.activeElement !== self._visualEl) {
               // Cursor genuinely left the editor — re-render any open source
@@ -9862,6 +9894,45 @@
         self._afterEditingCommand(run);
       });
 
+    },
+
+    // An item opened in hybrid mode keeps its `N. ` / `- ` marker hidden
+    // until the caret is on it, and the caret it was opened with could be
+    // left at the END of that hidden text: the same place in the text as the
+    // start of the item's words, but with no place on screen. Firefox moved
+    // from there to the end of the document on the next arrow down, so
+    // walking down a list jumped over the rest of it. It is put on the
+    // first character after the marker, which is the same text offset.
+    _caretOutOfHiddenMarker: function () {
+      if (this._mode !== "hybrid") return;
+      var sel = window.getSelection();
+      if (!sel || !sel.rangeCount || !sel.isCollapsed) return;
+      var node = sel.anchorNode;
+      var el = node && (node.nodeType === 1 ? node : node.parentElement);
+      var marker = el && el.closest(".leaf-list-marker");
+      if (!marker) return;
+      var li = marker.parentElement;
+      if (!li || li.tagName !== "LI" || li.classList.contains("leaf-marker-active")) return;
+      if (!this._visualEl || !this._visualEl.contains(li)) return;
+
+      var r = document.createRange();
+      var walker = document.createTreeWalker(li, NodeFilter.SHOW_TEXT);
+      var text = null;
+      for (var t = walker.nextNode(); t; t = walker.nextNode()) {
+        if (marker.contains(t)) continue;
+        if (marker.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING) {
+          text = t;
+          break;
+        }
+      }
+      // An item with no words yet (just made with Enter) has nowhere else in
+      // it to hold a caret: after the marker, Firefox slid it on into the
+      // next item, and Tab indented that one instead.
+      if (!text) return;
+      r.setStart(text, 0);
+      r.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(r);
     },
 
     _updateSyntaxDecorations: function () {
@@ -10931,7 +11002,7 @@
       var bTag = block.tagName.toLowerCase();
       if (bTag === "td" || bTag === "th") return 0;
       if (bTag === "li") {
-        var m = text.replace(/\u00a0/g, " ").match(/^(- |\d+\. )(\[([ xX])\] )?/);
+        var m = text.replace(/\u00a0/g, " ").match(/^(- |\d*[.)] )(\[([ xX])\] )?/);
         return m ? m[0].length : 0;
       }
       var scan = this._scanSource(text);
@@ -12580,6 +12651,22 @@
       this._stripInterBlockWhitespace(el);
       this._stripBreakWhitespace(el);
       this._unwrapLooseListItems(el);
+      this._markTouchingLists(el);
+    },
+
+    // Two numbered lists that touch in rendered html were written apart (a
+    // delimiter change, `2. two` then `1) four`: markdown makes one list of
+    // anything else). Each later one is given its start outright, 1 too, so
+    // that typing nearby does not join them (`_listKeptApart`).
+    _markTouchingLists: function (root) {
+      if (!root || !root.querySelectorAll) return;
+      var lists = root.querySelectorAll("ol");
+      for (var i = 0; i < lists.length; i++) {
+        var prev = lists[i].previousElementSibling;
+        if (prev && prev.tagName === "OL" && !lists[i].hasAttribute("start")) {
+          lists[i].setAttribute("start", "1");
+        }
+      }
     },
 
     // MDEx pretty-prints a newline after every <br />. It is punctuation of
@@ -13848,6 +13935,7 @@
             next = next.nextSibling;
           }
           if (!next || next.tagName !== list.tagName) break;
+          if (this._listKeptApart(list, next)) break;
 
           this._syntaxMutating = true;
           try {
@@ -13864,6 +13952,18 @@
       }
 
       return merged;
+    },
+
+    // A numbered list that starts at a number of its own, not the one that
+    // continues the list above it, was started there by the writer: typing
+    // in the next item had joined it back and renumbered everything below.
+    _listKeptApart: function (list, next) {
+      if (list.tagName !== "OL" || !next.hasAttribute("start")) return false;
+      var count = 0;
+      for (var c = list.firstElementChild; c; c = c.nextElementSibling) {
+        if (c.tagName === "LI") count++;
+      }
+      return listStart(next) !== listStart(list) + count;
     },
 
     _nextListSibling: function (li) {
@@ -15116,7 +15216,7 @@
         // hidden marker, which left `-three` as text, and for a nested
         // item put that text above the items it had been below (Leaf #35).
         if (this._sourceBlock.tagName === "LI") {
-          var liMark = sourceText.replace(/\u00a0/g, " ").match(/^(- |\d+\. )(\[[ xX]\] )?/);
+          var liMark = sourceText.replace(/\u00a0/g, " ").match(/^(- |\d*[.)] )(\[[ xX]\] )?/);
           if (
             liMark &&
             visibleCut === liMark[0].length &&
@@ -15390,11 +15490,13 @@
       if (isLi) {
         var liNormFirst = firstHalf.replace(/\u00a0/g, " ");
         var liNormFull = sourceText.replace(/\u00a0/g, " ");
-        var markerM = liNormFirst.match(/^(- |(\d+)\. )/);
+        var markerM = liNormFirst.match(/^(- |(\d*)[.)] )/);
         if (markerM) {
-          liMarkerPrefix = markerM[2]
-            ? parseInt(markerM[2], 10) + 1 + ". "
-            : "- ";
+          // A number being retyped can be empty for a moment (`. `): the
+          // next item is then numbered by the list, as the item is.
+          liMarkerPrefix = markerM[1].charAt(0) === "-"
+            ? "- "
+            : (markerM[2] ? parseInt(markerM[2], 10) + 1 : this._nextOlNumber(this._sourceBlock)) + ". ";
           if (/^\[[ xX]?\] /.test(liNormFirst.slice(markerM[0].length))) {
             liMarkerPrefix += "[ ] ";
           }
@@ -15402,7 +15504,7 @@
           liMarkerPrefix = "- ";
         }
         var liContentRest = liNormFull
-          .replace(/^(- |\d+\. )/, "")
+          .replace(/^(- |\d*[.)] )/, "")
           .replace(/^\[([ xX]?)\] /, "")
           // The caret-home placeholder is scaffolding, not content. Counted,
           // it made every "empty" task row read as occupied: Enter split
@@ -16213,7 +16315,7 @@
       // body is sliced from the original so the user's spaces survive.
       var normalized = src.replace(/\u00a0/g, " ");
       var bodyStart = 0;
-      var markerM = normalized.match(/^(- |\d+\. )/);
+      var markerM = normalized.match(/^(- |\d*[.)] )/);
       if (markerM) {
         bodyStart = markerM[0].length;
         // A `[ ] ` / `[x] ` checkbox is only valid immediately after the
@@ -16280,7 +16382,7 @@
       // block, so we restructure the DOM without touching the selection.
       if (origTag === "li") {
         var liNormalized = sourceText.replace(/\u00a0/g, " ");
-        var hasMarker = /^(- |\d+\. )/.test(liNormalized);
+        var hasMarker = /^(- |\d*[.)] )/.test(liNormalized);
         var liList = sourceBlock.parentNode;
         var liListTag =
           liList && liList.tagName ? liList.tagName.toLowerCase() : "";
@@ -16310,11 +16412,11 @@
         // button produces. Clearing it on blur made that button look broken:
         // clicking it appeared to do nothing unless text was selected first,
         // because the item it created was removed the moment the caret left.
-        var isTaskSource = /^(- |\d+\. )\[[ xX]?\] /.test(liNormalized);
+        var isTaskSource = /^(- |\d*[.)] )\[[ xX]?\] /.test(liNormalized);
 
         if (hasMarker && !isTaskSource && !this._nextListSibling(sourceBlock)) {
           var liContent = liNormalized
-            .replace(/^(- |\d+\. )/, "")
+            .replace(/^(- |\d*[.)] )/, "")
             .replace(/^\[([ xX]?)\] /, "");
 
           // A third exemption, same reasoning as the task one: the ONLY item
@@ -16327,7 +16429,8 @@
           if (
             liContent.trim() === "" &&
             (liListTag === "ul" || liListTag === "ol") &&
-            !loneItem
+            !loneItem &&
+            !this._keepEmptyListItem
           ) {
             this._syntaxMutating = true;
             try {
@@ -16343,34 +16446,15 @@
         }
       }
 
-      // Editing the FIRST item's number is how a list gets renumbered by hand:
-      // in CommonMark only that number counts, and the rest follow from it. It
-      // is carried on the `<ol>` rather than the item, so without this the
-      // number typed in source mode was stripped with the marker and the list
-      // snapped back to where it started — the "it reverts the numbers"
-      // complaint. Later items are deliberately ignored: their numbers are not
-      // meaningful in markdown and renumbering from one of them would move
-      // every item above it.
+      // A number typed on an item is kept: on the first item it is where the
+      // list starts, on any other it starts a list of its own there (see
+      // `_setListItemNumber`). Applied once the item is rendered back.
+      var typedItemNumber = null;
       if (origTag === "li") {
         var numList = sourceBlock.parentNode;
-
-        if (
-          numList &&
-          numList.tagName &&
-          numList.tagName.toLowerCase() === "ol" &&
-          numList.firstElementChild === sourceBlock
-        ) {
-          var typedNum = sourceText.replace(/\u00a0/g, " ").match(/^(\d+)\. /);
-
-          if (typedNum) {
-            var typedStart = parseInt(typedNum[1], 10);
-
-            if (typedStart === 1) {
-              numList.removeAttribute("start");
-            } else {
-              numList.setAttribute("start", String(typedStart));
-            }
-          }
+        if (numList && numList.tagName && numList.tagName.toLowerCase() === "ol") {
+          var typedNum = sourceText.replace(/\u00a0/g, " ").match(/^(\d{1,9})[.)] /);
+          if (typedNum) typedItemNumber = parseInt(typedNum[1], 10);
         }
       }
 
@@ -16422,9 +16506,14 @@
       try {
         sourceBlock.parentNode.replaceChild(rendered, sourceBlock);
         if (origTag === "li") this._relandLiftedLists(rendered);
+        var renumbered =
+          typedItemNumber !== null && this._setListItemNumber(rendered, typedItemNumber);
       } finally {
         this._syntaxMutating = false;
       }
+      // The split or the new start is the document now: saved like an edit,
+      // or the markdown kept the typed number where markdown ignores it.
+      if (renumbered) this._debouncedPushVisualChange();
       if (this._focusMode && this._syncFocusHighlight) this._syncFocusHighlight();
     },
 
@@ -16434,6 +16523,217 @@
     // stays where it is, nested under whatever item now precedes it. The
     // caret is kept where it was if it sat inside one of them — moving a node
     // collapses a selection inside it.
+    // The number typed on the open list item, applied as it is typed: the
+    // items after it renumbered only once the caret LEFT the item, so moving
+    // right from the number into the item's own text still showed the old
+    // count below it. A number being retyped (`. `) waits for its digits.
+    _applyTypedListNumber: function () {
+      var li = this._sourceBlock;
+      if (this._mode !== "hybrid" || !li || !li.isConnected || li.tagName !== "LI") return false;
+      var list = li.parentNode;
+      if (!list || list.tagName !== "OL") return false;
+      var m = (li.textContent || "").replace(/\u00a0/g, " ").match(/^(\d{1,9})[.)] /);
+      if (!m) return false;
+      var n = parseInt(m[1], 10);
+      if (n === this._olItemNumber(li)) return false;
+      if (!this._setListItemNumber(li, n)) return false;
+      this._debouncedPushVisualChange();
+      return true;
+    },
+
+    // The number `li` shows now.
+    _olItemNumber: function (li) {
+      var list = li.parentNode;
+      var k = 0;
+      for (var c = list.firstElementChild; c; c = c.nextElementSibling) {
+        if (c === li) break;
+        if (c.tagName === "LI") k++;
+      }
+      return listStart(list) + k;
+    },
+
+    // The number the item after `li` shows when it is added.
+    _nextOlNumber: function (li) {
+      var list = li && li.parentNode;
+      if (!list || list.tagName !== "OL") return 1;
+      var k = 0;
+      for (var c = list.firstElementChild; c; c = c.nextElementSibling) {
+        if (c.tagName !== "LI") continue;
+        k++;
+        if (c === li) break;
+      }
+      return listStart(list) + k;
+    },
+
+    // Gives list item `li` the number `n`, keeping every item the writer did
+    // not touch where it was:
+    //   - the first item of a list: the list starts at `n` and the rest
+    //     count on from it. If that is exactly where the list right above
+    //     it (touching, no gap) would have gone on, the two are one again.
+    //   - any other item: the number it already shows changes nothing;
+    //     another starts a new list there, at `n`, with the items after it.
+    // Returns true when anything changed.
+    _setListItemNumber: function (li, n) {
+      // Items move between lists here, and a selection is a live Range: one
+      // in a moved item collapsed to where the item had been, and the caret
+      // left the editor (the next click landed at its very start). Its
+      // nodes move intact, so it is put back on them.
+      var sel = window.getSelection();
+      var keep = null;
+      if (sel && sel.rangeCount && this._visualEl) {
+        var cur = sel.getRangeAt(0);
+        if (this._visualEl.contains(cur.startContainer) && this._visualEl.contains(cur.endContainer)) {
+          keep = [cur.startContainer, cur.startOffset, cur.endContainer, cur.endOffset];
+        }
+      }
+      var wasMutating = this._syntaxMutating;
+      this._syntaxMutating = true;
+      try {
+        var changed = this._setListItemNumberInner(li, n);
+      } finally {
+        this._syntaxMutating = wasMutating;
+      }
+      if (changed && keep) this._putCaretBack(keep);
+      return changed;
+    },
+
+    _setListItemNumberInner: function (li, n) {
+      var list = li && li.parentNode;
+      if (!list || !list.tagName || list.tagName !== "OL" || !(n >= 0)) return false;
+      var items = [];
+      for (var c = list.firstElementChild; c; c = c.nextElementSibling) {
+        if (c.tagName === "LI") items.push(c);
+      }
+      var idx = items.indexOf(li);
+      if (idx < 0) return false;
+      var start = listStart(list);
+      // A list right after another one keeps its start even at 1: the
+      // attribute is what tells `_mergeAdjacentLists` the two are apart on
+      // purpose.
+      var setStart = function (ol, k) {
+        var afterList = ol.previousElementSibling && ol.previousElementSibling.tagName === "OL";
+        if (k === 1 && !afterList) ol.removeAttribute("start");
+        else ol.setAttribute("start", String(k));
+      };
+
+      if (idx === 0) {
+        var prev = list.previousElementSibling;
+        if (prev && prev.tagName === "OL") {
+          var prevCount = 0;
+          for (var p = prev.firstElementChild; p; p = p.nextElementSibling) {
+            if (p.tagName === "LI") prevCount++;
+          }
+          if (n === listStart(prev) + prevCount) {
+            while (list.firstChild) prev.appendChild(list.firstChild);
+            list.parentNode.removeChild(list);
+            return true;
+          }
+        }
+        if (n === start) return false;
+        setStart(list, n);
+        return true;
+      }
+
+      if (n === start + idx) return false;
+      var split = document.createElement("ol");
+      setStart(split, n);
+      while (li.nextSibling) split.appendChild(li.nextSibling);
+      split.insertBefore(li, split.firstChild);
+      list.parentNode.insertBefore(split, list.nextSibling);
+      split.setAttribute("start", String(n));
+      return true;
+    },
+
+    // The list item whose NUMBER is at (x, y): the number sits in the margin
+    // left of the item's text, outside its box in most themes.
+    _listItemAtNumber: function (target, x, y) {
+      var el = target && (target.nodeType === 1 ? target : target.parentElement);
+      if (!el || !this._visualEl || !this._visualEl.contains(el)) return null;
+      var li = el.closest("li");
+      var list = li ? li.parentElement : el.closest("ol");
+      if (!li && list) {
+        for (var c = list.firstElementChild; c; c = c.nextElementSibling) {
+          if (c.tagName !== "LI") continue;
+          var rr = c.getBoundingClientRect();
+          if (y >= rr.top && y <= rr.bottom) { li = c; break; }
+        }
+      }
+      if (!li || !li.parentElement || li.parentElement.tagName !== "OL") return null;
+      if (li.hasAttribute("data-leaf-source") || li.classList.contains("leaf-task")) return null;
+      // Left of where the item's text begins.
+      var probe = document.createRange();
+      probe.selectNodeContents(li);
+      var rects = probe.getClientRects();
+      var textLeft = rects.length ? rects[0].left : li.getBoundingClientRect().left;
+      var top = rects.length ? rects[0].top : li.getBoundingClientRect().top;
+      var bottom = rects.length ? rects[0].bottom : li.getBoundingClientRect().bottom;
+      if (x >= textLeft - 1 || y < top - 2 || y > bottom + 2) return null;
+      return li;
+    },
+
+    // Double-click on a list number: a small box to change it.
+    _openListNumberPrompt: function (li) {
+      var self = this;
+      var list = li.parentElement;
+      var items = [];
+      for (var c = list.firstElementChild; c; c = c.nextElementSibling) {
+        if (c.tagName === "LI") items.push(c);
+      }
+      var current = listStart(list) + items.indexOf(li);
+      // The box takes focus, and nothing gave it back: once it closed the
+      // caret was gone and the arrow keys moved nothing. It goes back where
+      // it was (the nodes move intact, even when the list splits), or to the
+      // start of the item.
+      var keep = null;
+      var sel = window.getSelection();
+      if (sel && sel.rangeCount && this._visualEl) {
+        var r0 = sel.getRangeAt(0);
+        if (this._visualEl.contains(r0.startContainer) && this._visualEl.contains(r0.endContainer)) {
+          keep = [r0.startContainer, r0.startOffset, r0.endContainer, r0.endOffset];
+        }
+      }
+      var giveBack = function () {
+        if (!self._visualEl || !self._visualEl.isConnected) return;
+        try {
+          self._visualEl.focus({ preventScroll: true });
+        } catch (_) {
+          self._visualEl.focus();
+        }
+        var ok = keep && keep[0].isConnected && keep[2].isConnected && self._visualEl.contains(keep[0]);
+        if (ok) {
+          self._putCaretBack(keep);
+          return;
+        }
+        if (!li.isConnected) return;
+        var r = document.createRange();
+        r.selectNodeContents(li);
+        r.collapse(true);
+        var s2 = window.getSelection();
+        s2.removeAllRanges();
+        s2.addRange(r);
+      };
+      this._openTextPrompt({
+        label: tr("List number"),
+        value: String(current),
+        placeholder: "1",
+        confirmLabel: tr("Set"),
+        width: 200,
+        anchor: li,
+        onSubmit: function (next) {
+          var n = parseInt(String(next || "").trim(), 10);
+          if (!(isNaN(n) || n < 0 || n > 999999999)) {
+            self._historyCaptureNow("list-number");
+            if (self._setListItemNumber(li, n)) {
+              self._historyCaptureNow("list-number");
+              self._debouncedPushVisualChange();
+            }
+          }
+          giveBack();
+        },
+        onCancel: giveBack,
+      });
+    },
+
     _relandLiftedLists: function (li) {
       var lists = [];
       var next = li.nextElementSibling;
@@ -16605,6 +16905,12 @@
       var range = sel.getRangeAt(0);
       if (!this._sourceBlock.contains(range.startContainer)) return;
 
+      if (this._sourceBlock.tagName === "LI" && this._applyTypedListNumber()) {
+        if (!sel.rangeCount) return;
+        range = sel.getRangeAt(0);
+        if (!this._sourceBlock.contains(range.startContainer)) return;
+      }
+
       // Derive source from a DOM walk rather than `textContent`. The
       // contenteditable can hold an `<a>` (from `execCommand
       // ("createLink")`) or any other inline element that doesn't
@@ -16647,7 +16953,7 @@
         // item, so we run only the inline scan on the body.)
         var liM = sourceText
           .replace(/\u00a0/g, " ")
-          .match(/^(- |\d+\. )(\[([ xX])\] )?/);
+          .match(/^(- |\d*[.)] )(\[([ xX])\] )?/);
         var liMarkerLen = liM ? liM[0].length : 0;
         var liIsTask = !!(liM && liM[2]);
         var liChecked = liIsTask && (liM[3] === "x" || liM[3] === "X");
@@ -19080,14 +19386,14 @@
           // the cases it is better at: selections, toggling, kind-switching.
           if (!this._insertList("ul")) {
             this._renderSourceBlockKeepingSelection();
-            document.execCommand("insertUnorderedList", false, null);
+            this._listCommandKeepingGaps("insertUnorderedList");
             this._repairBlockStructure();
           }
           break;
         case "orderedList":
           if (!this._insertList("ol")) {
             this._renderSourceBlockKeepingSelection();
-            document.execCommand("insertOrderedList", false, null);
+            this._listCommandKeepingGaps("insertOrderedList");
             this._repairBlockStructure();
           }
           break;
@@ -19097,12 +19403,14 @@
           // list) that used to lose the item on serialization. Build the
           // valid li > list nesting ourselves; non-list blocks keep the
           // native behavior.
-          if (!this._indentListItem()) {
+          // A first item has nothing to nest under: it stays (the native
+          // command nested a list straight in the list, which is no list).
+          if (!this._indentListItem() && !this._caretInListItem()) {
             document.execCommand("indent", false, null);
           }
           break;
         case "outdent":
-          if (!this._outdentListItem()) {
+          if (!this._outdentListItem() && !this._caretInListItem()) {
             document.execCommand("outdent", false, null);
           }
           break;
@@ -19419,9 +19727,98 @@
       this._refreshSourceBlock();
     },
 
+    // A list button over a selection with empty lines in it (the last item
+    // of one list, the gap, the first item of the next): the browser's
+    // command made each empty line an empty item, a bullet with nothing on
+    // it saved as a bare `- `, on a line that did not even show as
+    // selected. The empty lines are the gaps between the runs of lines the
+    // command takes, so it runs once per run and the gaps stay as they are.
+    // Positions are kept as rendered text positions, which the command does
+    // not change (it moves text into or out of items, it adds none).
+    _listCommandKeepingGaps: function (command) {
+      var root = this._visualEl;
+      var sel = window.getSelection();
+      if (!root || !sel || !sel.rangeCount || sel.getRangeAt(0).collapsed) {
+        document.execCommand(command, false, null);
+        return;
+      }
+      var range = sel.getRangeAt(0);
+      var blocks = [];
+      for (var c = root.firstElementChild; c; c = c.nextElementSibling) {
+        var hit = false;
+        try { hit = range.intersectsNode(c); } catch (_e) { hit = false; }
+        if (hit) blocks.push(c);
+      }
+      var self = this;
+      if (!blocks.some(function (b) { return self._isBlankBlock(b); })) {
+        document.execCommand(command, false, null);
+        return;
+      }
+
+      var runs = [];
+      var cur = null;
+      for (var i = 0; i < blocks.length; i++) {
+        if (this._isBlankBlock(blocks[i])) {
+          cur = null;
+          continue;
+        }
+        if (!cur) runs.push((cur = []));
+        cur.push(blocks[i]);
+      }
+      if (!runs.length) return;
+
+      var spans = runs.map(function (run) {
+        var first = run[0];
+        var last = run[run.length - 1];
+        var a = first.contains(range.startContainer)
+          ? caretVisualPos(root, range.startContainer, range.startOffset)
+          : { k: caretVisualPos(root, first, 0).k, fwd: true };
+        var b = last.contains(range.endContainer)
+          ? caretVisualPos(root, range.endContainer, range.endOffset)
+          : { k: caretVisualPos(root, last, last.childNodes.length).k, fwd: false };
+        return [a, b];
+      });
+
+      var select = function (a, b) {
+        var units = caretVisualUnits(root);
+        var pa = caretVisualPoint(root, units, a);
+        var pb = caretVisualPoint(root, units, b);
+        var r = document.createRange();
+        r.setStart(pa.node, pa.offset);
+        r.setEnd(pb.node, pb.offset);
+        sel.removeAllRanges();
+        sel.addRange(r);
+      };
+
+      // Last run first: each command rebuilds only its own run's blocks.
+      for (var j = spans.length - 1; j >= 0; j--) {
+        try {
+          select(spans[j][0], spans[j][1]);
+        } catch (_e) {
+          continue;
+        }
+        document.execCommand(command, false, null);
+      }
+      try {
+        select(spans[0][0], spans[spans.length - 1][1]);
+      } catch (_e) { /* the last command's selection stays */ }
+    },
+
     // Where the caret (or selection) is, by the text before it, for a
     // toolbar action that is about to rebuild its line.
     _captureBlockCaret: function () {
+      // A selection reaching past the hybrid source block (items two and
+      // three of a list) is read there as the caret alone, and putting that
+      // back after the command collapsed the selection. Left alone, the
+      // command keeps it over the items it rebuilt, as in visual mode.
+      var block = this._sourceBlock;
+      var sel = window.getSelection();
+      if (this._mode === "hybrid" && block && block.isConnected && sel && sel.rangeCount) {
+        var r = sel.getRangeAt(0);
+        if (!r.collapsed && (!block.contains(r.startContainer) || !block.contains(r.endContainer))) {
+          return null;
+        }
+      }
       var live = this._caretSurfaceLive;
       this._caretSurfaceLive = true;
       try {
@@ -20041,11 +20438,79 @@
     // Nest the caret's list item under its previous sibling, producing
     // valid `li > ol/ul > li` structure. Returns false when the caret
     // isn't in an indentable list item (caller falls back to execCommand).
-    _indentListItem: function () {
+    // The caret's list item, rendered, for indent / outdent. In hybrid the
+    // item is open as source, its number typed into it (`2. two`), and the
+    // number of a list's first item is that list's start: indented into a
+    // new sub-list, item two came out as "2." instead of "1.". Rendered
+    // first, it is numbered by where it lands.
+    // Only when it can move (`canMove(item)`): a caller that falls back to
+    // something else (Backspace making a top item a paragraph) needs the
+    // item still open.
+    _renderedListItemForMove: function (canMove) {
       var block = this._getCurrentBlock();
-      if (!block || !block.tagName || block.tagName.toLowerCase() !== "li") {
+      if (!block || !block.tagName || block.tagName.toLowerCase() !== "li") return null;
+      if (canMove && !canMove(block)) return null;
+      if (this._mode === "hybrid" && block.hasAttribute("data-leaf-source")) {
+        // Rendered to be moved, not left: an empty last item (Enter at the
+        // end of a list, then Tab) is kept, not tidied away as residue, or
+        // Tab made a blockquote of the line below the list.
+        this._keepEmptyListItem = true;
+        try {
+          this._renderSourceBlockKeepingSelection();
+        } finally {
+          this._keepEmptyListItem = false;
+        }
+        block = this._getCurrentBlock();
+        if (!block || !block.tagName || block.tagName.toLowerCase() !== "li") return null;
+      }
+      return block;
+    },
+
+    // The selection's ends as plain node + offset, when both are inside
+    // `el`. A Range is live: moving `el` (an item indented into a sub-list)
+    // collapsed it to where `el` had been, the start of the NEXT item, and
+    // the text typed after Tab went there. The nodes move with `el`.
+    _caretInsideOf: function (el) {
+      var sel = window.getSelection();
+      if (!sel || !sel.rangeCount) return null;
+      var r = sel.getRangeAt(0);
+      if (!el.contains(r.startContainer) || !el.contains(r.endContainer)) return null;
+      return [r.startContainer, r.startOffset, r.endContainer, r.endOffset];
+    },
+
+    _putCaretBack: function (keep) {
+      if (!keep || !keep[0].isConnected || !keep[2].isConnected) return false;
+      var r = document.createRange();
+      try {
+        r.setStart(keep[0], keep[1]);
+        r.setEnd(keep[2], keep[3]);
+      } catch (_e) {
         return false;
       }
+      var sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(r);
+      return true;
+    },
+
+    // Whether the caret is in a list item (where Tab and the indent buttons
+    // move the item, and do nothing when it cannot move).
+    _caretInListItem: function () {
+      var sel = window.getSelection();
+      if (!sel || !sel.rangeCount || !this._visualEl) return false;
+      var n = sel.getRangeAt(0).startContainer;
+      var el = n && (n.nodeType === 1 ? n : n.parentElement);
+      var li = el && el.closest ? el.closest("li") : null;
+      return !!(li && this._visualEl.contains(li));
+    },
+
+    _indentListItem: function () {
+      var block = this._renderedListItemForMove(function (li) {
+        var p = li.previousElementSibling;
+        while (p && p.tagName.toLowerCase() !== "li") p = p.previousElementSibling;
+        return !!p && /^(ul|ol)$/i.test(li.parentElement && li.parentElement.tagName);
+      });
+      if (!block) return false;
       var list = block.parentElement;
       if (!list || !/^(ul|ol)$/i.test(list.tagName)) return false;
 
@@ -20065,10 +20530,13 @@
         prev.appendChild(nested);
       }
 
+      var keep = this._caretInsideOf(block);
       var saved = this._captureEditorRange();
       nested.appendChild(block);
-      this._savedRange = saved;
-      this._restoreSavedRange();
+      if (!this._putCaretBack(keep)) {
+        this._savedRange = saved;
+        this._restoreSavedRange();
+      }
       this._debouncedPushVisualChange();
       return true;
     },
@@ -20076,10 +20544,14 @@
     // Inverse of _indentListItem: lift a nested item back into the outer
     // list, right after the item that hosted it.
     _outdentListItem: function () {
-      var block = this._getCurrentBlock();
-      if (!block || !block.tagName || block.tagName.toLowerCase() !== "li") {
-        return false;
-      }
+      var block = this._renderedListItemForMove(function (li) {
+        var list = li.parentElement;
+        var host = list && list.parentElement;
+        return !!host && host.tagName.toLowerCase() === "li" &&
+          /^(ul|ol)$/i.test(list.tagName) && !!host.parentElement &&
+          /^(ul|ol)$/i.test(host.parentElement.tagName);
+      });
+      if (!block) return false;
       var list = block.parentElement;
       if (!list || !/^(ul|ol)$/i.test(list.tagName)) return false;
       var hostLi = list.parentElement;
@@ -20087,13 +20559,16 @@
       var outerList = hostLi.parentElement;
       if (!outerList || !/^(ul|ol)$/i.test(outerList.tagName)) return false;
 
+      var keep = this._caretInsideOf(block);
       var saved = this._captureEditorRange();
       outerList.insertBefore(block, hostLi.nextSibling);
       if (list.children.length === 0) {
         list.parentNode.removeChild(list);
       }
-      this._savedRange = saved;
-      this._restoreSavedRange();
+      if (!this._putCaretBack(keep)) {
+        this._savedRange = saved;
+        this._restoreSavedRange();
+      }
       this._debouncedPushVisualChange();
       return true;
     },
@@ -20261,13 +20736,39 @@
       var block = this._sourceBlock;
       if (this._mode !== "hybrid" || !block || !block.isConnected) return;
       var sel = window.getSelection();
-      if (!sel.rangeCount || !block.contains(sel.getRangeAt(0).startContainer)) return;
+      if (!sel.rangeCount) return;
+      var whole = sel.getRangeAt(0);
+      var startIn = block.contains(whole.startContainer);
+      var endIn = block.contains(whole.endContainer);
+      if (!startIn && !endIn) return;
+      // A selection that reaches past the block (items two and three of a
+      // list, the caret's item open as source): only the block is rebuilt,
+      // so its other end stays where it is. The caret alone was carried
+      // across the rebuild, and the command then took the one item.
+      var outside = null;
+      if (!whole.collapsed && startIn !== endIn) {
+        outside = startIn
+          ? { atEnd: true, node: whole.endContainer, offset: whole.endOffset }
+          : { atEnd: false, node: whole.startContainer, offset: whole.startOffset };
+        var inner = document.createRange();
+        if (startIn) inner.setStart(whole.startContainer, whole.startOffset);
+        else inner.setStart(whole.endContainer, whole.endOffset);
+        inner.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(inner);
+      }
       this._clearSyntaxDecoration();
       // An empty line has no text to find the caret by: carried as a text
       // position it came back at the start of the NEXT block, and the
       // command (Blockquote, a list) then took that paragraph instead of
       // the empty line. It is put back into the line itself.
-      if (!(block.textContent || "").replace(/[\u200B\uFEFF\s]/g, "")) {
+      // A list item made with Enter is as empty: its only text is its own
+      // `3. ` marker. Carried as a position, Tab then indented the item
+      // after it, and left this one where it was.
+      var words = block.textContent || "";
+      var ownMarker = block.tagName === "LI" ? block.querySelector(":scope > .leaf-list-marker") : null;
+      if (ownMarker) words = words.slice((ownMarker.textContent || "").length);
+      if (!words.replace(/[\u200B\uFEFF\s]/g, "")) {
         var parent = block.parentNode;
         var before = block.previousSibling;
         this._exitAllSourceMode();
@@ -20287,6 +20788,21 @@
       this._caretSurfaceLive = live;
       this._exitAllSourceMode();
       this._restoreModeCaret(this._resolveModeCaret(caret), "visual");
+      if (outside && outside.node.isConnected && sel.rangeCount) {
+        var at2 = sel.getRangeAt(0);
+        var span = document.createRange();
+        try {
+          if (outside.atEnd) {
+            span.setStart(at2.startContainer, at2.startOffset);
+            span.setEnd(outside.node, outside.offset);
+          } else {
+            span.setStart(outside.node, outside.offset);
+            span.setEnd(at2.endContainer, at2.endOffset);
+          }
+          sel.removeAllRanges();
+          sel.addRange(span);
+        } catch (_e) { /* the caret stays */ }
+      }
     },
 
     // The caret's block, rendered. In hybrid it is open as source — its
@@ -20334,7 +20850,7 @@
         var source = (li.textContent || "")
           .replace(/\u200B/g, "")
           .replace(/\u00a0/g, " ")
-          .replace(/^(- |\d+\. )(\[[ xX]?\] )?/, "");
+          .replace(/^(- |\d*[.)] )(\[[ xX]?\] )?/, "");
         p = this._renderBlockFromSource(source);
         this._forgetSourceBlock(li);
       } else {
