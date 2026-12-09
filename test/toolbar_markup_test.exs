@@ -57,24 +57,22 @@ defmodule Leaf.ToolbarMarkupTest do
     assert menu =~ "Normal text"
   end
 
-  test "the mode menu draws Markdown and HTML as the bar does, and one fullscreen icon is used" do
+  test "the modes live only in the menus, as one row of tiles with their icons" do
     page = render_component(Leaf, id: "e1", preset: :advanced, html_mode: true)
 
-    [bar] =
-      Regex.run(
-        ~r/<div[^>]*data-mode-switcher="inline".*?data-toolbar-section="fullscreen"/s,
-        page
-      )
+    refute page =~ ~s(data-mode-switcher="inline")
 
     [menu] = Regex.run(~r/<details[^>]*data-mode-switcher-compact.*?<\/details>/s, page)
+    [mobile] = Regex.run(~r/<details[^>]*data-mobile-options-menu.*?<\/details>/s, page)
 
-    for mode <- ~w(hybrid visual markdown html) do
-      [bar_btn] = Regex.run(~r/<button[^>]*data-mode-tab="#{mode}".*?<\/button>/s, bar)
-      [menu_btn] = Regex.run(~r/<button[^>]*data-mode-tab="#{mode}".*?<\/button>/s, menu)
-      assert bar_btn =~ ~s(viewBox="0 0 24 24"), mode
-      assert bar_btn =~ ~s(stroke-width="1.85"), mode
-      assert menu_btn =~ ~s(viewBox="0 0 24 24"), mode
-      assert menu_btn =~ ~s(stroke-width="1.85"), mode
+    for m <- [menu, mobile] do
+      [group] = Regex.run(~r/<div[^>]*data-leaf-mode-group.*?<\/div>/s, m)
+
+      for mode <- ~w(hybrid visual markdown html) do
+        [btn] = Regex.run(~r/<button[^>]*data-mode-tab="#{mode}".*?<\/button>/s, group)
+        assert btn =~ ~s(viewBox="0 0 24 24"), mode
+        assert btn =~ ~s(stroke-width="1.85"), mode
+      end
     end
 
     arrows = "M3.75 3.75v4.5m0-4.5h4.5"
@@ -83,6 +81,13 @@ defmodule Leaf.ToolbarMarkupTest do
           Regex.scan(~r/<button[^>]*data-toolbar-action="fullscreen".*?<\/button>/s, page) do
       assert button =~ arrows, button
     end
+  end
+
+  test "the options menu shows for the modes even outside the advanced preset" do
+    page = render_component(Leaf, id: "e2")
+    [summary_tag] = Regex.run(~r/<details[^>]*data-mode-switcher-compact[^>]*>/s, page)
+    refute summary_tag =~ "hidden"
+    assert page =~ ~s(data-leaf-mode-group)
   end
 
   test "the phone toolbar has undo and redo, on the row and in the menu, and the missing tools" do
@@ -108,12 +113,26 @@ defmodule Leaf.ToolbarMarkupTest do
              ~r/min-width: 400\.02px\)\s*\{\s*\[data-mobile-history-menu\]\s*\{\s*display: none/
   end
 
-  test "focus paragraph toggle is rendered in the header toolbar and compact/mobile view menus" do
+  test "view modes (Reading, Typewriter, Paragraph focus, Fullscreen) live in the top-right options menus" do
     page = html()
-    buttons = Regex.scan(~r/<button[^>]*data-toolbar-action="focusMode".*?<\/button>/s, page)
-    assert length(buttons) == 3
-    assert page =~ ~s(data-leaf-focus-btn)
-    assert page =~ "Focus paragraph"
+    [desktop_menu] = Regex.run(~r/<details[^>]*data-leaf-options-menu.*?<\/details>/s, page)
+    [mobile_menu] = Regex.run(~r/<details[^>]*data-mobile-options-menu.*?<\/details>/s, page)
+
+    for menu <- [desktop_menu, mobile_menu] do
+      assert menu =~ ~s(data-toolbar-action="readingMode")
+      assert menu =~ "Reading mode"
+      assert menu =~ ~s(data-toolbar-action="typewriterMode")
+      assert menu =~ "Typewriter mode"
+      assert menu =~ ~s(data-toolbar-action="focusMode")
+      assert menu =~ "Paragraph focus"
+      assert menu =~ ~s(data-toolbar-action="fullscreen")
+      assert menu =~ "Fullscreen"
+    end
+
+    # Fullscreen lives only in the menu now, not as its own button on the bar.
+    refute page =~ ~s(data-toolbar-section="fullscreen")
+    refute page =~ ~s(data-leaf-fullscreen-btn)
+    assert page =~ ~s(data-reading-mode-bar)
   end
 
   test "unified stroke icons and dedicated right-edge overflow menu" do
@@ -183,5 +202,36 @@ defmodule Leaf.ToolbarMarkupTest do
     assert vid_wrap =~ ~s(data-toolbar-action="insert-video-upload")
     assert vid_wrap =~ ~s(data-toolbar-action="insert-video-url")
     refute vid_wrap =~ "m6 9 6 6 6-6"
+  end
+
+  test "top-right options menu exposes Reading, Typewriter, Paragraph focus, Fullscreen, and Text width" do
+    page = render_component(Leaf, id: "e_view_menu", preset: :advanced)
+
+    [desktop_menu] =
+      Regex.run(~r/<details[^>]*data-leaf-options-menu.*?<\/details>/s, page)
+
+    [mobile_menu] =
+      Regex.run(~r/<details[^>]*data-mobile-options-menu.*?<\/details>/s, page)
+
+    for menu <- [desktop_menu, mobile_menu] do
+      assert menu =~ ~s(data-toolbar-action="readingMode")
+      assert menu =~ ~s(data-toolbar-action="typewriterMode")
+      assert menu =~ ~s(data-toolbar-action="focusMode")
+      assert menu =~ ~s(data-toolbar-action="fullscreen")
+      assert menu =~ ~s(data-leaf-measure-group)
+      assert menu =~ ~s(data-toolbar-action="measureNarrow")
+      assert menu =~ ~s(data-toolbar-action="measureMedium")
+      assert menu =~ ~s(data-toolbar-action="measureWide")
+      assert menu =~ ~s(data-toolbar-action="measureFull")
+
+      # Every on/off view mode shows its state with a switch on the row.
+      for action <- ~w(readingMode typewriterMode focusMode fullscreen) do
+        [btn] =
+          Regex.run(~r/<button[^>]*data-toolbar-action="#{action}".*?<\/button>/s, menu)
+
+        assert btn =~ "data-leaf-view-toggle", action
+        assert btn =~ "data-leaf-view-switch", action
+      end
+    end
   end
 end

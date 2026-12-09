@@ -233,25 +233,6 @@ defmodule Leaf.Styles do
       color: var(--color-primary, #3b82f6);
       box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--color-primary, #3b82f6) 24%, transparent);
     }
-    [data-leaf-chrome="full"] [data-visual-toolbar] [data-mode-switcher="inline"] {
-      background: color-mix(in oklab, var(--color-base-content, #1f2937) 6%, transparent);
-      padding: 2px;
-      border-radius: 0.48rem;
-      gap: 2px;
-    }
-    [data-leaf-chrome="full"] [data-visual-toolbar] [data-mode-switcher="inline"] > .divider-horizontal {
-      display: none;
-    }
-    [data-leaf-chrome="full"] [data-visual-toolbar] [data-mode-switcher="inline"] .btn {
-      height: 1.45rem;
-      min-height: 1.45rem;
-      border-radius: 0.35rem;
-    }
-    [data-leaf-chrome="full"] [data-visual-toolbar] [data-mode-switcher="inline"] .btn.btn-active {
-      background: var(--color-base-100, #ffffff);
-      color: var(--color-base-content, #1f2937);
-      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
-    }
     [data-leaf-chrome="full"] [data-leaf-body-wrapper] {
       border-top: none;
       border-radius: 0 0 0.65rem 0.65rem !important;
@@ -266,15 +247,6 @@ defmodule Leaf.Styles do
     [data-visual-toolbar] button[data-toolbar-action="strike"],
     [data-visual-toolbar] button[data-heading-trigger] {
       font-size: 13px;
-      justify-content: center;
-      align-items: center;
-    }
-    /* The inline switcher's tabs only: the same `data-mode-tab` buttons in
-       the "⋮" menu are rows with an icon and a label, and centring them
-       (or shrinking the HTML one) pushed "HTML" right as if after an icon
-       that was not there. */
-    [data-visual-toolbar] [data-mode-switcher="inline"] button[data-mode-tab="html"] {
-      font-size: 12px;
       justify-content: center;
       align-items: center;
     }
@@ -301,18 +273,198 @@ defmodule Leaf.Styles do
     [data-mobile-options-menu] > summary::-webkit-details-marker {
       display: none;
     }
-    [data-visual-toolbar][data-compact-modes="true"] [data-mode-switcher="inline"] {
-      display: none;
-    }
     [data-visual-toolbar][data-compact-modes="true"] [data-mode-switcher-compact] {
       display: inline-flex;
       margin-left: auto;
     }
-    [data-visual-toolbar][data-compact-modes="true"] [data-toolbar-section="fullscreen"] {
-      display: none;
-    }
     [data-visual-toolbar][data-compact-modes="true"] > .flex-1 {
       display: none;
+    }
+    /* View toggles in the options menu: an on/off switch on each row */
+    [data-leaf-view-toggle] {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+    [data-leaf-view-switch] {
+      position: relative;
+      flex: none;
+      margin-left: auto;
+      width: 1.6rem;
+      height: 0.9rem;
+      border-radius: 999px;
+      background: color-mix(in oklab, var(--color-base-content, #1f2937) 20%, transparent);
+      transition: background-color 0.15s ease;
+    }
+    [data-leaf-view-switch]::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: calc(0.9rem - 4px);
+      height: calc(0.9rem - 4px);
+      border-radius: 999px;
+      background: var(--color-base-100, #ffffff);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+      transition: transform 0.15s ease;
+    }
+    [data-leaf-view-toggle][aria-pressed="true"] {
+      color: var(--color-primary, #3b82f6);
+      font-weight: 500;
+    }
+    [data-leaf-view-toggle][aria-pressed="true"] [data-leaf-view-switch] {
+      background: var(--color-primary, #3b82f6);
+    }
+    [data-leaf-view-toggle][aria-pressed="true"] [data-leaf-view-switch]::after {
+      transform: translateX(0.7rem);
+    }
+    [data-leaf-view-toggle]:disabled [data-leaf-view-switch] {
+      opacity: 0.4;
+    }
+    /* Top-right options menu active dot when any View mode is enabled */
+    [data-leaf-view-active="true"] > summary {
+      position: relative;
+      color: var(--color-primary, #3b82f6);
+    }
+    [data-leaf-view-active="true"] > summary::after {
+      content: "";
+      position: absolute;
+      top: 4px;
+      right: 4px;
+      width: 5px;
+      height: 5px;
+      border-radius: 999px;
+      background: var(--color-primary, #3b82f6);
+    }
+    /* Reading mode: calm read-only chrome, hides editing tools & shows Edit pill */
+    [data-leaf-reading-mode="true"] [data-visual-toolbar-buttons],
+    [data-leaf-reading-mode="true"] [data-mobile-toolbar-buttons],
+    [data-leaf-reading-mode="true"] [data-mobile-history],
+    [data-leaf-reading-mode="true"] [data-overflow-more-dropdown],
+    [data-leaf-reading-mode="true"] [data-toolbar-extra],
+    [data-leaf-reading-mode="true"] [data-toolbar-export],
+    [data-leaf-reading-mode="true"] [data-toolbar-divider],
+    [data-leaf-reading-mode="true"] [data-drag-handle] {
+      display: none !important;
+    }
+    [data-leaf-reading-mode="true"] [data-reading-mode-bar] {
+      display: inline-flex !important;
+    }
+    [data-leaf-reading-mode="true"] [data-visual-toolbar] > .flex-1 {
+      display: block !important;
+    }
+    [data-leaf-reading-mode="true"] .content-editor-visual {
+      cursor: text;
+    }
+    /* Editing modes as a row of tiles in the options menu */
+    [data-leaf-menu] li[data-leaf-mode-item] {
+      padding: 0 0.25rem 0.25rem;
+    }
+    [data-leaf-menu] [data-leaf-mode-group] {
+      display: grid;
+      grid-auto-flow: column;
+      grid-auto-columns: minmax(0, 1fr);
+      gap: 2px;
+      padding: 2px;
+      border-radius: 0.45rem;
+      background: color-mix(in oklab, var(--color-base-content, #1f2937) 6%, transparent);
+      cursor: default;
+    }
+    [data-leaf-menu] [data-leaf-mode-group]:hover,
+    [data-leaf-menu] [data-leaf-mode-group]:active {
+      background: color-mix(in oklab, var(--color-base-content, #1f2937) 6%, transparent);
+    }
+    [data-leaf-menu] [data-leaf-mode-group] button[data-mode-tab] {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      min-width: 3.6rem;
+      padding: 0.45rem 0.35rem 0.35rem;
+      border: 0;
+      border-radius: 0.35rem;
+      background: transparent;
+      box-shadow: none;
+      font-size: 11px;
+      font-weight: 500;
+      line-height: 1;
+      color: color-mix(in oklab, var(--color-base-content, #1f2937) 72%, transparent);
+    }
+    [data-leaf-menu] [data-leaf-mode-group] button[data-mode-tab]:hover {
+      background: color-mix(in oklab, var(--color-base-content, #1f2937) 6%, transparent);
+      color: var(--color-base-content, #1f2937);
+    }
+    [data-leaf-menu] [data-leaf-mode-group] button[data-mode-tab].btn-active {
+      background: var(--color-base-100, #ffffff);
+      color: var(--color-primary, #3b82f6);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+    }
+    /* Text width / measure segmented selector inside the View options menu */
+    [data-leaf-menu] li[data-leaf-measure-item] {
+      padding: 0 0.25rem 0.25rem;
+    }
+    [data-leaf-menu] [data-leaf-measure-group] {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 2px;
+      padding: 2px;
+      border-radius: 0.4rem;
+      background: color-mix(in oklab, var(--color-base-content, #1f2937) 6%, transparent);
+      cursor: default;
+    }
+    [data-leaf-menu] [data-leaf-measure-group]:hover,
+    [data-leaf-menu] [data-leaf-measure-group]:active {
+      background: color-mix(in oklab, var(--color-base-content, #1f2937) 6%, transparent);
+    }
+    [data-leaf-menu] [data-leaf-measure-btn] {
+      justify-content: center;
+      padding: 0.2rem 0.35rem;
+      min-height: 1.5rem;
+      height: 1.5rem;
+      font-size: 11px;
+      font-weight: 500;
+      border-radius: 0.3rem;
+      border: 0;
+      box-shadow: none;
+    }
+    [data-leaf-menu] [data-leaf-measure-btn][aria-pressed="true"] {
+      background: var(--color-base-100, #ffffff);
+      color: var(--color-base-content, #1f2937);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+    }
+    /* Text width / measure presets across visual, hybrid, markdown and HTML surfaces */
+    .content-editor-visual,
+    [data-markdown-wrapper] textarea,
+    [data-html-wrapper] textarea {
+      transition: padding-left 0.2s ease, padding-right 0.2s ease;
+    }
+    .content-editor-visual[data-leaf-measure="narrow"] {
+      padding-left: max(2.5rem, calc((100% - 48ch) / 2)) !important;
+      padding-right: max(1rem, calc((100% - 48ch) / 2)) !important;
+    }
+    .content-editor-visual[data-leaf-measure="medium"] {
+      padding-left: max(2.5rem, calc((100% - 62ch) / 2)) !important;
+      padding-right: max(1rem, calc((100% - 62ch) / 2)) !important;
+    }
+    .content-editor-visual[data-leaf-measure="wide"] {
+      padding-left: max(2.5rem, calc((100% - 76ch) / 2)) !important;
+      padding-right: max(1rem, calc((100% - 76ch) / 2)) !important;
+    }
+    [data-leaf-measure="narrow"] [data-markdown-wrapper] textarea,
+    [data-leaf-measure="narrow"] [data-html-wrapper] textarea {
+      padding-left: max(1rem, calc((100% - 48ch) / 2)) !important;
+      padding-right: max(1rem, calc((100% - 48ch) / 2)) !important;
+    }
+    [data-leaf-measure="medium"] [data-markdown-wrapper] textarea,
+    [data-leaf-measure="medium"] [data-html-wrapper] textarea {
+      padding-left: max(1rem, calc((100% - 62ch) / 2)) !important;
+      padding-right: max(1rem, calc((100% - 62ch) / 2)) !important;
+    }
+    [data-leaf-measure="wide"] [data-markdown-wrapper] textarea,
+    [data-leaf-measure="wide"] [data-html-wrapper] textarea {
+      padding-left: max(1rem, calc((100% - 76ch) / 2)) !important;
+      padding-right: max(1rem, calc((100% - 76ch) / 2)) !important;
     }
     [data-visual-toolbar][data-toolbar-preset="advanced"]:is([data-compact-modes="true"], [data-toolbar-overflow-level="1"], [data-toolbar-overflow-level="2"], [data-toolbar-overflow-level="3"], [data-toolbar-overflow-level="4"], [data-toolbar-overflow-level="5"], [data-toolbar-overflow-level="6"], [data-toolbar-overflow-level="7"], [data-toolbar-overflow-level="8"], [data-toolbar-overflow-level="9"], [data-toolbar-overflow-level="10"]) [data-overflow-more-dropdown] {
       display: inline-flex !important;
@@ -365,13 +517,10 @@ defmodule Leaf.Styles do
     [data-visual-toolbar][data-toolbar-preset="advanced"]:is([data-toolbar-overflow-level="2"], [data-toolbar-overflow-level="3"], [data-toolbar-overflow-level="4"], [data-toolbar-overflow-level="5"], [data-toolbar-overflow-level="6"], [data-toolbar-overflow-level="7"], [data-toolbar-overflow-level="8"], [data-toolbar-overflow-level="9"], [data-toolbar-overflow-level="10"]) [data-compact-overflow="insert-table"] {
       display: list-item !important;
     }
-    [data-visual-toolbar][data-toolbar-preset="advanced"]:is([data-toolbar-overflow-level="3"], [data-toolbar-overflow-level="4"], [data-toolbar-overflow-level="5"], [data-toolbar-overflow-level="6"], [data-toolbar-overflow-level="7"], [data-toolbar-overflow-level="8"], [data-toolbar-overflow-level="9"], [data-toolbar-overflow-level="10"]) [data-toolbar-overflow="insert-video"],
-    [data-visual-toolbar][data-toolbar-preset="advanced"]:is([data-toolbar-overflow-level="3"], [data-toolbar-overflow-level="4"], [data-toolbar-overflow-level="5"], [data-toolbar-overflow-level="6"], [data-toolbar-overflow-level="7"], [data-toolbar-overflow-level="8"], [data-toolbar-overflow-level="9"], [data-toolbar-overflow-level="10"]) [data-toolbar-overflow="list-outdent"] {
+    [data-visual-toolbar][data-toolbar-preset="advanced"]:is([data-toolbar-overflow-level="3"], [data-toolbar-overflow-level="4"], [data-toolbar-overflow-level="5"], [data-toolbar-overflow-level="6"], [data-toolbar-overflow-level="7"], [data-toolbar-overflow-level="8"], [data-toolbar-overflow-level="9"], [data-toolbar-overflow-level="10"]) [data-toolbar-overflow="insert-video"] {
       display: none !important;
     }
-    [data-visual-toolbar][data-toolbar-preset="advanced"]:is([data-toolbar-overflow-level="3"], [data-toolbar-overflow-level="4"], [data-toolbar-overflow-level="5"], [data-toolbar-overflow-level="6"], [data-toolbar-overflow-level="7"], [data-toolbar-overflow-level="8"], [data-toolbar-overflow-level="9"], [data-toolbar-overflow-level="10"]) [data-compact-overflow="insert-video"],
-    [data-visual-toolbar][data-toolbar-preset="advanced"]:is([data-toolbar-overflow-level="3"], [data-toolbar-overflow-level="4"], [data-toolbar-overflow-level="5"], [data-toolbar-overflow-level="6"], [data-toolbar-overflow-level="7"], [data-toolbar-overflow-level="8"], [data-toolbar-overflow-level="9"], [data-toolbar-overflow-level="10"]) [data-compact-overflow="lists-title"],
-    [data-visual-toolbar][data-toolbar-preset="advanced"]:is([data-toolbar-overflow-level="3"], [data-toolbar-overflow-level="4"], [data-toolbar-overflow-level="5"], [data-toolbar-overflow-level="6"], [data-toolbar-overflow-level="7"], [data-toolbar-overflow-level="8"], [data-toolbar-overflow-level="9"], [data-toolbar-overflow-level="10"]) [data-compact-overflow="list-outdent"] {
+    [data-visual-toolbar][data-toolbar-preset="advanced"]:is([data-toolbar-overflow-level="3"], [data-toolbar-overflow-level="4"], [data-toolbar-overflow-level="5"], [data-toolbar-overflow-level="6"], [data-toolbar-overflow-level="7"], [data-toolbar-overflow-level="8"], [data-toolbar-overflow-level="9"], [data-toolbar-overflow-level="10"]) [data-compact-overflow="insert-video"] {
       display: list-item !important;
     }
     [data-visual-toolbar][data-toolbar-preset="advanced"]:is([data-toolbar-overflow-level="4"], [data-toolbar-overflow-level="5"], [data-toolbar-overflow-level="6"], [data-toolbar-overflow-level="7"], [data-toolbar-overflow-level="8"], [data-toolbar-overflow-level="9"], [data-toolbar-overflow-level="10"]) [data-toolbar-overflow="insert-image"] {
@@ -380,28 +529,43 @@ defmodule Leaf.Styles do
     [data-visual-toolbar][data-toolbar-preset="advanced"]:is([data-toolbar-overflow-level="4"], [data-toolbar-overflow-level="5"], [data-toolbar-overflow-level="6"], [data-toolbar-overflow-level="7"], [data-toolbar-overflow-level="8"], [data-toolbar-overflow-level="9"], [data-toolbar-overflow-level="10"]) [data-compact-overflow="insert-image"] {
       display: list-item !important;
     }
-    [data-visual-toolbar][data-toolbar-preset="advanced"]:is([data-toolbar-overflow-level="5"], [data-toolbar-overflow-level="6"], [data-toolbar-overflow-level="7"], [data-toolbar-overflow-level="8"], [data-toolbar-overflow-level="9"], [data-toolbar-overflow-level="10"]) [data-toolbar-overflow="list-indent"],
     [data-visual-toolbar][data-toolbar-preset="advanced"]:is([data-toolbar-overflow-level="5"], [data-toolbar-overflow-level="6"], [data-toolbar-overflow-level="7"], [data-toolbar-overflow-level="8"], [data-toolbar-overflow-level="9"], [data-toolbar-overflow-level="10"]) [data-toolbar-overflow="insert-emoji"] {
       display: none !important;
     }
-    [data-visual-toolbar][data-toolbar-preset="advanced"]:is([data-toolbar-overflow-level="5"], [data-toolbar-overflow-level="6"], [data-toolbar-overflow-level="7"], [data-toolbar-overflow-level="8"], [data-toolbar-overflow-level="9"], [data-toolbar-overflow-level="10"]) [data-compact-overflow="list-indent"],
     [data-visual-toolbar][data-toolbar-preset="advanced"]:is([data-toolbar-overflow-level="5"], [data-toolbar-overflow-level="6"], [data-toolbar-overflow-level="7"], [data-toolbar-overflow-level="8"], [data-toolbar-overflow-level="9"], [data-toolbar-overflow-level="10"]) [data-compact-overflow="insert-emoji"] {
       display: list-item !important;
     }
-    [data-visual-toolbar][data-toolbar-preset="advanced"]:is([data-toolbar-overflow-level="6"], [data-toolbar-overflow-level="7"], [data-toolbar-overflow-level="8"], [data-toolbar-overflow-level="9"], [data-toolbar-overflow-level="10"]) [data-toolbar-overflow="list-ordered"],
     [data-visual-toolbar][data-toolbar-preset="advanced"]:is([data-toolbar-overflow-level="6"], [data-toolbar-overflow-level="7"], [data-toolbar-overflow-level="8"], [data-toolbar-overflow-level="9"], [data-toolbar-overflow-level="10"]) [data-toolbar-overflow="insert-link"],
     [data-visual-toolbar][data-toolbar-preset="advanced"]:is([data-toolbar-overflow-level="6"], [data-toolbar-overflow-level="7"], [data-toolbar-overflow-level="8"], [data-toolbar-overflow-level="9"], [data-toolbar-overflow-level="10"]) [data-toolbar-divider="insert"] {
       display: none !important;
     }
-    [data-visual-toolbar][data-toolbar-preset="advanced"]:is([data-toolbar-overflow-level="6"], [data-toolbar-overflow-level="7"], [data-toolbar-overflow-level="8"], [data-toolbar-overflow-level="9"], [data-toolbar-overflow-level="10"]) [data-compact-overflow="list-ordered"],
     [data-visual-toolbar][data-toolbar-preset="advanced"]:is([data-toolbar-overflow-level="6"], [data-toolbar-overflow-level="7"], [data-toolbar-overflow-level="8"], [data-toolbar-overflow-level="9"], [data-toolbar-overflow-level="10"]) [data-compact-overflow="insert-link"] {
       display: list-item !important;
     }
-    [data-visual-toolbar][data-toolbar-preset="advanced"]:is([data-toolbar-overflow-level="7"], [data-toolbar-overflow-level="8"], [data-toolbar-overflow-level="9"], [data-toolbar-overflow-level="10"]) [data-toolbar-overflow="list-bullet"],
-    [data-visual-toolbar][data-toolbar-preset="advanced"]:is([data-toolbar-overflow-level="7"], [data-toolbar-overflow-level="8"], [data-toolbar-overflow-level="9"], [data-toolbar-overflow-level="10"]) [data-toolbar-divider="lists"] {
+    [data-visual-toolbar][data-toolbar-preset="advanced"]:is([data-toolbar-overflow-level="7"], [data-toolbar-overflow-level="8"], [data-toolbar-overflow-level="9"], [data-toolbar-overflow-level="10"]) [data-toolbar-overflow="list-outdent"] {
       display: none !important;
     }
-    [data-visual-toolbar][data-toolbar-preset="advanced"]:is([data-toolbar-overflow-level="7"], [data-toolbar-overflow-level="8"], [data-toolbar-overflow-level="9"], [data-toolbar-overflow-level="10"]) [data-compact-overflow="list-bullet"] {
+    [data-visual-toolbar][data-toolbar-preset="advanced"]:is([data-toolbar-overflow-level="7"], [data-toolbar-overflow-level="8"], [data-toolbar-overflow-level="9"], [data-toolbar-overflow-level="10"]) [data-compact-overflow="lists-title"],
+    [data-visual-toolbar][data-toolbar-preset="advanced"]:is([data-toolbar-overflow-level="7"], [data-toolbar-overflow-level="8"], [data-toolbar-overflow-level="9"], [data-toolbar-overflow-level="10"]) [data-compact-overflow="list-outdent"] {
+      display: list-item !important;
+    }
+    [data-visual-toolbar][data-toolbar-preset="advanced"]:is([data-toolbar-overflow-level="8"], [data-toolbar-overflow-level="9"], [data-toolbar-overflow-level="10"]) [data-toolbar-overflow="list-indent"] {
+      display: none !important;
+    }
+    [data-visual-toolbar][data-toolbar-preset="advanced"]:is([data-toolbar-overflow-level="8"], [data-toolbar-overflow-level="9"], [data-toolbar-overflow-level="10"]) [data-compact-overflow="list-indent"] {
+      display: list-item !important;
+    }
+    [data-visual-toolbar][data-toolbar-preset="advanced"]:is([data-toolbar-overflow-level="9"], [data-toolbar-overflow-level="10"]) [data-toolbar-overflow="list-ordered"] {
+      display: none !important;
+    }
+    [data-visual-toolbar][data-toolbar-preset="advanced"]:is([data-toolbar-overflow-level="9"], [data-toolbar-overflow-level="10"]) [data-compact-overflow="list-ordered"] {
+      display: list-item !important;
+    }
+    [data-visual-toolbar][data-toolbar-preset="advanced"][data-toolbar-overflow-level="10"] [data-toolbar-overflow="list-bullet"],
+    [data-visual-toolbar][data-toolbar-preset="advanced"][data-toolbar-overflow-level="10"] [data-toolbar-divider="lists"] {
+      display: none !important;
+    }
+    [data-visual-toolbar][data-toolbar-preset="advanced"][data-toolbar-overflow-level="10"] [data-compact-overflow="list-bullet"] {
       display: list-item !important;
     }
 
@@ -420,168 +584,31 @@ defmodule Leaf.Styles do
     }
 
     /* Responsive toolbar — gates on the EDITOR'S OWN width (container
-       query), not the viewport, so the toolbar reacts the same whether
-       the user is on a phone, a narrow laptop split, or a narrow embed
-       inside a wider page. Below ~640px the toolbar stays stationary
-       and wraps into compact groups so every section is visible without
-       horizontal discovery. Container queries: Chrome 105+, Safari 16+,
-       Firefox 110+. */
+       query) plus live measurement in leaf.js (`fitCompactToolbar`), which
+       peels tools strictly right-to-left into `[data-overflow-more-dropdown]`
+       only as space actually runs out. Below 480px we switch cleanly to the
+       touch-friendly mobile toolbar using the same Seamless header chrome. */
     @container leaf-editor (max-width: 640px) {
       [data-visual-toolbar] {
-        gap: 0.25rem 0.375rem;
-        padding: 0.375rem;
-      }
-
-      [data-visual-toolbar] > .flex-1 {
-        display: none;
+        gap: 0.125rem;
+        padding: 0.375rem 0.5rem;
       }
 
       [data-visual-toolbar] .mr-2 {
         margin-right: 0 !important;
       }
 
-      [data-visual-toolbar] [data-visual-toolbar-buttons] > .flex {
-        display: contents;
+      [data-visual-toolbar] .divider-horizontal {
+        margin: 0 3px;
       }
 
-      [data-visual-toolbar] [data-mode-switcher="inline"] {
+      [data-visual-toolbar] > .flex-1 {
         display: none;
       }
 
       [data-visual-toolbar] [data-mode-switcher-compact] {
         display: inline-flex;
         margin-left: auto;
-      }
-
-      [data-visual-toolbar] [data-toolbar-section="fullscreen"] {
-        display: none;
-      }
-
-      [data-visual-toolbar] button {
-        min-width: 1.625rem;
-        min-height: 1.625rem;
-        height: 1.625rem;
-        padding-left: 0.25rem;
-        padding-right: 0.25rem;
-      }
-
-      [data-visual-toolbar] svg {
-        width: 0.875rem;
-        height: 0.875rem;
-      }
-
-      [data-visual-toolbar] [data-mode-switcher],
-      [data-visual-toolbar] > .flex.items-center {
-        flex-wrap: nowrap;
-        gap: 0.125rem;
-      }
-    }
-
-    @container leaf-editor (max-width: 660px) {
-      [data-visual-toolbar][data-toolbar-preset="advanced"] [data-overflow-more-dropdown] {
-        display: inline-flex !important;
-        align-items: center;
-      }
-      [data-visual-toolbar][data-toolbar-preset="advanced"] [data-toolbar-overflow="remove-format"],
-      [data-visual-toolbar][data-toolbar-preset="advanced"] [data-toolbar-divider="remove-format"] {
-        display: none !important;
-      }
-      [data-visual-toolbar][data-toolbar-preset="advanced"] [data-compact-overflow="remove-format"] {
-        display: list-item !important;
-      }
-      [data-visual-toolbar][data-toolbar-preset="advanced"] [data-toolbar-overflow="insert-more"] {
-        display: none !important;
-      }
-      [data-visual-toolbar][data-toolbar-preset="advanced"] [data-compact-overflow="insert-title"],
-      [data-visual-toolbar][data-toolbar-preset="advanced"] [data-compact-overflow="insert-blockquote"],
-      [data-visual-toolbar][data-toolbar-preset="advanced"] [data-compact-overflow="insert-codeblock"],
-      [data-visual-toolbar][data-toolbar-preset="advanced"] [data-compact-overflow="insert-hr"],
-      [data-visual-toolbar][data-toolbar-preset="advanced"] [data-compact-overflow="insert-more-extra"] {
-        display: list-item !important;
-      }
-    }
-
-    @container leaf-editor (max-width: 630px) {
-      [data-visual-toolbar][data-toolbar-preset="advanced"] [data-toolbar-overflow="insert-table"] {
-        display: none !important;
-      }
-      [data-visual-toolbar][data-toolbar-preset="advanced"] [data-compact-overflow="insert-table"] {
-        display: list-item !important;
-      }
-    }
-
-    @container leaf-editor (max-width: 600px) {
-      [data-visual-toolbar][data-toolbar-preset="advanced"] [data-toolbar-overflow="insert-video"] {
-        display: none !important;
-      }
-      [data-visual-toolbar][data-toolbar-preset="advanced"] [data-compact-overflow="insert-video"] {
-        display: list-item !important;
-      }
-    }
-
-    @container leaf-editor (max-width: 570px) {
-      [data-visual-toolbar][data-toolbar-preset="advanced"] [data-toolbar-overflow="insert-image"] {
-        display: none !important;
-      }
-      [data-visual-toolbar][data-toolbar-preset="advanced"] [data-compact-overflow="insert-image"] {
-        display: list-item !important;
-      }
-    }
-
-    @container leaf-editor (max-width: 540px) {
-      [data-visual-toolbar][data-toolbar-preset="advanced"] [data-toolbar-overflow="insert-emoji"] {
-        display: none !important;
-      }
-      [data-visual-toolbar][data-toolbar-preset="advanced"] [data-compact-overflow="insert-emoji"] {
-        display: list-item !important;
-      }
-    }
-
-    @container leaf-editor (max-width: 510px) {
-      [data-visual-toolbar][data-toolbar-preset="advanced"] [data-toolbar-overflow="insert-link"],
-      [data-visual-toolbar][data-toolbar-preset="advanced"] [data-toolbar-divider="insert"] {
-        display: none !important;
-      }
-      [data-visual-toolbar][data-toolbar-preset="advanced"] [data-compact-overflow="insert-link"] {
-        display: list-item !important;
-      }
-    }
-
-    @container leaf-editor (max-width: 580px) {
-      [data-visual-toolbar][data-toolbar-preset="advanced"] [data-toolbar-overflow="list-outdent"] {
-        display: none !important;
-      }
-      [data-visual-toolbar][data-toolbar-preset="advanced"] [data-compact-overflow="lists-title"],
-      [data-visual-toolbar][data-toolbar-preset="advanced"] [data-compact-overflow="list-outdent"] {
-        display: list-item !important;
-      }
-    }
-
-    @container leaf-editor (max-width: 550px) {
-      [data-visual-toolbar][data-toolbar-preset="advanced"] [data-toolbar-overflow="list-indent"] {
-        display: none !important;
-      }
-      [data-visual-toolbar][data-toolbar-preset="advanced"] [data-compact-overflow="list-indent"] {
-        display: list-item !important;
-      }
-    }
-
-    @container leaf-editor (max-width: 520px) {
-      [data-visual-toolbar][data-toolbar-preset="advanced"] [data-toolbar-overflow="list-ordered"] {
-        display: none !important;
-      }
-      [data-visual-toolbar][data-toolbar-preset="advanced"] [data-compact-overflow="list-ordered"] {
-        display: list-item !important;
-      }
-    }
-
-    @container leaf-editor (max-width: 490px) {
-      [data-visual-toolbar][data-toolbar-preset="advanced"] [data-toolbar-overflow="list-bullet"],
-      [data-visual-toolbar][data-toolbar-preset="advanced"] [data-toolbar-divider="lists"] {
-        display: none !important;
-      }
-      [data-visual-toolbar][data-toolbar-preset="advanced"] [data-compact-overflow="list-bullet"] {
-        display: list-item !important;
       }
     }
 
@@ -590,20 +617,43 @@ defmodule Leaf.Styles do
         display: none !important;
       }
 
-      [data-leaf-chrome="full"] [data-leaf-body-wrapper] {
-        border-top: 1px solid color-mix(in oklab, var(--color-base-content, #1f2937) 12%, transparent);
-        border-radius: 0.5rem !important;
-      }
-
       [data-mobile-toolbar] {
         display: flex;
       }
 
+      [data-leaf-chrome="full"] [data-mobile-toolbar] {
+        margin-bottom: 0;
+        padding: 0.35rem 0.5rem;
+        min-height: 2.65rem;
+        border-radius: 0.65rem 0.65rem 0 0;
+        border: 1px solid color-mix(in oklab, var(--color-base-content, #1f2937) 12%, transparent);
+        border-bottom-color: color-mix(in oklab, var(--color-base-content, #1f2937) 9%, transparent);
+        background: color-mix(in oklab, var(--color-base-200, #f3f4f6) 48%, var(--color-base-100, #ffffff));
+        gap: 0.15rem;
+      }
+
+      [data-leaf-chrome="full"] [data-mobile-toolbar] .btn {
+        border-radius: 0.4rem;
+        color: color-mix(in oklab, var(--color-base-content, #1f2937) 78%, transparent);
+      }
+
+      [data-leaf-chrome="full"] [data-mobile-toolbar] .btn:hover {
+        color: var(--color-base-content, #1f2937);
+        background: color-mix(in oklab, var(--color-base-content, #1f2937) 7%, transparent);
+      }
+
+      [data-leaf-chrome="full"] [data-leaf-body-wrapper] {
+        border-top: none;
+        border-radius: 0 0 0.65rem 0.65rem !important;
+      }
+
       [data-mobile-toolbar] button,
       [data-mobile-toolbar] summary {
-        min-width: 2.25rem;
-        min-height: 2.25rem;
-        height: 2.25rem;
+        min-width: 2rem;
+        min-height: 2rem;
+        height: 2rem;
+        padding-left: 0.45rem;
+        padding-right: 0.45rem;
       }
 
       [data-mobile-toolbar] ul button {

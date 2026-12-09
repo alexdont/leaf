@@ -132,6 +132,9 @@ msgstr ""
 msgid "Duplicate"
 msgstr ""
 
+msgid "Edit"
+msgstr ""
+
 msgid "Edit <{tag}> source"
 msgstr ""
 
@@ -156,6 +159,9 @@ msgstr ""
 msgid "Exit fullscreen"
 msgstr ""
 
+msgid "Exit reading mode"
+msgstr ""
+
 msgid "Export"
 msgstr ""
 
@@ -165,13 +171,13 @@ msgstr ""
 msgid "Format"
 msgstr ""
 
+msgid "Full"
+msgstr ""
+
 msgid "Fullscreen"
 msgstr ""
 
 msgid "HTML"
-msgstr ""
-
-msgid "HTML mode"
 msgstr ""
 
 msgid "Heading"
@@ -196,9 +202,6 @@ msgid "Horizontal Rule"
 msgstr ""
 
 msgid "Hybrid"
-msgstr ""
-
-msgid "Hybrid mode"
 msgstr ""
 
 msgid "Image"
@@ -258,7 +261,7 @@ msgstr ""
 msgid "Markdown"
 msgstr ""
 
-msgid "Markdown mode"
+msgid "Medium"
 msgstr ""
 
 msgid "Mode"
@@ -276,6 +279,9 @@ msgstr ""
 msgid "More tools"
 msgstr ""
 
+msgid "Narrow"
+msgstr ""
+
 msgid "No address yet"
 msgstr ""
 
@@ -291,6 +297,9 @@ msgstr ""
 msgid "Open image"
 msgstr ""
 
+msgid "Paragraph focus"
+msgstr ""
+
 msgid "Picture"
 msgstr ""
 
@@ -298,6 +307,9 @@ msgid "Poster URL (optional)"
 msgstr ""
 
 msgid "Quote"
+msgstr ""
+
+msgid "Reading mode"
 msgstr ""
 
 msgid "Redo"
@@ -363,10 +375,16 @@ msgstr ""
 msgid "Text"
 msgstr ""
 
+msgid "Text width"
+msgstr ""
+
 msgid "Toggle Header Row"
 msgstr ""
 
 msgid "Toggle fullscreen"
+msgstr ""
+
+msgid "Typewriter mode"
 msgstr ""
 
 msgid "Undo"
@@ -390,7 +408,7 @@ msgstr ""
 msgid "Visual"
 msgstr ""
 
-msgid "Visual mode"
+msgid "Wide"
 msgstr ""
 
 msgid "height"

@@ -26,7 +26,7 @@ defmodule Leaf.ShippedArtifactsTest do
     test "carries the strings a translator would look for" do
       msgids = Pot.msgids(Pot.source())
 
-      for expected <- ["Bold", "Italic", "Markdown mode", "Searching…", "Unsaved changes"] do
+      for expected <- ["Bold", "Italic", "Markdown", "Searching…", "Unsaved changes"] do
         assert expected in msgids
       end
     end

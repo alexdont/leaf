@@ -884,6 +884,17 @@ test("paragraph focus mode highlights only active paragraph/list-item/selection,
   // Markdown output stays completely clean
   assert.equal(e._currentMarkdown(), "First paragraph\n\nRemote paragraph");
 
+  // 5b. LiveView morphdom patch stripping attributes on el & _visualEl restores focus mode in updated()
+  wrapper.removeAttribute("data-leaf-focus-mode");
+  wrapper.removeAttribute("data-leaf-focus-armed");
+  e._visualEl.removeAttribute("data-leaf-focus-mode");
+  e._visualEl.removeAttribute("data-leaf-focus-armed");
+  e.updated();
+  assert.equal(wrapper.getAttribute("data-leaf-focus-armed"), "true", "root armed restored after LiveView patch");
+  assert.equal(wrapper.getAttribute("data-leaf-focus-mode"), "true", "root focus restored after LiveView patch");
+  assert.equal(e._visualEl.getAttribute("data-leaf-focus-armed"), "true", "surface armed restored after LiveView patch");
+  assert.equal(e._visualEl.getAttribute("data-leaf-focus-mode"), "true", "surface focus restored after LiveView patch");
+
   // 6. Toggle OFF cleans up attribute, classes, and button state (works in readonly too)
   e._readonly = true;
   e._execToolbarAction("focusMode");
@@ -971,6 +982,118 @@ test("dragging a paragraph with the block handle carries the caret along to the 
 
   e.cleanup();
   globalThis.MutationObserver = prevMO;
+});
+
+test("reading mode switches editor to clean read-only view, exits Hybrid markers, survives LiveView patches, and exits cleanly", { skip: dom.skip }, () => {
+  const e = dom.editor("<p>Hello <strong>world</strong></p>", "hybrid");
+  delete e._updateSourceBlock;
+  delete e._refreshSourceBlock;
+
+  const wrapper = document.createElement("div");
+  wrapper.setAttribute("data-readonly", "false");
+  const optMenu = document.createElement("details");
+  optMenu.setAttribute("data-leaf-options-menu", "");
+  const readBtn = document.createElement("button");
+  readBtn.setAttribute("data-toolbar-action", "readingMode");
+  readBtn.setAttribute("aria-pressed", "false");
+  optMenu.appendChild(readBtn);
+  wrapper.appendChild(optMenu);
+  wrapper.appendChild(e._visualEl);
+  document.body.appendChild(wrapper);
+  e.el = wrapper;
+  e._hostReadonly = false;
+  e._readonly = false;
+  e._setupFocusMode();
+
+  // Enter hybrid source mode first
+  caretAtEnd(e._visualEl.querySelector("p"));
+  e._updateSourceBlock();
+  assert.equal(e._visualEl.querySelector("p").getAttribute("data-leaf-source"), "p");
+
+  // Toggle Reading Mode ON -> exits source mode, locks contenteditable, sets attributes & menu dot
+  e._execToolbarAction("readingMode");
+  assert.equal(e._readingMode, true);
+  assert.equal(e._readonly, true);
+  assert.equal(e._visualEl.getAttribute("contenteditable"), "false");
+  assert.equal(e._visualEl.getAttribute("data-leaf-reading-mode"), "true");
+  assert.equal(wrapper.getAttribute("data-leaf-reading-mode"), "true");
+  assert.equal(e._visualEl.querySelector("[data-leaf-source]"), null, "Hybrid source markers exited in reading mode");
+  assert.equal(readBtn.getAttribute("aria-pressed"), "true");
+  assert.equal(optMenu.getAttribute("data-leaf-view-active"), "true");
+
+  // LiveView morphdom patch stripping attributes -> updated() keeps Reading Mode locked
+  wrapper.removeAttribute("data-leaf-reading-mode");
+  e._visualEl.removeAttribute("data-leaf-reading-mode");
+  e._visualEl.setAttribute("contenteditable", "true");
+  e.updated();
+  assert.equal(wrapper.getAttribute("data-leaf-reading-mode"), "true");
+  assert.equal(e._visualEl.getAttribute("data-leaf-reading-mode"), "true");
+  assert.equal(e._readonly, true);
+
+  // Toggle Reading Mode OFF (works even while _readonly is true!)
+  e._execToolbarAction("readingMode");
+  assert.equal(e._readingMode, false);
+  assert.equal(e._readonly, false);
+  assert.equal(e._visualEl.getAttribute("contenteditable"), "true");
+  assert.equal(wrapper.hasAttribute("data-leaf-reading-mode"), false);
+  assert.equal(optMenu.hasAttribute("data-leaf-view-active"), false);
+
+  e._teardownFocusMode();
+  e.cleanup();
+  wrapper.remove();
+});
+
+test("typewriter mode centers the active line vertically inside the editor scroll container and survives LiveView patches", { skip: dom.skip }, () => {
+  const e = dom.editor("<p>Top line</p><p>Middle line</p><p>Bottom line</p>", "visual");
+  const wrapper = document.createElement("div");
+  const optMenu = document.createElement("details");
+  optMenu.setAttribute("data-leaf-options-menu", "");
+  const twBtn = document.createElement("button");
+  twBtn.setAttribute("data-toolbar-action", "typewriterMode");
+  twBtn.setAttribute("aria-pressed", "false");
+  optMenu.appendChild(twBtn);
+  wrapper.appendChild(optMenu);
+  wrapper.appendChild(e._visualEl);
+  document.body.appendChild(wrapper);
+  e.el = wrapper;
+  e._setupFocusMode();
+
+  // Stub geometry: editor viewport is 400px tall (top=100, targetY = 100 + 180 = 280),
+  // bottom paragraph currently sits at y=460 (height=20, mid=470 -> delta = +190).
+  let scrolledTo = null;
+  e._visualEl.scrollTop = 50;
+  e._visualEl.scrollTo = (opts) => {
+    scrolledTo = opts;
+    e._visualEl.scrollTop = opts.top;
+  };
+  e._visualEl.getBoundingClientRect = () => ({ top: 100, bottom: 500, height: 400, width: 600, left: 0, right: 600 });
+  const pBottom = e._visualEl.children[2];
+  pBottom.getBoundingClientRect = () => ({ top: 460, bottom: 480, height: 20, width: 500, left: 0, right: 500 });
+  caretAtEnd(pBottom);
+
+  e._execToolbarAction("typewriterMode");
+  assert.equal(e._typewriterMode, true);
+  assert.equal(e._visualEl.getAttribute("data-leaf-typewriter-mode"), "true");
+  assert.equal(twBtn.getAttribute("aria-pressed"), "true");
+  assert.equal(optMenu.getAttribute("data-leaf-view-active"), "true");
+  assert.ok(scrolledTo, "scrollTo invoked to center caret");
+  assert.equal(Math.round(scrolledTo.top), 240, "scrolled to center active line at 45% height");
+
+  // LiveView patch preserves typewriter mode
+  wrapper.removeAttribute("data-leaf-typewriter-mode");
+  e._visualEl.removeAttribute("data-leaf-typewriter-mode");
+  e.updated();
+  assert.equal(e._visualEl.getAttribute("data-leaf-typewriter-mode"), "true");
+
+  // Toggle OFF cleans up
+  e._execToolbarAction("typewriterMode");
+  assert.equal(e._typewriterMode, false);
+  assert.equal(e._visualEl.hasAttribute("data-leaf-typewriter-mode"), false);
+  assert.equal(optMenu.hasAttribute("data-leaf-view-active"), false);
+
+  e._teardownFocusMode();
+  e.cleanup();
+  wrapper.remove();
 });
 
 test("table toolbar buttons preview actual ghost rows/cols, cloned duplicates, sliding swaps, delete, header, and selectAll without affecting markdown", { skip: dom.skip }, () => {
@@ -1082,4 +1205,65 @@ test("table toolbar buttons preview actual ghost rows/cols, cloned duplicates, s
     e._teardownTableBar();
   });
   e.cleanup();
+});
+
+test("text width presets update data-leaf-measure, work in reading mode, and survive LiveView patches", { skip: dom.skip }, () => {
+  const e = dom.editor("<p>First paragraph</p><p>Second paragraph</p>", "hybrid");
+  const wrapper = document.createElement("div");
+  wrapper.innerHTML = `
+    <details data-leaf-options-menu>
+      <summary>Options</summary>
+      <button data-toolbar-action="readingMode" aria-pressed="false"></button>
+      <button data-toolbar-action="measureNarrow" data-leaf-measure-btn="narrow" aria-pressed="false"></button>
+      <button data-toolbar-action="measureMedium" data-leaf-measure-btn="medium" aria-pressed="false"></button>
+      <button data-toolbar-action="measureWide" data-leaf-measure-btn="wide" aria-pressed="false"></button>
+      <button data-toolbar-action="measureFull" data-leaf-measure-btn="full" aria-pressed="true"></button>
+    </details>
+  `;
+  wrapper.appendChild(e._visualEl);
+  document.body.appendChild(wrapper);
+  e.el = wrapper;
+  e._hostReadonly = false;
+  e._setupFocusMode();
+
+  const menu = wrapper.querySelector("[data-leaf-options-menu]");
+
+  // Default measure is full (no data-leaf-measure attr, no active dot)
+  assert.equal(wrapper.getAttribute("data-leaf-measure"), null);
+  assert.equal(e._visualEl.getAttribute("data-leaf-measure"), null);
+  assert.equal(menu.getAttribute("data-leaf-view-active"), null);
+
+  // Narrow sets data-leaf-measure, updates aria-pressed, and lights the menu dot
+  e._execToolbarAction("measureNarrow");
+  assert.equal(wrapper.getAttribute("data-leaf-measure"), "narrow");
+  assert.equal(e._visualEl.getAttribute("data-leaf-measure"), "narrow");
+  assert.equal(menu.getAttribute("data-leaf-view-active"), "true");
+  assert.equal(wrapper.querySelector('[data-toolbar-action="measureNarrow"]').getAttribute("aria-pressed"), "true");
+  assert.equal(wrapper.querySelector('[data-toolbar-action="measureFull"]').getAttribute("aria-pressed"), "false");
+
+  // Simulate LiveView morphdom stripping client-side attributes on patch
+  wrapper.removeAttribute("data-leaf-measure");
+  e._visualEl.removeAttribute("data-leaf-measure");
+  e.updated();
+  assert.equal(wrapper.getAttribute("data-leaf-measure"), "narrow", "measure restored after updated()");
+  assert.equal(e._visualEl.getAttribute("data-leaf-measure"), "narrow", "visual measure restored after updated()");
+
+  // Works in Reading Mode too
+  e._execToolbarAction("readingMode");
+  assert.equal(e._readingMode, true);
+  e._execToolbarAction("measureMedium");
+  assert.equal(wrapper.getAttribute("data-leaf-measure"), "medium", "measure adjustable in reading mode");
+  e._execToolbarAction("measureWide");
+  assert.equal(wrapper.getAttribute("data-leaf-measure"), "wide");
+
+  // Resetting measure to full and exiting reading mode clears active dot
+  e._execToolbarAction("measureFull");
+  assert.equal(wrapper.getAttribute("data-leaf-measure"), null);
+  assert.equal(e._visualEl.getAttribute("data-leaf-measure"), null);
+  e._execToolbarAction("readingMode");
+  assert.equal(menu.getAttribute("data-leaf-view-active"), null);
+
+  e._teardownFocusMode();
+  e.cleanup();
+  wrapper.remove();
 });

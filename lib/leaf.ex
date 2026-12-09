@@ -1341,6 +1341,21 @@ defmodule Leaf do
         leaf-toolbar-pending
       >
         <%= unless @readonly do %>
+          <div class="hidden items-center gap-1.5" data-reading-mode-bar>
+            <span class="inline-flex items-center gap-1.5 text-xs font-medium opacity-75 px-1.5">
+              <.tool_icon name="book-open" />
+              <span>{t("Reading mode")}</span>
+            </span>
+            <button
+              type="button"
+              data-toolbar-action="readingMode"
+              class="btn btn-xs btn-ghost px-2"
+              title={t("Exit reading mode")}
+              aria-label={t("Exit reading mode")}
+            >
+              {t("Edit")}
+            </button>
+          </div>
           <div data-visual-toolbar-buttons class="contents">
             <%!-- Undo/Redo --%>
             <div class="flex items-center gap-0.5 mr-2">
@@ -2002,116 +2017,11 @@ defmodule Leaf do
         <%!-- Spacer --%>
         <div class="flex-1"></div>
 
-        <%!-- Mode Switcher. Every tab is gated on the deny list, and the
-             whole switcher disappears when only one mode survives — a lone
-             tab switches to nothing. --%>
-        <div :if={@show_mode_switcher} class="flex items-center gap-0.5" data-mode-switcher="inline">
-          <div class="divider divider-horizontal mx-0.5 h-6"></div>
-          <%= if :hybrid in @allowed_modes do %>
-            <button
-              type="button"
-              data-mode-tab="hybrid"
-              class={["btn btn-xs px-1.5", (@mode == :hybrid && "btn-active") || "btn-ghost"]}
-              title={t("Hybrid mode")}
-              aria-label={t("Hybrid mode")}
-            >
-              <.tool_icon name="sparkles" />
-            </button>
-          <% end %>
-          <%= if :visual in @allowed_modes do %>
-            <button
-              type="button"
-              data-mode-tab="visual"
-              class={["btn btn-xs px-1.5", (@mode == :visual && "btn-active") || "btn-ghost"]}
-              title={t("Visual mode")}
-              aria-label={t("Visual mode")}
-            >
-              <.tool_icon name="eye" />
-            </button>
-          <% end %>
-          <%= if :markdown in @allowed_modes do %>
-            <button
-              type="button"
-              data-mode-tab="markdown"
-              class={["btn btn-xs px-1.5", (@mode == :markdown && "btn-active") || "btn-ghost"]}
-              title={t("Markdown mode")}
-              aria-label={t("Markdown mode")}
-            >
-              <.tool_icon name="markdown" />
-            </button>
-          <% end %>
-          <%= if :html in @allowed_modes do %>
-            <button
-              type="button"
-              data-mode-tab="html"
-              class={["btn btn-xs px-1.5", (@mode == :html && "btn-active") || "btn-ghost"]}
-              title={t("HTML mode")}
-              aria-label={t("HTML mode")}
-            >
-              <.tool_icon name="html" />
-            </button>
-          <% end %>
-        </div>
-
-        <%!-- Focus paragraph & fullscreen toggles (advanced preset only) --%>
-        <%= if @preset == :advanced do %>
-          <div class="flex items-center gap-0.5" data-toolbar-section="fullscreen">
-            <div class="divider divider-horizontal mx-0.5 h-6"></div>
-            <button
-              type="button"
-              data-toolbar-action="focusMode"
-              data-leaf-focus-btn
-              aria-pressed="false"
-              class="btn btn-xs btn-ghost px-1.5"
-              title={t("Focus paragraph")}
-              aria-label={t("Focus paragraph")}
-            >
-              <.tool_icon name="focus" />
-            </button>
-            <button
-              type="button"
-              data-toolbar-action="fullscreen"
-              data-leaf-fullscreen-btn
-              class="btn btn-xs btn-ghost px-1.5"
-              title={t("Toggle fullscreen")}
-              aria-label={t("Toggle fullscreen")}
-            >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke-width="1.85"
-                stroke="currentColor"
-                class="w-3.5 h-3.5"
-                data-leaf-fullscreen-enter
-              >
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  d="M3.75 3.75v4.5m0-4.5h4.5m-4.5 0L9 9M3.75 20.25v-4.5m0 4.5h4.5m-4.5 0L9 15M20.25 3.75h-4.5m4.5 0v4.5m0-4.5L15 9m5.25 11.25h-4.5m4.5 0v-4.5m0 4.5L15 15"
-                />
-              </svg>
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke-width="1.85"
-                stroke="currentColor"
-                class="w-3.5 h-3.5"
-                data-leaf-fullscreen-exit
-                {inline_style(@strict_styles, "display:none")}
-              >
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  d="M9 9V4.5M9 9H4.5M9 9 3.75 3.75M9 15v4.5M9 15H4.5M9 15l-5.25 5.25M15 9h4.5M15 9V4.5M15 9l5.25-5.25M15 15h4.5M15 15v4.5m0-4.5l5.25 5.25"
-                />
-              </svg>
-            </button>
-          </div>
-        <% end %>
-
-        <details class="relative hidden" data-mode-switcher-compact>
+        <details
+          class={["relative", @preset != :advanced && !@show_mode_switcher && "hidden"]}
+          data-mode-switcher-compact
+          data-leaf-options-menu
+        >
           <summary
             class="btn btn-xs btn-ghost px-1.5 cursor-pointer"
             title={t("More editor options")}
@@ -2126,54 +2036,100 @@ defmodule Leaf do
           >
             <%= if @show_mode_switcher do %>
               <li class="menu-title text-xs px-2 pt-1">{t("Mode")}</li>
-              <li :if={:hybrid in @allowed_modes}>
-                <button
-                  type="button"
-                  data-mode-tab="hybrid"
-                  class={(@mode == :hybrid && "btn-active") || "btn-ghost"}
-                >
-                  <.tool_icon name="sparkles" /><span>{t("Hybrid")}</span>
-                </button>
-              </li>
-              <li :if={:visual in @allowed_modes}>
-                <button
-                  type="button"
-                  data-mode-tab="visual"
-                  class={(@mode == :visual && "btn-active") || "btn-ghost"}
-                >
-                  <.tool_icon name="eye" /><span>{t("Visual")}</span>
-                </button>
-              </li>
-              <li :if={:markdown in @allowed_modes}>
-                <button
-                  type="button"
-                  data-mode-tab="markdown"
-                  class={(@mode == :markdown && "btn-active") || "btn-ghost"}
-                >
-                  <.tool_icon name="markdown" /><span>{t("Markdown")}</span>
-                </button>
-              </li>
-              <li :if={:html in @allowed_modes}>
-                <button
-                  type="button"
-                  data-mode-tab="html"
-                  class={(@mode == :html && "btn-active") || "btn-ghost"}
-                >
-                  <.tool_icon name="html" /><span>{t("HTML")}</span>
-                </button>
-              </li>
+              <.mode_tiles mode={@mode} allowed_modes={@allowed_modes} />
             <% end %>
             <%= if @preset == :advanced do %>
               <li class="menu-title text-xs px-2 pt-1">{t("View")}</li>
+              <%= unless @readonly do %>
+                <li>
+                  <button
+                    type="button"
+                    data-toolbar-action="readingMode"
+                    data-leaf-view-toggle
+                    aria-pressed="false"
+                  >
+                    <.tool_icon name="book-open" /><span>{t("Reading mode")}</span>
+                    <span data-leaf-view-switch aria-hidden="true"></span>
+                  </button>
+                </li>
+              <% end %>
               <li>
-                <button type="button" data-toolbar-action="focusMode" aria-pressed="false">
-                  <.tool_icon name="focus" /><span>{t("Focus paragraph")}</span>
+                <button
+                  type="button"
+                  data-toolbar-action="typewriterMode"
+                  data-leaf-view-toggle
+                  aria-pressed="false"
+                >
+                  <.tool_icon name="typewriter" /><span>{t("Typewriter mode")}</span>
+                  <span data-leaf-view-switch aria-hidden="true"></span>
                 </button>
               </li>
               <li>
-                <button type="button" data-toolbar-action="fullscreen">
-                  <.tool_icon name="fullscreen" /><span>{t("Fullscreen")}</span>
+                <button
+                  type="button"
+                  data-toolbar-action="focusMode"
+                  data-leaf-view-toggle
+                  aria-pressed="false"
+                >
+                  <.tool_icon name="focus" /><span>{t("Paragraph focus")}</span>
+                  <span data-leaf-view-switch aria-hidden="true"></span>
                 </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  data-toolbar-action="fullscreen"
+                  data-leaf-view-toggle
+                  aria-pressed="false"
+                >
+                  <.tool_icon name="fullscreen" /><span>{t("Fullscreen")}</span>
+                  <span data-leaf-view-switch aria-hidden="true"></span>
+                </button>
+              </li>
+              <li class="menu-title text-xs px-2 pt-1">{t("Text width")}</li>
+              <li data-leaf-measure-item>
+                <div
+                  role="group"
+                  aria-label={t("Text width")}
+                  data-leaf-measure-group
+                >
+                  <button
+                    type="button"
+                    data-toolbar-action="measureNarrow"
+                    data-leaf-measure-btn="narrow"
+                    aria-pressed="false"
+                    class="btn btn-xs btn-ghost"
+                  >
+                    {t("Narrow")}
+                  </button>
+                  <button
+                    type="button"
+                    data-toolbar-action="measureMedium"
+                    data-leaf-measure-btn="medium"
+                    aria-pressed="false"
+                    class="btn btn-xs btn-ghost"
+                  >
+                    {t("Medium")}
+                  </button>
+                  <button
+                    type="button"
+                    data-toolbar-action="measureWide"
+                    data-leaf-measure-btn="wide"
+                    aria-pressed="false"
+                    class="btn btn-xs btn-ghost"
+                  >
+                    {t("Wide")}
+                  </button>
+                  <button
+                    type="button"
+                    data-toolbar-action="measureFull"
+                    data-leaf-measure-btn="full"
+                    aria-pressed="true"
+                    class="btn btn-xs btn-active"
+                  >
+                    {t("Full")}
+                  </button>
+                </div>
               </li>
             <% end %>
           </ul>
@@ -2189,6 +2145,22 @@ defmodule Leaf do
           data-mobile-toolbar
           data-toolbar-preset={to_string(@preset)}
         >
+          <div class="hidden items-center gap-1.5" data-reading-mode-bar>
+            <span class="inline-flex items-center gap-1.5 text-xs font-medium opacity-75 px-1.5">
+              <.tool_icon name="book-open" />
+              <span>{t("Reading mode")}</span>
+            </span>
+            <button
+              type="button"
+              data-toolbar-action="readingMode"
+              class="btn btn-xs btn-ghost px-2"
+              title={t("Exit reading mode")}
+              aria-label={t("Exit reading mode")}
+            >
+              {t("Edit")}
+            </button>
+          </div>
+          <div data-mobile-toolbar-buttons class="contents">
           <button
             type="button"
             data-toolbar-action="bold"
@@ -2397,6 +2369,7 @@ defmodule Leaf do
               </li>
             </ul>
           </details>
+          </div>
 
           <div class="flex-1"></div>
 
@@ -2435,54 +2408,98 @@ defmodule Leaf do
             <ul class={leaf_menu_class("right-0")} data-leaf-menu>
               <%= if @show_mode_switcher do %>
                 <li class="menu-title text-xs px-2 pt-1">{t("Mode")}</li>
-                <li :if={:hybrid in @allowed_modes}>
-                  <button
-                    type="button"
-                    data-mode-tab="hybrid"
-                    class={(@mode == :hybrid && "btn-active") || "btn-ghost"}
-                  >
-                    <.tool_icon name="sparkles" /><span>{t("Hybrid")}</span>
-                  </button>
-                </li>
-                <li :if={:visual in @allowed_modes}>
-                  <button
-                    type="button"
-                    data-mode-tab="visual"
-                    class={(@mode == :visual && "btn-active") || "btn-ghost"}
-                  >
-                    <.tool_icon name="eye" /><span>{t("Visual")}</span>
-                  </button>
-                </li>
-                <li :if={:markdown in @allowed_modes}>
-                  <button
-                    type="button"
-                    data-mode-tab="markdown"
-                    class={(@mode == :markdown && "btn-active") || "btn-ghost"}
-                  >
-                    <.tool_icon name="markdown" /><span>{t("Markdown")}</span>
-                  </button>
-                </li>
-                <li :if={:html in @allowed_modes}>
-                  <button
-                    type="button"
-                    data-mode-tab="html"
-                    class={(@mode == :html && "btn-active") || "btn-ghost"}
-                  >
-                    <.tool_icon name="html" /><span>{t("HTML")}</span>
-                  </button>
-                </li>
+                <.mode_tiles mode={@mode} allowed_modes={@allowed_modes} />
               <% end %>
               <%= if @preset == :advanced do %>
                 <li class="menu-title text-xs px-2 pt-1">{t("View")}</li>
                 <li>
-                  <button type="button" data-toolbar-action="focusMode" aria-pressed="false">
-                    <.tool_icon name="focus" /><span>{t("Focus paragraph")}</span>
+                  <button
+                    type="button"
+                    data-toolbar-action="readingMode"
+                    data-leaf-view-toggle
+                    aria-pressed="false"
+                  >
+                    <.tool_icon name="book-open" /><span>{t("Reading mode")}</span>
+                    <span data-leaf-view-switch aria-hidden="true"></span>
                   </button>
                 </li>
                 <li>
-                  <button type="button" data-toolbar-action="fullscreen">
-                    <.tool_icon name="fullscreen" /><span>{t("Fullscreen")}</span>
+                  <button
+                    type="button"
+                    data-toolbar-action="typewriterMode"
+                    data-leaf-view-toggle
+                    aria-pressed="false"
+                  >
+                    <.tool_icon name="typewriter" /><span>{t("Typewriter mode")}</span>
+                    <span data-leaf-view-switch aria-hidden="true"></span>
                   </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    data-toolbar-action="focusMode"
+                    data-leaf-view-toggle
+                    aria-pressed="false"
+                  >
+                    <.tool_icon name="focus" /><span>{t("Paragraph focus")}</span>
+                    <span data-leaf-view-switch aria-hidden="true"></span>
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    data-toolbar-action="fullscreen"
+                    data-leaf-view-toggle
+                    aria-pressed="false"
+                  >
+                    <.tool_icon name="fullscreen" /><span>{t("Fullscreen")}</span>
+                    <span data-leaf-view-switch aria-hidden="true"></span>
+                  </button>
+                </li>
+                <li class="menu-title text-xs px-2 pt-1">{t("Text width")}</li>
+                <li data-leaf-measure-item>
+                  <div
+                    role="group"
+                    aria-label={t("Text width")}
+                    data-leaf-measure-group
+                  >
+                    <button
+                      type="button"
+                      data-toolbar-action="measureNarrow"
+                      data-leaf-measure-btn="narrow"
+                      aria-pressed="false"
+                      class="btn btn-xs btn-ghost"
+                    >
+                      {t("Narrow")}
+                    </button>
+                    <button
+                      type="button"
+                      data-toolbar-action="measureMedium"
+                      data-leaf-measure-btn="medium"
+                      aria-pressed="false"
+                      class="btn btn-xs btn-ghost"
+                    >
+                      {t("Medium")}
+                    </button>
+                    <button
+                      type="button"
+                      data-toolbar-action="measureWide"
+                      data-leaf-measure-btn="wide"
+                      aria-pressed="false"
+                      class="btn btn-xs btn-ghost"
+                    >
+                      {t("Wide")}
+                    </button>
+                    <button
+                      type="button"
+                      data-toolbar-action="measureFull"
+                      data-leaf-measure-btn="full"
+                      aria-pressed="true"
+                      class="btn btn-xs btn-active"
+                    >
+                      {t("Full")}
+                    </button>
+                  </div>
                 </li>
               <% end %>
             </ul>
@@ -2665,6 +2682,44 @@ defmodule Leaf do
       "flex-col flex-nowrap max-h-[min(70vh,28rem)] overflow-y-auto",
       extra
     ]
+  end
+
+  # The editing modes as one row of tiles (icon over label) in the "⋮"
+  # menus: the current one raised, like the Text width picker below it.
+  attr(:mode, :atom, required: true)
+  attr(:allowed_modes, :list, required: true)
+
+  defp mode_tiles(assigns) do
+    assigns =
+      assign(
+        assigns,
+        :tiles,
+        for(
+          {mode, icon, label} <- [
+            {:hybrid, "sparkles", t("Hybrid")},
+            {:visual, "eye", t("Visual")},
+            {:markdown, "markdown", t("Markdown")},
+            {:html, "html", t("HTML")}
+          ],
+          mode in assigns.allowed_modes,
+          do: %{mode: mode, icon: icon, label: label}
+        )
+      )
+
+    ~H"""
+    <li data-leaf-mode-item>
+      <div role="group" aria-label={t("Mode")} data-leaf-mode-group>
+        <button
+          :for={tile <- @tiles}
+          type="button"
+          data-mode-tab={tile.mode}
+          class={(@mode == tile.mode && "btn-active") || "btn-ghost"}
+        >
+          <.tool_icon name={tile.icon} /><span>{tile.label}</span>
+        </button>
+      </div>
+    </li>
+    """
   end
 
   # -- Toolbar icons --
@@ -2930,6 +2985,23 @@ defmodule Leaf do
 
   defp tool_glyph("download"),
     do: stroke_icon(["M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4", "m7 10 5 5 5-5", "M12 15V3"])
+
+  defp tool_glyph("book-open"),
+    do:
+      stroke_icon([
+        "M12 7v14",
+        "M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3Z"
+      ])
+
+  defp tool_glyph("typewriter"),
+    do:
+      stroke_icon([
+        "M4 12h16",
+        "M12 3.5v4",
+        "m9.5 5.5 2.5 2.5 2.5-2.5",
+        "M12 20.5v-4",
+        "m9.5 18.5 2.5-2.5 2.5 2.5"
+      ])
 
   defp tool_glyph("focus"),
     do: stroke_icon([{"M5 6h14", "0.35"}, "M3 12h18", {"M5 18h14", "0.35"}])
@@ -3630,13 +3702,18 @@ defmodule Leaf do
         t("Drag to resize · Double-click to fit content"),
       "Duplicate" => t("Duplicate"),
       "Double-click to edit" => t("Double-click to edit"),
+      "Edit" => t("Edit"),
       "Edit <{tag}> source" => t("Edit <{tag}> source"),
       "Edit image URL" => t("Edit image URL"),
       "Edit link" => t("Edit link"),
       "Edit link URL" => t("Edit link URL"),
       "Exit focus mode" => t("Exit focus mode"),
       "Exit fullscreen" => t("Exit fullscreen"),
+      "Exit reading mode" => t("Exit reading mode"),
       "Focus paragraph" => t("Focus paragraph"),
+      "Paragraph focus" => t("Paragraph focus"),
+      "Reading mode" => t("Reading mode"),
+      "Typewriter mode" => t("Typewriter mode"),
       "Heading 1" => t("Heading 1"),
       "Heading 2" => t("Heading 2"),
       "Heading 3" => t("Heading 3"),

@@ -70,9 +70,9 @@ defmodule Leaf.DenyModesTest do
 
     refute html =~ ~s(data-mode-tab="markdown")
     refute html =~ ~s(data-mode-tab="html")
-    # Three switchers, two allowed modes each.
-    assert length(Regex.scan(~r/data-mode-tab="hybrid"/, html)) == 3
-    assert length(Regex.scan(~r/data-mode-tab="visual"/, html)) == 3
+    # Two switchers (the "⋮" menu and the phone menu), two allowed modes each.
+    assert length(Regex.scan(~r/data-mode-tab="hybrid"/, html)) == 2
+    assert length(Regex.scan(~r/data-mode-tab="visual"/, html)) == 2
   end
 
   test "a single surviving mode hides the switcher rather than showing a dead tab" do

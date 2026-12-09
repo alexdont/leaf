@@ -1147,6 +1147,31 @@
     ".content-editor-visual[data-leaf-focus-mode='true'] > ol.leaf-focus-active > li.leaf-focus-active {",
     "  opacity: 1;",
     "}",
+    // Typewriter mode: keeps the active line centered vertically inside the editor surface.
+    ".content-editor-visual[data-leaf-typewriter-mode='true'] {",
+    "  padding-top: min(210px, 38vh) !important;",
+    "  padding-bottom: min(240px, 46vh) !important;",
+    "}",
+    "[data-leaf-fullscreen='true'] .content-editor-visual[data-leaf-typewriter-mode='true'] {",
+    "  padding-top: 42vh !important;",
+    "  padding-bottom: 48vh !important;",
+    "}",
+    // Text width / measure presets
+    ".content-editor-visual {",
+    "  transition: padding-left 0.2s ease, padding-right 0.2s ease;",
+    "}",
+    ".content-editor-visual[data-leaf-measure='narrow'] {",
+    "  padding-left: max(2.5rem, calc((100% - 48ch) / 2)) !important;",
+    "  padding-right: max(1rem, calc((100% - 48ch) / 2)) !important;",
+    "}",
+    ".content-editor-visual[data-leaf-measure='medium'] {",
+    "  padding-left: max(2.5rem, calc((100% - 62ch) / 2)) !important;",
+    "  padding-right: max(1rem, calc((100% - 62ch) / 2)) !important;",
+    "}",
+    ".content-editor-visual[data-leaf-measure='wide'] {",
+    "  padding-left: max(2.5rem, calc((100% - 76ch) / 2)) !important;",
+    "  padding-right: max(1rem, calc((100% - 76ch) / 2)) !important;",
+    "}",
     // Visual table size picker popover
     ".leaf-table-picker {",
     "  position: fixed; z-index: 9999; padding: 0.55rem; border-radius: 0.6rem;",
@@ -1208,7 +1233,7 @@
     var inlineModes = toolbar.querySelector('[data-mode-switcher="inline"]');
     var compactModes = toolbar.querySelector("[data-mode-switcher-compact]");
     var fullscreenSection = toolbar.querySelector('[data-toolbar-section="fullscreen"]');
-    if (!inlineModes || !compactModes) return false;
+    if (!compactModes) return false;
 
     var rowTop = null;
     var maxTop = null;
@@ -1222,7 +1247,7 @@
         // A popup open inside the toolbar (a picker's tabs, a prompt's
         // Cancel and Save) hangs below the row and is not part of it.
         el.closest(".leaf-emoji-picker, .leaf-symbol-picker, .leaf-text-prompt") ||
-        inlineModes.contains(el) ||
+        (inlineModes && inlineModes.contains(el)) ||
         (fullscreenSection && fullscreenSection.contains(el)) ||
         (inMenu && toolbar.contains(inMenu)) ||
         el.offsetParent === null
@@ -1236,7 +1261,7 @@
 
     if (rowTop === null) rowTop = toolbar.getBoundingClientRect().top;
 
-    var modeTop = inlineModes.getBoundingClientRect().top;
+    var modeTop = inlineModes ? inlineModes.getBoundingClientRect().top : rowTop;
     var fullscreenTop =
       fullscreenSection && fullscreenSection.offsetParent !== null
         ? fullscreenSection.getBoundingClientRect().top
@@ -1562,6 +1587,37 @@
     if (!text || text.indexOf("\n") === -1) return false;
     return /^ {0,3}([-*+] |\d{1,9}[.)] |#{1,6} |> ?|```|~~~)/m.test(text) &&
       text.replace(/\r/g, "").trim().split("\n").length > 1;
+  }
+
+  // Plain text in paragraphs: a blank line between two lines of text. The
+  // browser's own paste put it all in ONE block, its blank lines as
+  // <br><br>, so a pasted essay was a single paragraph and clicking
+  // anywhere in it opened the whole essay as source.
+  function looksLikeParagraphs(text) {
+    return !!text && /\S[^\n]*\n[ \t]*\n[ \t]*\S/.test(text.replace(/\r/g, ""));
+  }
+
+  // Runs of spaces between words are one space, the way the page shows them.
+  // Rendered, `stand  I` reads as one space, but the block the caret is in
+  // shows its text as written (pre-wrap): both spaces came back and the
+  // paragraph rewrapped every time the caret went in or out of it. Left
+  // alone: fenced and indented code, lines with inline code, and the
+  // spaces that start a line (list nesting, indented code).
+  function collapseProseSpaces(text) {
+    var fence = null;
+    return text.split("\n").map(function (line) {
+      var m = line.match(/^ {0,3}(`{3,}|~{3,})/);
+      if (fence) {
+        if (m && m[1].charAt(0) === fence.charAt(0) && m[1].length >= fence.length) fence = null;
+        return line;
+      }
+      if (m) {
+        fence = m[1];
+        return line;
+      }
+      if (/^( {4}|\t)/.test(line) || line.indexOf("`") !== -1) return line;
+      return line.replace(/(\S)[ \t]{2,}(?=\S)/g, "$1 ");
+    }).join("\n");
   }
 
   function htmlToMarkdown(html) {
@@ -3162,7 +3218,10 @@
       this._editorId = this.el.dataset.editorId;
       this._mode = this.el.dataset.mode || "visual";
       this._debounceMs = parseInt(this.el.dataset.debounce || "400", 10);
-      this._readonly = this.el.dataset.readonly === "true";
+      this._hostReadonly = this.el.dataset.readonly === "true";
+      this._readingMode = false;
+      this._typewriterMode = false;
+      this._readonly = this._hostReadonly;
       this._hasUpload = this.el.dataset.hasUpload === "true";
       this._syncInputName = this.el.dataset.syncInputName || "";
       this._denyLinks = this.el.dataset.denyLinks === "true";
@@ -3649,10 +3708,12 @@
       this._setupSuggestions();
 
       if (!this._visualEl) return;
-      var newReadonly = this.el.dataset.readonly === "true";
-      if (newReadonly !== this._readonly) {
-        this._readonly = newReadonly;
-        this._visualEl.contentEditable = !newReadonly;
+      var newHostReadonly = this.el.dataset.readonly === "true";
+      this._hostReadonly = newHostReadonly;
+      var effectiveReadonly = newHostReadonly || !!this._readingMode;
+      if (effectiveReadonly !== this._readonly || this._visualEl.contentEditable !== String(!effectiveReadonly)) {
+        this._readonly = effectiveReadonly;
+        this._visualEl.contentEditable = !effectiveReadonly;
       }
       var newHasUpload = this.el.dataset.hasUpload === "true";
       if (newHasUpload !== this._hasUpload) {
@@ -3726,6 +3787,33 @@
       if (this._syncResponsiveToolbar) {
         this._syncResponsiveToolbar();
       }
+
+      // LiveView morphdom diffs attributes on `this.el` and `this._visualEl`
+      // even when `phx-update="ignore"` protects children, which strips
+      // client-side view-mode attributes on every content_changed patch.
+      if (this._readingMode) {
+        if (this.el) this.el.setAttribute("data-leaf-reading-mode", "true");
+        if (this._visualEl) {
+          this._visualEl.setAttribute("data-leaf-reading-mode", "true");
+          this._visualEl.contentEditable = false;
+        }
+      }
+      if (this._typewriterMode) {
+        if (this.el) this.el.setAttribute("data-leaf-typewriter-mode", "true");
+        if (this._visualEl) this._visualEl.setAttribute("data-leaf-typewriter-mode", "true");
+      }
+      if (this._measure && this._measure !== "full") {
+        if (this.el) this.el.setAttribute("data-leaf-measure", this._measure);
+        if (this._visualEl) this._visualEl.setAttribute("data-leaf-measure", this._measure);
+      }
+      if (this._focusMode) {
+        if (this._visualEl) this._visualEl.setAttribute("data-leaf-focus-armed", "true");
+        if (this.el && this.el !== this._visualEl) {
+          this.el.setAttribute("data-leaf-focus-armed", "true");
+        }
+        if (this._syncFocusHighlight) this._syncFocusHighlight();
+      }
+      if (this._syncViewModeButtons) this._syncViewModeButtons();
     },
 
     destroyed() {
@@ -4188,6 +4276,7 @@
       if (this._tableSel) this._tableClearSel();
       this._tableBarSync();
       if (this._focusMode && this._syncFocusHighlight) this._syncFocusHighlight();
+      if (this._typewriterMode && this._centerTypewriterCaret) this._centerTypewriterCaret(true);
     },
 
     _onVisualKeydown: function (e) {
@@ -5394,14 +5483,16 @@
       //     there `# comment`, `- flag` and `> prompt` lines are code, and
       //     the browser's plain paste keeps them as text. Ctrl/Cmd+Shift+V
       //     (step 2) pastes plain text anywhere.
+      //     Prose in paragraphs (a blank line between them) goes the same
+      //     way, so each paragraph is its own block (`looksLikeParagraphs`).
       if (
         text &&
         (this._mode === "visual" || this._mode === "hybrid") &&
-        looksLikeMarkdownBlocks(text) &&
+        (looksLikeMarkdownBlocks(text) || looksLikeParagraphs(text)) &&
         !this._caretInCode()
       ) {
         e.preventDefault();
-        this._pasteMarkdown(text);
+        this._pasteMarkdown(collapseProseSpaces(text));
         return;
       }
 
@@ -6990,7 +7081,7 @@
         var item = e.target.closest(
           "[data-toolbar-action],[data-host-action],[data-mode-tab]"
         );
-        if (!item) return;
+        if (!item || item.hasAttribute("data-leaf-measure-btn")) return;
         var details = item.closest("details[open]");
         if (details) details.removeAttribute("open");
       };
@@ -8788,7 +8879,7 @@
       var inlineModes = this.el.querySelector('[data-mode-switcher="inline"]');
       var compactModes = this.el.querySelector("[data-mode-switcher-compact]");
       var fullscreenSection = this.el.querySelector('[data-toolbar-section="fullscreen"]');
-      if (!toolbar || !inlineModes || !compactModes) return;
+      if (!toolbar || !compactModes) return;
 
       var self = this;
       this._toolbarResizeRaf = null;
@@ -8901,7 +8992,7 @@
               t.classList.add("btn-ghost");
             }
           });
-          var compactMenu = tab.closest("[data-mode-switcher-compact]");
+          var compactMenu = tab.closest("details");
           if (compactMenu) compactMenu.removeAttribute("open");
 
           // The caret goes where it was, in the new surface. Markdown only
@@ -9186,6 +9277,7 @@
       }
       if (this._syncFocusModeButton) this._syncFocusModeButton();
       if (this._focusMode && this._syncFocusHighlight) this._syncFocusHighlight();
+      if (this._typewriterMode && this._centerTypewriterCaret) this._centerTypewriterCaret(false);
     },
 
     _syncModes: function (from, to) {
@@ -9510,6 +9602,23 @@
           e.preventDefault();
           closeToolbarMenus(menu);
           menu.classList.toggle("hidden");
+          // Keep dropdowns inside the viewport on narrow/compact toolbars so
+          // a right-aligned overflow menu never clips off the left edge (or vice versa).
+          if (!menu.classList.contains("hidden")) {
+            menu.style.left = "";
+            menu.style.right = "";
+            var mRect = menu.getBoundingClientRect();
+            var vw = window.innerWidth || 1024;
+            if (mRect.right > vw - 8) {
+              menu.style.left = "auto";
+              menu.style.right = "0";
+              mRect = menu.getBoundingClientRect();
+            }
+            if (mRect.left < 8) {
+              menu.style.left = "0";
+              menu.style.right = "auto";
+            }
+          }
           syncExpanded();
         });
         // The host's own buttons too (`toolbar_extra` folded into the
@@ -9547,6 +9656,7 @@
         });
         compactMenu.querySelectorAll("[data-toolbar-action], [data-mode-tab]").forEach(function (btn) {
           btn.addEventListener("click", function () {
+            if (btn.hasAttribute("data-leaf-measure-btn")) return;
             compactMenu.removeAttribute("open");
           });
         });
@@ -9574,6 +9684,7 @@
         });
         details.querySelectorAll("[data-toolbar-action], [data-mode-tab]").forEach(function (btn) {
           btn.addEventListener("click", function () {
+            if (btn.hasAttribute("data-leaf-measure-btn")) return;
             details.removeAttribute("open");
           });
         });
@@ -16651,6 +16762,7 @@
       } finally {
         this._syntaxMutating = false;
       }
+      if (this._focusMode && this._syncFocusHighlight) this._syncFocusHighlight();
     },
 
     // Compute the character offset within a block element that
@@ -17535,15 +17647,26 @@
     _setupFocusMode: function () {
       var self = this;
       this._focusMode = false;
+      this._readingMode = false;
+      this._typewriterMode = false;
+      this._measure = "full";
+      this._typewriterRaf = null;
       this._lastFocusBlock = null;
       this._focusHighlighted = [];
 
       this._onFocusModeSelection = function () {
-        if (!self._focusMode) return;
-        self._syncFocusHighlight();
+        if (self._syntaxMutating) return;
+        if (self._focusMode) self._syncFocusHighlight();
+        if (self._typewriterMode) {
+          if (self._typewriterRaf) cancelAnimationFrame(self._typewriterRaf);
+          self._typewriterRaf = (window.requestAnimationFrame || setTimeout)(function () {
+            self._typewriterRaf = null;
+            if (self._typewriterMode) self._centerTypewriterCaret(false);
+          });
+        }
       };
       document.addEventListener("selectionchange", this._onFocusModeSelection);
-      this._syncFocusModeButton();
+      this._syncViewModeButtons();
     },
 
     _setFocusDimmed: function (on) {
@@ -17562,12 +17685,159 @@
         document.removeEventListener("selectionchange", this._onFocusModeSelection);
         this._onFocusModeSelection = null;
       }
+      if (this._typewriterRaf) {
+        cancelAnimationFrame(this._typewriterRaf);
+        this._typewriterRaf = null;
+      }
       this._clearFocusHighlight();
       this._setFocusDimmed(false);
-      if (this._visualEl) this._visualEl.removeAttribute("data-leaf-focus-armed");
-      if (this.el && this.el !== this._visualEl) this.el.removeAttribute("data-leaf-focus-armed");
+      if (this._visualEl) {
+        this._visualEl.removeAttribute("data-leaf-focus-armed");
+        this._visualEl.removeAttribute("data-leaf-typewriter-mode");
+        this._visualEl.removeAttribute("data-leaf-reading-mode");
+        this._visualEl.removeAttribute("data-leaf-measure");
+      }
+      if (this.el && this.el !== this._visualEl) {
+        this.el.removeAttribute("data-leaf-focus-armed");
+        this.el.removeAttribute("data-leaf-typewriter-mode");
+        this.el.removeAttribute("data-leaf-reading-mode");
+        this.el.removeAttribute("data-leaf-measure");
+      }
       this._focusMode = false;
+      this._typewriterMode = false;
+      this._readingMode = false;
+      this._measure = "full";
       this._lastFocusBlock = null;
+    },
+
+    _toggleReadingMode: function () {
+      if (this._hostReadonly) return;
+      this._readingMode = !this._readingMode;
+      this._readonly = this._hostReadonly || this._readingMode;
+
+      var mdTa = this._getMarkdownTextarea ? this._getMarkdownTextarea() : null;
+      var htmlTa = this._getHtmlTextarea ? this._getHtmlTextarea() : null;
+
+      if (this._readingMode) {
+        if (this._exitAllSourceMode) this._exitAllSourceMode();
+        if (this._slashClose) this._slashClose();
+        if (this._suggestClose) this._suggestClose();
+        if (this._tableBarHide) this._tableBarHide();
+        if (this._dismissImagePopover) this._dismissImagePopover();
+        if (this._dismissLinkPopover) this._dismissLinkPopover();
+        if (this._visualEl) {
+          this._visualEl.setAttribute("contenteditable", "false");
+          this._visualEl.setAttribute("data-leaf-reading-mode", "true");
+        }
+        if (this.el && this.el !== this._visualEl) {
+          this.el.setAttribute("data-leaf-reading-mode", "true");
+        }
+        if (mdTa) mdTa.readOnly = true;
+        if (htmlTa) htmlTa.readOnly = true;
+      } else {
+        if (this._visualEl) {
+          this._visualEl.setAttribute("contenteditable", "true");
+          this._visualEl.removeAttribute("data-leaf-reading-mode");
+        }
+        if (this.el && this.el !== this._visualEl) {
+          this.el.removeAttribute("data-leaf-reading-mode");
+        }
+        if (mdTa) mdTa.readOnly = false;
+        if (htmlTa) htmlTa.readOnly = false;
+        if (this._visualEl && (this._mode === "visual" || this._mode === "hybrid")) {
+          this._visualEl.focus({ preventScroll: true });
+        }
+      }
+
+      this._syncViewModeButtons();
+      if (this._syncResponsiveToolbar) this._syncResponsiveToolbar();
+    },
+
+    _toggleTypewriterMode: function () {
+      if (this._mode === "markdown" || this._mode === "html") return;
+      this._typewriterMode = !this._typewriterMode;
+      if (this._visualEl) {
+        if (this._typewriterMode) this._visualEl.setAttribute("data-leaf-typewriter-mode", "true");
+        else this._visualEl.removeAttribute("data-leaf-typewriter-mode");
+      }
+      if (this.el && this.el !== this._visualEl) {
+        if (this._typewriterMode) this.el.setAttribute("data-leaf-typewriter-mode", "true");
+        else this.el.removeAttribute("data-leaf-typewriter-mode");
+      }
+      this._syncViewModeButtons();
+      if (this._typewriterMode) {
+        this._centerTypewriterCaret(false);
+      }
+    },
+
+    _setMeasure: function (measure) {
+      var normalized =
+        measure === "narrow" || measure === "medium" || measure === "wide"
+          ? measure
+          : "full";
+      this._measure = normalized;
+      if (this._visualEl) {
+        if (normalized === "full") this._visualEl.removeAttribute("data-leaf-measure");
+        else this._visualEl.setAttribute("data-leaf-measure", normalized);
+      }
+      if (this.el && this.el !== this._visualEl) {
+        if (normalized === "full") this.el.removeAttribute("data-leaf-measure");
+        else this.el.setAttribute("data-leaf-measure", normalized);
+      }
+      this._syncViewModeButtons();
+      if (this._dragHandleBlock && this._dragHandle && this._dragHandle.style.display !== "none" && this._positionDragHandle) {
+        this._positionDragHandle(this._dragHandleBlock);
+      }
+      if (this._tableBarPosition && this._tableBarActiveTable) {
+        var self = this;
+        this._tableBarPosition();
+        setTimeout(function () {
+          if (self._tableBarPosition && self._tableBarActiveTable) self._tableBarPosition();
+        }, 220);
+      }
+    },
+
+    _centerTypewriterCaret: function (instant) {
+      if (!this._typewriterMode || !this._visualEl) return;
+      if (this._mode === "markdown" || this._mode === "html") return;
+      var el = this._visualEl;
+      var sel = window.getSelection && window.getSelection();
+      var range = sel && sel.rangeCount ? sel.getRangeAt(0) : null;
+      if (!range || !el.contains(range.startContainer)) return;
+
+      var caretRect = null;
+      if (this._caretRect) {
+        try { caretRect = this._caretRect(range); } catch (_e) { caretRect = null; }
+      }
+      if (!caretRect || (caretRect.top === 0 && caretRect.height === 0)) {
+        var block =
+          range.startContainer === el
+            ? el.children[Math.min(Math.max(0, range.startOffset), Math.max(0, el.children.length - 1))]
+            : this._focusDirectChild(el, range.startContainer);
+        if (block && block.getBoundingClientRect) {
+          caretRect = block.getBoundingClientRect();
+        }
+      }
+      if (!caretRect) return;
+
+      var elRect = el.getBoundingClientRect();
+      if (!elRect || elRect.height <= 0) return;
+
+      var targetY = elRect.top + elRect.height * 0.45;
+      var caretMidY = caretRect.top + (caretRect.height || 16) / 2;
+      var delta = caretMidY - targetY;
+      if (Math.abs(delta) < 3) return;
+
+      var nextTop = Math.max(0, el.scrollTop + delta);
+      if (typeof el.scrollTo === "function") {
+        try {
+          el.scrollTo({ top: nextTop, behavior: instant ? "auto" : "smooth" });
+        } catch (_e) {
+          el.scrollTop = nextTop;
+        }
+      } else {
+        el.scrollTop = nextTop;
+      }
     },
 
     _toggleFocusMode: function () {
@@ -17583,7 +17853,7 @@
           this._setFocusDimmed(false);
         }
       }
-      this._syncFocusModeButton();
+      this._syncViewModeButtons();
       if (this._focusMode) {
         this._syncFocusHighlight();
       } else {
@@ -17592,28 +17862,73 @@
     },
 
     _syncFocusModeButton: function () {
+      this._syncViewModeButtons();
+    },
+
+    _syncViewModeButtons: function () {
       if (!this.el) return;
-      var active = !!this._focusMode;
       var supported = this._mode !== "markdown" && this._mode !== "html";
-      var label = active ? tr("Exit focus mode") : tr("Focus paragraph");
-      var btns = this.el.querySelectorAll('[data-toolbar-action="focusMode"]');
-      for (var i = 0; i < btns.length; i++) {
-        var btn = btns[i];
-        btn.setAttribute("aria-pressed", active ? "true" : "false");
-        btn.disabled = !supported;
-        if (btn.hasAttribute("data-leaf-focus-btn")) {
-          btn.title = label;
-          btn.setAttribute("aria-label", label);
-          if (active && supported) {
-            btn.classList.add("btn-active");
-            btn.classList.remove("btn-ghost");
-          } else {
-            btn.classList.remove("btn-active");
-            btn.classList.add("btn-ghost");
+      var focusActive = !!this._focusMode && supported;
+      var typewriterActive = !!this._typewriterMode && supported;
+      var readingActive = !!this._readingMode;
+      var fullscreenActive = !!this._isFullscreen;
+
+      var syncBtns = function (action, active, disabled, label) {
+        var btns = this.el.querySelectorAll('[data-toolbar-action="' + action + '"]');
+        for (var i = 0; i < btns.length; i++) {
+          var btn = btns[i];
+          btn.setAttribute("aria-pressed", active ? "true" : "false");
+          if (disabled !== null) btn.disabled = !!disabled;
+          if (btn.hasAttribute("data-leaf-focus-btn")) {
+            if (label) {
+              btn.title = label;
+              btn.setAttribute("aria-label", label);
+            }
+            btn.classList.toggle("btn-active", active);
+            btn.classList.toggle("btn-ghost", !active);
+          } else if (
+            !btn.hasAttribute("data-leaf-view-toggle") &&
+            !btn.hasAttribute("data-leaf-fullscreen-btn") &&
+            !btn.closest("[data-reading-mode-bar]")
+          ) {
+            btn.classList.toggle("btn-active", active);
           }
-        } else {
-          btn.classList.toggle("btn-active", active && supported);
         }
+      }.bind(this);
+
+      syncBtns(
+        "focusMode",
+        focusActive,
+        !supported,
+        focusActive ? tr("Exit focus mode") : tr("Paragraph focus")
+      );
+      syncBtns("typewriterMode", typewriterActive, !supported, null);
+      syncBtns("readingMode", readingActive, !!this._hostReadonly, null);
+      syncBtns("fullscreen", fullscreenActive, null, null);
+
+      var measure = this._measure || "full";
+      var measureMap = {
+        measureNarrow: "narrow",
+        measureMedium: "medium",
+        measureWide: "wide",
+        measureFull: "full"
+      };
+      Object.keys(measureMap).forEach(function (act) {
+        var active = measure === measureMap[act];
+        var btns = this.el.querySelectorAll('[data-toolbar-action="' + act + '"]');
+        for (var i = 0; i < btns.length; i++) {
+          btns[i].setAttribute("aria-pressed", active ? "true" : "false");
+          btns[i].classList.toggle("btn-active", active);
+          btns[i].classList.toggle("btn-ghost", !active);
+        }
+      }.bind(this));
+
+      var anyViewActive =
+        focusActive || typewriterActive || readingActive || fullscreenActive || measure !== "full";
+      var menus = this.el.querySelectorAll("[data-leaf-options-menu], [data-mobile-options-menu]");
+      for (var m = 0; m < menus.length; m++) {
+        if (anyViewActive) menus[m].setAttribute("data-leaf-view-active", "true");
+        else menus[m].removeAttribute("data-leaf-view-active");
       }
     },
 
@@ -17656,9 +17971,14 @@
         return;
       }
 
-      var startBlock = this._focusDirectChild(el, range.startContainer);
+      var startBlock =
+        range.startContainer === el
+          ? el.children[Math.min(Math.max(0, range.startOffset), Math.max(0, el.children.length - 1))] || null
+          : this._focusDirectChild(el, range.startContainer);
       var endBlock = el.contains(range.endContainer)
-        ? this._focusDirectChild(el, range.endContainer)
+        ? range.endContainer === el
+          ? el.children[Math.min(Math.max(0, range.endOffset), Math.max(0, el.children.length - 1))] || startBlock
+          : this._focusDirectChild(el, range.endContainer)
         : startBlock;
       if (!startBlock) {
         this._setFocusDimmed(false);
@@ -18048,6 +18368,7 @@
     // `fullscreenchange` listener attached in `mounted`.
     _syncFullscreenState: function () {
       var on = this._fullscreenElement() === this.el;
+      this._isFullscreen = on;
       var btn = this.el.querySelector("[data-leaf-fullscreen-btn]");
       var enterIcon = btn && btn.querySelector("[data-leaf-fullscreen-enter]");
       var exitIcon = btn && btn.querySelector("[data-leaf-fullscreen-exit]");
@@ -18062,6 +18383,13 @@
         if (btn) btn.title = tr("Toggle fullscreen");
         if (enterIcon) enterIcon.style.display = "";
         if (exitIcon) exitIcon.style.display = "none";
+      }
+      if (this._syncViewModeButtons) this._syncViewModeButtons();
+      if (this._typewriterMode && this._centerTypewriterCaret) {
+        var self = this;
+        (window.requestAnimationFrame || setTimeout)(function () {
+          self._centerTypewriterCaret(false);
+        });
       }
     },
 
@@ -18478,6 +18806,30 @@
       }
       if (action === "focusMode") {
         this._toggleFocusMode();
+        return;
+      }
+      if (action === "readingMode") {
+        this._toggleReadingMode();
+        return;
+      }
+      if (action === "typewriterMode") {
+        this._toggleTypewriterMode();
+        return;
+      }
+      if (action === "measureNarrow") {
+        this._setMeasure("narrow");
+        return;
+      }
+      if (action === "measureMedium") {
+        this._setMeasure("medium");
+        return;
+      }
+      if (action === "measureWide") {
+        this._setMeasure("wide");
+        return;
+      }
+      if (action === "measureFull") {
+        this._setMeasure("full");
         return;
       }
 

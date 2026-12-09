@@ -25,13 +25,8 @@ defmodule Leaf.ModeMenuIconsTest do
     end
   end
 
-  test "the inline tabs' sizing rules do not reach the menu's entries" do
+  test "no mode tab is sized as a bar button any more" do
     css = render_component(Leaf, id: "e1", preset: :advanced)
-
-    for rule <- Regex.scan(~r/[^{}]*button\[data-mode-tab="(?:html|markdown)"\][^{]*\{/, css) do
-      assert hd(rule) =~ ~s([data-mode-switcher="inline"]), hd(rule)
-    end
-
-    refute css =~ ~r/\[data-visual-toolbar\] button\[data-mode-tab=/
+    refute css =~ ~r/\[data-visual-toolbar\][^{]*button\[data-mode-tab=/
   end
 end
