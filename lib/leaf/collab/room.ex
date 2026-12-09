@@ -170,8 +170,8 @@ defmodule Leaf.Collab.Room do
   This is the goodbye. Idempotent: leaving a room twice, or one never joined,
   is a no-op.
 
-  The monitor itself stays until the process actually dies; a `:DOWN` for a
-  session already gone removes nothing and costs nothing.
+  The session's monitor is released on leave so a long-lived LiveView
+  switching across many rooms does not accumulate dangling monitors.
   """
   def leave(room, session_id), do: GenServer.call(room, {:leave, session_id})
 
@@ -472,6 +472,14 @@ defmodule Leaf.Collab.Room do
   end
 
   def handle_call({:leave, session_id}, _from, state) do
+    case state.people do
+      %{^session_id => %{monitor: ref}} when is_reference(ref) ->
+        Process.demonitor(ref, [:flush])
+
+      _ ->
+        :ok
+    end
+
     {:reply, :ok,
      maybe_idle(%{
        state

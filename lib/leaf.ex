@@ -503,6 +503,12 @@ defmodule Leaf do
   attr(:id, :string, required: true)
   attr(:content, :string, default: "")
   attr(:mode, :atom, default: :hybrid, values: [:visual, :hybrid, :markdown, :html])
+
+  attr(:html_mode, :boolean,
+    default: false,
+    doc: "Opt in to the raw HTML view tab. Disabled by default (Markdown-first)."
+  )
+
   attr(:preset, :atom, default: :advanced, values: [:advanced, :simple])
   attr(:toolbar, :list, default: [])
 
@@ -803,6 +809,7 @@ defmodule Leaf do
     {:ok,
      socket
      |> assign_new(:content, fn -> "" end)
+     |> assign_new(:html_mode, fn -> false end)
      |> assign_new(:preset, fn -> :advanced end)
      |> assign_new(:toolbar, fn -> [] end)
      |> assign_new(:deny, fn -> [] end)
@@ -856,6 +863,17 @@ defmodule Leaf do
        action: "insert_image",
        url: url,
        alt: alt
+     })}
+  end
+
+  def update(%{action: :insert_video, url: url} = assigns, socket) do
+    poster = Map.get(assigns, :poster, "")
+
+    {:ok,
+     push_event(socket, "leaf-command:#{socket.assigns.id}", %{
+       action: "insert_video",
+       url: url,
+       poster: poster
      })}
   end
 
@@ -986,7 +1004,7 @@ defmodule Leaf do
   # does not exist for a denied mode, so it degrades quietly there too.)
   def update(%{action: :set_mode, mode: mode}, socket)
       when mode in [:visual, :hybrid, :markdown, :html] do
-    deny = Map.get(socket.assigns, :deny, [])
+    deny = effective_deny(socket.assigns)
 
     if mode_denied?(mode, deny) do
       {:ok, socket}
@@ -1129,7 +1147,7 @@ defmodule Leaf do
       # it would ride the whole document down in every diff after every edit.
       |> then(&assign_new(&1, :initial_markdown, fn -> &1.assigns.content end))
 
-    deny = Map.get(socket.assigns, :deny, [])
+    deny = effective_deny(socket.assigns)
     validate_deny!(deny)
     validate_notify!(Map.get(socket.assigns, :notify))
     chrome = validate_chrome!(Map.get(socket.assigns, :chrome, :full), deny)
@@ -1196,7 +1214,7 @@ defmodule Leaf do
   def render(assigns) do
     Process.put(:leaf_gettext_backend, assigns[:gettext_backend])
 
-    deny = assigns[:deny] || []
+    deny = effective_deny(assigns)
     validate_deny!(deny)
     minimal = assigns[:chrome] == :minimal
 
@@ -1208,6 +1226,7 @@ defmodule Leaf do
 
     assigns =
       assigns
+      |> assign(:effective_deny, deny)
       |> assign(:suggest_configs, normalized_suggestions(assigns[:suggestions] || []))
       |> assign(:allowed_modes, allowed_modes)
       # A lone tab is a dead affordance — nothing to switch to. Hide the
@@ -1272,7 +1291,7 @@ defmodule Leaf do
       data-deny-visual-mode={to_string(:visual_mode in @deny)}
       data-deny-hybrid-mode={to_string(:hybrid_mode in @deny)}
       data-deny-markdown-mode={to_string(:markdown_mode in @deny)}
-      data-deny-html-mode={to_string(:html_mode in @deny)}
+      data-deny-html-mode={to_string(:html_mode in @effective_deny)}
       data-fallback-mode={to_string(List.first(@allowed_modes))}
       data-appearance={Leaf.Appearance.to_json(@appearance)}
     >
@@ -1328,42 +1347,20 @@ defmodule Leaf do
               <button
                 type="button"
                 data-toolbar-action="undo"
-                class="btn btn-xs btn-ghost px-2"
+                class="btn btn-xs btn-ghost px-1.5"
                 title={t("Undo")}
                 aria-label={t("Undo")}
               >
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  viewBox="0 0 20 20"
-                  fill="currentColor"
-                  class="w-3.5 h-3.5"
-                >
-                  <path
-                    fill-rule="evenodd"
-                    d="M7.793 2.232a.75.75 0 01-.025 1.06L3.622 7.25h10.003a5.375 5.375 0 010 10.75H10.75a.75.75 0 010-1.5h2.875a3.875 3.875 0 000-7.75H3.622l4.146 3.957a.75.75 0 01-1.036 1.085l-5.5-5.25a.75.75 0 010-1.085l5.5-5.25a.75.75 0 011.06.025z"
-                    clip-rule="evenodd"
-                  />
-                </svg>
+                <.tool_icon name="undo" />
               </button>
               <button
                 type="button"
                 data-toolbar-action="redo"
-                class="btn btn-xs btn-ghost px-2"
+                class="btn btn-xs btn-ghost px-1.5"
                 title={t("Redo")}
                 aria-label={t("Redo")}
               >
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  viewBox="0 0 20 20"
-                  fill="currentColor"
-                  class="w-3.5 h-3.5"
-                >
-                  <path
-                    fill-rule="evenodd"
-                    d="M12.207 2.232a.75.75 0 00.025 1.06l4.146 3.958H6.375a5.375 5.375 0 000 10.75H9.25a.75.75 0 000-1.5H6.375a3.875 3.875 0 010-7.75h10.003l-4.146 3.957a.75.75 0 001.036 1.085l5.5-5.25a.75.75 0 000-1.085l-5.5-5.25a.75.75 0 00-1.06.025z"
-                    clip-rule="evenodd"
-                  />
-                </svg>
+                <.tool_icon name="redo" />
               </button>
             </div>
 
@@ -1375,12 +1372,18 @@ defmodule Leaf do
               <%= if @preset == :advanced do %><div class="relative" data-heading-dropdown>
                 <button
                   type="button"
-                  class="btn btn-xs btn-ghost font-bold px-2"
+                  class="btn btn-xs btn-ghost px-1.5"
                   title={t("Headings")}
                   aria-label={t("Headings")}
                   data-heading-trigger
                 >
-                  <span data-heading-trigger-label>H</span>
+                  <span data-heading-trigger-icon><.tool_icon name="heading" /></span>
+                  <span
+                    data-heading-trigger-label
+                    class="hidden text-[11px] font-semibold tracking-tight leading-none"
+                  >
+                    H
+                  </span>
                 </button>
                 <ul
                   class={leaf_menu_class("hidden left-0")}
@@ -1451,41 +1454,41 @@ defmodule Leaf do
               <button
                 type="button"
                 data-toolbar-action="bold"
-                class="btn btn-xs btn-ghost font-bold px-2"
+                class="btn btn-xs btn-ghost px-1.5"
                 title={t("Bold")}
                 aria-label={t("Bold")}
               >
-                B
+                <.tool_icon name="bold" />
               </button>
               <button
                 type="button"
                 data-toolbar-action="italic"
-                class="btn btn-xs btn-ghost italic px-2"
+                class="btn btn-xs btn-ghost px-1.5"
                 title={t("Italic")}
                 aria-label={t("Italic")}
               >
-                I
+                <.tool_icon name="italic" />
               </button>
               <button
                 type="button"
                 data-toolbar-action="strike"
-                class="btn btn-xs btn-ghost line-through px-2"
+                class="btn btn-xs btn-ghost px-1.5"
                 title={t("Strikethrough")}
                 aria-label={t("Strikethrough")}
               >
-                S
+                <.tool_icon name="strike" />
               </button>
               <%= if @preset == :advanced do %>
-                <%!-- More inline formatting --%>
+                <%!-- More inline formatting (Sup, Sub, Code, Spoiler only — overflowing tools go to the right-edge overflow menu) --%>
                 <div class="relative" data-inline-more-dropdown>
                   <button
                     type="button"
-                    class="btn btn-xs btn-ghost px-1.5"
+                    class="btn btn-xs btn-ghost px-1 opacity-70 hover:opacity-100"
                     title={t("More formatting")}
                     aria-label={t("More formatting")}
                     data-inline-more-trigger
                   >
-                    <.tool_icon name="ellipsis" />
+                    <.tool_icon name="format-more" class="w-3 h-3" />
                   </button>
                   <ul
                     class={leaf_menu_class("hidden left-0")}
@@ -1512,166 +1515,17 @@ defmodule Leaf do
                         <.tool_icon name="spoiler" /><span>{t("Spoiler")}</span>
                       </button>
                     </li>
-                    <li class="menu-title text-xs px-2 pt-1 hidden" data-compact-overflow="lists-title">
-                      {t("Lists")}
-                    </li>
-                    <li class="hidden" data-compact-overflow="list-bullet">
-                      <button type="button" data-toolbar-action="bulletList">
-                        <.tool_icon name="bullet-list" /><span>{t("Bullet List")}</span>
-                      </button>
-                    </li>
-                    <li class="hidden" data-compact-overflow="list-ordered">
-                      <button type="button" data-toolbar-action="orderedList">
-                        <.tool_icon name="ordered-list" /><span>{t("Numbered List")}</span>
-                      </button>
-                    </li>
-                    <%= if @preset == :advanced do %>
-                      <li class="hidden" data-compact-overflow="list-indent">
-                        <button type="button" data-toolbar-action="indent">
-                          <.tool_icon name="indent" /><span>{t("Increase Indent")}</span>
-                        </button>
-                      </li>
-                      <li class="hidden" data-compact-overflow="list-outdent">
-                        <button type="button" data-toolbar-action="outdent">
-                          <.tool_icon name="outdent" /><span>{t("Decrease Indent")}</span>
-                        </button>
-                      </li>
-                    <% end %>
-                    <li class="menu-title text-xs px-2 pt-1 hidden" data-compact-overflow="insert-title">
-                      {t("Insert")}
-                    </li>
-                    <%= unless :links in @deny do %>
-                      <li class="hidden" data-compact-overflow="insert-link">
-                        <button type="button" data-toolbar-action="link">
-                          <.tool_icon name="link" /><span>{t("Link")}</span>
-                        </button>
-                      </li>
-                    <% end %>
-                    <li class="hidden" data-compact-overflow="insert-emoji">
-                      <button type="button" data-toolbar-action="emoji">
-                        <.tool_icon name="emoji" /><span>{t("Emoji")}</span>
-                      </button>
-                    </li>
-                    <%= if @preset == :advanced and :image in @toolbar and :images not in @deny do %>
-                      <li class="hidden" data-compact-overflow="insert-image">
-                        <button type="button" data-toolbar-action="insert-image">
-                          <.tool_icon name="image" /><span>{t("Image")}</span>
-                        </button>
-                      </li>
-                    <% end %>
-                    <%= if @preset == :advanced and :video in @toolbar and :video not in @deny do %>
-                      <li class="hidden" data-compact-overflow="insert-video">
-                        <button type="button" data-toolbar-action="insert-video">
-                          <.tool_icon name="video" /><span>{t("Video")}</span>
-                        </button>
-                      </li>
-                    <% end %>
-                    <%= if @preset == :advanced do %>
-                      <li class="hidden" data-compact-overflow="insert-table">
-                        <button type="button" data-toolbar-action="table">
-                          <.tool_icon name="table" /><span>{t("Table")}</span>
-                        </button>
-                      </li>
-                      <li class="hidden" data-compact-overflow="insert-blockquote">
-                        <button type="button" data-toolbar-action="blockquote">
-                          <.tool_icon name="blockquote" /><span>{t("Blockquote")}</span>
-                        </button>
-                      </li>
-                      <li class="hidden" data-compact-overflow="insert-codeblock">
-                        <button type="button" data-toolbar-action="codeBlock">
-                          <.tool_icon name="code-block" /><span>{t("Code Block")}</span>
-                        </button>
-                      </li>
-                      <li class="hidden" data-compact-overflow="insert-hr">
-                        <button type="button" data-toolbar-action="horizontalRule">
-                          <.tool_icon name="horizontal-rule" /><span>{t("Horizontal Rule")}</span>
-                        </button>
-                      </li>
-                      <li class="hidden" data-compact-overflow="insert-more-extra">
-                        <button type="button" data-toolbar-action="taskList">
-                          <.tool_icon name="task-list" /><span>{t("Task List")}</span>
-                        </button>
-                      </li>
-                      <li class="hidden" data-compact-overflow="insert-more-extra">
-                        <button type="button" data-toolbar-action="callout">
-                          <.tool_icon name="callout" /><span>{t("Callout")}</span>
-                        </button>
-                      </li>
-                      <li class="hidden" data-compact-overflow="insert-more-extra">
-                        <button type="button" data-toolbar-action="detailsBlock">
-                          <.tool_icon name="details" /><span>{t("Details / Accordion")}</span>
-                        </button>
-                      </li>
-                      <li class="hidden" data-compact-overflow="insert-more-extra">
-                        <button type="button" data-toolbar-action="symbols">
-                          <.tool_icon name="symbols" /><span>{t("Symbols / Date")}</span>
-                        </button>
-                      </li>
-                    <% end %>
-                    <li class="hidden" data-compact-overflow="remove-format">
-                      <button type="button" data-toolbar-action="removeFormat">
-                        <.tool_icon name="remove-format" /><span>{t("Remove Formatting")}</span>
-                      </button>
-                    </li>
-                    <%!-- Only the collapsible half of toolbar_extra gets a
-                         mirror row here; buttons marked `collapse: false`
-                         stay pinned to the main row, so listing them would
-                         duplicate them. --%>
-                    <%= if @overflow_extra != [] and not @readonly do %>
-                      <li class="menu-title text-xs px-2 pt-1 hidden" data-compact-overflow="extra">
-                        {t("Components")}
-                      </li>
-                      <%= for btn <- @overflow_extra do %>
-                        <li class="hidden" data-compact-overflow="extra">
-                          <button type="button" data-host-action={efetch(btn, :id)}>
-                            <.tool_icon name={efetch(btn, :glyph) || "squares-plus"} />
-                            <span>{efetch(btn, :label) || efetch(btn, :title) || efetch(btn, :id)}</span>
-                          </button>
-                        </li>
-                      <% end %>
-                    <% end %>
-                    <%= if @export and not @readonly do %>
-                      <li class="menu-title text-xs px-2 pt-1 hidden" data-compact-overflow="export">
-                        {t("Export")}
-                      </li>
-                      <li class="hidden" data-compact-overflow="export">
-                        <button type="button" data-toolbar-action="copyMarkdown">
-                          <.tool_icon name="clipboard" /><span>{t("Copy as Markdown")}</span>
-                        </button>
-                      </li>
-                      <li class="hidden" data-compact-overflow="export">
-                        <button type="button" data-toolbar-action="copyHtml">
-                          <.tool_icon name="clipboard" /><span>{t("Copy as HTML")}</span>
-                        </button>
-                      </li>
-                      <li class="hidden" data-compact-overflow="export">
-                        <button type="button" data-toolbar-action="downloadMarkdown">
-                          <.tool_icon name="download" /><span>{t("Download .md")}</span>
-                        </button>
-                      </li>
-                    <% end %>
                   </ul>
                 </div>
               <% else %>
                 <button
                   type="button"
                   data-toolbar-action="code"
-                  class="btn btn-xs btn-ghost px-2"
+                  class="btn btn-xs btn-ghost px-1.5"
                   title={t("Inline Code")}
                   aria-label={t("Inline Code")}
                 >
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    viewBox="0 0 20 20"
-                    fill="currentColor"
-                    class="w-3.5 h-3.5"
-                  >
-                    <path
-                      fill-rule="evenodd"
-                      d="M6.28 5.22a.75.75 0 010 1.06L2.56 10l3.72 3.72a.75.75 0 01-1.06 1.06L.97 10.53a.75.75 0 010-1.06l4.25-4.25a.75.75 0 011.06 0zm7.44 0a.75.75 0 011.06 0l4.25 4.25a.75.75 0 010 1.06l-4.25 4.25a.75.75 0 01-1.06-1.06L17.44 10l-3.72-3.72a.75.75 0 010-1.06z"
-                      clip-rule="evenodd"
-                    />
-                  </svg>
+                  <.tool_icon name="code" />
                 </button>
               <% end %>
             </div>
@@ -1684,86 +1538,41 @@ defmodule Leaf do
                 type="button"
                 data-toolbar-action="bulletList"
                 data-toolbar-overflow="list-bullet"
-                class="btn btn-xs btn-ghost px-2"
+                class="btn btn-xs btn-ghost px-1.5"
                 title={t("Bullet List")}
                 aria-label={t("Bullet List")}
               >
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  viewBox="0 0 20 20"
-                  fill="currentColor"
-                  class="w-3.5 h-3.5"
-                >
-                  <path
-                    fill-rule="evenodd"
-                    d="M6 4.75A.75.75 0 016.75 4h10.5a.75.75 0 010 1.5H6.75A.75.75 0 016 4.75zM6 10a.75.75 0 01.75-.75h10.5a.75.75 0 010 1.5H6.75A.75.75 0 016 10zm0 5.25a.75.75 0 01.75-.75h10.5a.75.75 0 010 1.5H6.75a.75.75 0 01-.75-.75zM1.99 4.75a1 1 0 011-1H3a1 1 0 011 1v.01a1 1 0 01-1 1h-.01a1 1 0 01-1-1v-.01zM1.99 15.25a1 1 0 011-1H3a1 1 0 011 1v.01a1 1 0 01-1 1h-.01a1 1 0 01-1-1v-.01zM1.99 10a1 1 0 011-1H3a1 1 0 011 1v.01a1 1 0 01-1 1h-.01a1 1 0 01-1-1V10z"
-                    clip-rule="evenodd"
-                  />
-                </svg>
+                <.tool_icon name="bullet-list" />
               </button>
               <button
                 type="button"
                 data-toolbar-action="orderedList"
                 data-toolbar-overflow="list-ordered"
-                class="btn btn-xs btn-ghost px-2"
+                class="btn btn-xs btn-ghost px-1.5"
                 title={t("Numbered List")}
                 aria-label={t("Numbered List")}
               >
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  viewBox="0 0 20 20"
-                  fill="currentColor"
-                  class="w-3.5 h-3.5"
-                >
-                  <path d="M3.0002 1.25C2.58599 1.25 2.2502 1.58579 2.2502 2C2.2502 2.41421 2.58599 2.75 3.0002 2.75H3.2502V5.25C3.2502 5.66421 3.58599 6 4.0002 6C4.41441 6 4.7502 5.66421 4.7502 5.25V2C4.7502 1.58579 4.41441 1.25 4.0002 1.25H3.0002Z" />
-                  <path d="M2.97049 8.65372C3.29513 8.55397 3.64067 8.5 4.0002 8.5C4.16835 8.5 4.33333 8.5118 4.49444 8.53453C4.49127 8.53922 4.48691 8.54312 4.48165 8.54575L2.41479 9.57918C2.1607 9.70622 2.0002 9.96592 2.0002 10.25V11.25C2.0002 11.6642 2.33599 12 2.7502 12H5.2502C5.66441 12 6.0002 11.6642 6.0002 11.25C6.0002 10.8358 5.66441 10.5 5.2502 10.5H3.92725L5.15247 9.88739C5.67202 9.62762 6.0002 9.09661 6.0002 8.51574C6.0002 7.86944 5.57097 7.18897 4.80714 7.06489C4.54401 7.02215 4.27442 7 4.0002 7C3.48967 7 2.99569 7.07676 2.52991 7.21988C2.13397 7.34154 1.91162 7.76115 2.03328 8.15709C2.15494 8.55303 2.57455 8.77538 2.97049 8.65372Z" />
-                  <path d="M7.75 3C7.33579 3 7 3.33579 7 3.75C7 4.16421 7.33579 4.5 7.75 4.5H17.25C17.6642 4.5 18 4.16421 18 3.75C18 3.33579 17.6642 3 17.25 3H7.75Z" />
-                  <path d="M7.75 9.25C7.33579 9.25 7 9.58579 7 10C7 10.4142 7.33579 10.75 7.75 10.75H17.25C17.6642 10.75 18 10.4142 18 10C18 9.58579 17.6642 9.25 17.25 9.25H7.75Z" />
-                  <path d="M7.75 15.5C7.33579 15.5 7 15.8358 7 16.25C7 16.6642 7.33579 17 7.75 17H17.25C17.6642 17 18 16.6642 18 16.25C18 15.8358 17.6642 15.5 17.25 15.5H7.75Z" />
-                  <path d="M2.625 13.875C2.21079 13.875 1.875 14.2108 1.875 14.625C1.875 15.0392 2.21079 15.375 2.625 15.375H4.125C4.19404 15.375 4.25 15.431 4.25 15.5C4.25 15.569 4.19404 15.625 4.125 15.625H3.5C3.08579 15.625 2.75 15.9608 2.75 16.375C2.75 16.7892 3.08579 17.125 3.5 17.125H4.125C4.19404 17.125 4.25 17.181 4.25 17.25C4.25 17.319 4.19404 17.375 4.125 17.375H2.625C2.21079 17.375 1.875 17.7108 1.875 18.125C1.875 18.5392 2.21079 18.875 2.625 18.875H4.125C5.02246 18.875 5.75 18.1475 5.75 17.25C5.75 16.9278 5.65625 16.6276 5.49454 16.375C5.65625 16.1224 5.75 15.8222 5.75 15.5C5.75 14.6025 5.02246 13.875 4.125 13.875H2.625Z" />
-                </svg>
+                <.tool_icon name="ordered-list" />
               </button>
               <%= if @preset == :advanced do %><button
                 type="button"
                 data-toolbar-action="indent"
                 data-toolbar-overflow="list-indent"
-                class="btn btn-xs btn-ghost px-2"
+                class="btn btn-xs btn-ghost px-1.5"
                 title={t("Increase Indent")}
                 aria-label={t("Increase Indent")}
               >
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  viewBox="0 0 20 20"
-                  fill="currentColor"
-                  class="w-3.5 h-3.5"
-                >
-                  <path
-                    fill-rule="evenodd"
-                    d="M2 3.75A.75.75 0 012.75 3h14.5a.75.75 0 010 1.5H2.75A.75.75 0 012 3.75zm0 12.5A.75.75 0 012.75 15.5h14.5a.75.75 0 010 1.5H2.75a.75.75 0 01-.75-.75zM8.75 7.5a.75.75 0 000 1.5h8.5a.75.75 0 000-1.5h-8.5zM8 11.75a.75.75 0 01.75-.75h8.5a.75.75 0 010 1.5h-8.5a.75.75 0 01-.75-.75zM2.22 7.97a.75.75 0 011.06 0L5.03 9.72a.75.75 0 010 1.06l-1.75 1.75a.75.75 0 01-1.06-1.06l1.22-1.22-1.22-1.22a.75.75 0 010-1.06z"
-                    clip-rule="evenodd"
-                  />
-                </svg>
+                <.tool_icon name="indent" />
               </button>
               <button
                 type="button"
                 data-toolbar-action="outdent"
                 data-toolbar-overflow="list-outdent"
-                class="btn btn-xs btn-ghost px-2"
+                class="btn btn-xs btn-ghost px-1.5"
                 title={t("Decrease Indent")}
                 aria-label={t("Decrease Indent")}
               >
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  viewBox="0 0 20 20"
-                  fill="currentColor"
-                  class="w-3.5 h-3.5"
-                >
-                  <path
-                    fill-rule="evenodd"
-                    d="M2 3.75A.75.75 0 012.75 3h14.5a.75.75 0 010 1.5H2.75A.75.75 0 012 3.75zm0 12.5A.75.75 0 012.75 15.5h14.5a.75.75 0 010 1.5H2.75a.75.75 0 01-.75-.75zM8.75 7.5a.75.75 0 000 1.5h8.5a.75.75 0 000-1.5h-8.5zM8 11.75a.75.75 0 01.75-.75h8.5a.75.75 0 010 1.5h-8.5a.75.75 0 01-.75-.75zM5.78 7.97a.75.75 0 010 1.06L4.56 10.25l1.22 1.22a.75.75 0 11-1.06 1.06L2.97 10.78a.75.75 0 010-1.06l1.75-1.75a.75.75 0 011.06 0z"
-                    clip-rule="evenodd"
-                  />
-                </svg>
+                <.tool_icon name="outdent" />
               </button><% end %>
             </div>
 
@@ -1776,83 +1585,33 @@ defmodule Leaf do
                   type="button"
                   data-toolbar-action="link"
                   data-toolbar-overflow="insert-link"
-                  class="btn btn-xs btn-ghost px-2"
+                  class="btn btn-xs btn-ghost px-1.5"
                   title={t("Insert Link")}
                   aria-label={t("Insert Link")}
                 >
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    viewBox="0 0 20 20"
-                    fill="currentColor"
-                    class="w-3.5 h-3.5"
-                  >
-                    <path d="M12.232 4.232a2.5 2.5 0 013.536 3.536l-1.225 1.224a.75.75 0 001.061 1.06l1.224-1.224a4 4 0 00-5.656-5.656l-3 3a4 4 0 00.225 5.865.75.75 0 00.977-1.138 2.5 2.5 0 01-.142-3.667l3-3z" />
-                    <path d="M11.603 7.963a.75.75 0 00-.977 1.138 2.5 2.5 0 01.142 3.667l-3 3a2.5 2.5 0 01-3.536-3.536l1.225-1.224a.75.75 0 00-1.061-1.06l-1.224 1.224a4 4 0 105.656 5.656l3-3a4 4 0 00-.225-5.865z" />
-                  </svg>
+                  <.tool_icon name="link" />
                 </button>
               <% end %>
               <button
                 type="button"
                 data-toolbar-action="emoji"
                 data-toolbar-overflow="insert-emoji"
-                class="btn btn-xs btn-ghost px-2"
+                class="btn btn-xs btn-ghost px-1.5"
                 title={t("Insert Emoji")}
                 aria-label={t("Insert Emoji")}
               >
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  viewBox="0 0 20 20"
-                  fill="currentColor"
-                  class="w-3.5 h-3.5"
-                >
-                  <path
-                    fill-rule="evenodd"
-                    d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.536-4.464a.75.75 0 10-1.06-1.06 3.5 3.5 0 01-4.95 0 .75.75 0 00-1.06 1.06 5 5 0 007.07 0zM9 8.5c0 .828-.448 1.5-1 1.5s-1-.672-1-1.5S7.448 7 8 7s1 .672 1 1.5zm3 1.5c.552 0 1-.672 1-1.5S12.552 7 12 7s-1 .672-1 1.5.448 1.5 1 1.5z"
-                    clip-rule="evenodd"
-                  />
-                </svg>
+                <.tool_icon name="emoji" />
               </button>
               <%= if @preset == :advanced and :image in @toolbar and :images not in @deny do %>
                 <div class="relative inline-flex" data-image-split-btn data-toolbar-overflow="insert-image">
                   <button
                     type="button"
-                    data-toolbar-action="insert-image"
-                    class="btn btn-xs btn-ghost px-2 rounded-r-none"
+                    class="btn btn-xs btn-ghost px-1.5"
                     title={t("Insert Image")}
                     aria-label={t("Insert Image")}
-                  >
-                    <svg
-                      xmlns="http://www.w3.org/2000/svg"
-                      viewBox="0 0 20 20"
-                      fill="currentColor"
-                      class="w-3.5 h-3.5"
-                    >
-                      <path
-                        fill-rule="evenodd"
-                        d="M1 5.25A2.25 2.25 0 013.25 3h13.5A2.25 2.25 0 0119 5.25v9.5A2.25 2.25 0 0116.75 17H3.25A2.25 2.25 0 011 14.75v-9.5zm1.5 5.81v3.69c0 .414.336.75.75.75h13.5a.75.75 0 00.75-.75v-2.69l-2.22-2.219a.75.75 0 00-1.06 0l-1.91 1.909-4.97-4.969a.75.75 0 00-1.06 0L2.5 11.06zm10-3.56a1.5 1.5 0 113 0 1.5 1.5 0 01-3 0z"
-                        clip-rule="evenodd"
-                      />
-                    </svg>
-                  </button>
-                  <button
-                    type="button"
-                    class="btn btn-xs btn-ghost px-0.5 rounded-l-none border-l border-base-300"
-                    title={t("Image options")}
-                    aria-label={t("Image options")}
                     data-image-dropdown-trigger
                   >
-                    <svg
-                      xmlns="http://www.w3.org/2000/svg"
-                      viewBox="0 0 20 20"
-                      fill="currentColor"
-                      class="w-3 h-3"
-                    >
-                      <path
-                        fill-rule="evenodd"
-                        d="M5.22 8.22a.75.75 0 0 1 1.06 0L10 11.94l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L5.22 9.28a.75.75 0 0 1 0-1.06Z"
-                        clip-rule="evenodd"
-                      />
-                    </svg>
+                    <.tool_icon name="image" />
                   </button>
                   <ul
                     class={leaf_menu_class("hidden left-0 !z-[10000]")}
@@ -1861,19 +1620,13 @@ defmodule Leaf do
                   >
                     <li>
                       <button type="button" data-toolbar-action="insert-image-upload">
-                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="w-3.5 h-3.5">
-                          <path d="M9.25 13.25a.75.75 0 0 0 1.5 0V4.636l2.955 3.129a.75.75 0 0 0 1.09-1.03l-4.25-4.5a.75.75 0 0 0-1.09 0l-4.25 4.5a.75.75 0 1 0 1.09 1.03L9.25 4.636v8.614Z" />
-                          <path d="M3.5 12.75a.75.75 0 0 0-1.5 0v2.5A2.75 2.75 0 0 0 4.75 18h10.5A2.75 2.75 0 0 0 18 15.25v-2.5a.75.75 0 0 0-1.5 0v2.5c0 .69-.56 1.25-1.25 1.25H4.75c-.69 0-1.25-.56-1.25-1.25v-2.5Z" />
-                        </svg>
+                        <.tool_icon name="upload" />
                         <span>{t("Upload")}</span>
                       </button>
                     </li>
                     <li>
                       <button type="button" data-toolbar-action="insert-image-url">
-                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="w-3.5 h-3.5">
-                          <path d="M12.232 4.232a2.5 2.5 0 013.536 3.536l-1.225 1.224a.75.75 0 001.061 1.06l1.224-1.224a4 4 0 00-5.656-5.656l-3 3a4 4 0 00.225 5.865.75.75 0 00.977-1.138 2.5 2.5 0 01-.142-3.667l3-3z" />
-                          <path d="M11.603 7.963a.75.75 0 00-.977 1.138 2.5 2.5 0 01.142 3.667l-3 3a2.5 2.5 0 01-3.536-3.536l1.225-1.224a.75.75 0 00-1.061-1.06l-1.224 1.224a4 4 0 105.656 5.656l3-3a4 4 0 00-.225-5.865z" />
-                        </svg>
+                        <.tool_icon name="link" />
                         <span>{t("By URL")}</span>
                       </button>
                     </li>
@@ -1881,45 +1634,46 @@ defmodule Leaf do
                 </div>
               <% end %>
               <%= if @preset == :advanced and :video in @toolbar and :video not in @deny do %>
-                <button
-                  type="button"
-                  data-toolbar-action="insert-video"
-                  data-toolbar-overflow="insert-video"
-                  class="btn btn-xs btn-ghost px-2"
-                  title={t("Insert Video")}
-                  aria-label={t("Insert Video")}
-                >
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    viewBox="0 0 20 20"
-                    fill="currentColor"
-                    class="w-3.5 h-3.5"
+                <div class="relative inline-flex" data-video-split-btn data-toolbar-overflow="insert-video">
+                  <button
+                    type="button"
+                    class="btn btn-xs btn-ghost px-1.5"
+                    title={t("Insert Video")}
+                    aria-label={t("Insert Video")}
+                    data-video-dropdown-trigger
                   >
-                    <path d="M3.25 4A2.25 2.25 0 001 6.25v7.5A2.25 2.25 0 003.25 16h7.5A2.25 2.25 0 0013 13.75v-7.5A2.25 2.25 0 0010.75 4h-7.5zM19 4.75a.75.75 0 00-1.28-.53l-3 3a.75.75 0 00-.22.53v4.5c0 .199.079.39.22.53l3 3A.75.75 0 0019 15.25v-10.5z" />
-                  </svg>
-                </button>
+                    <.tool_icon name="video" />
+                  </button>
+                  <ul
+                    class={leaf_menu_class("hidden left-0 !z-[10000]")}
+                    data-leaf-menu
+                    data-video-dropdown-menu
+                  >
+                    <li>
+                      <button type="button" data-toolbar-action="insert-video-upload">
+                        <.tool_icon name="upload" />
+                        <span>{t("Upload")}</span>
+                      </button>
+                    </li>
+                    <li>
+                      <button type="button" data-toolbar-action="insert-video-url">
+                        <.tool_icon name="link" />
+                        <span>{t("By URL")}</span>
+                      </button>
+                    </li>
+                  </ul>
+                </div>
               <% end %>
               <%= if @preset == :advanced do %><%!-- Table dropdown --%>
               <div class="relative" data-table-dropdown data-toolbar-overflow="insert-table">
                 <button
                   type="button"
-                  class="btn btn-xs btn-ghost px-2"
+                  class="btn btn-xs btn-ghost px-1.5"
                   title={t("Table")}
                   aria-label={t("Table")}
                   data-table-trigger
                 >
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    viewBox="0 0 20 20"
-                    fill="currentColor"
-                    class="w-3.5 h-3.5"
-                  >
-                    <path
-                      fill-rule="evenodd"
-                      d="M.99 5.24A2.25 2.25 0 0 1 3.25 3h13.5A2.25 2.25 0 0 1 19 5.25l.01 9.5A2.25 2.25 0 0 1 16.76 17H3.26A2.267 2.267 0 0 1 1 14.74l-.01-9.5Zm8.26 9.52v-.625a.75.75 0 0 0-.75-.75H3.25a.75.75 0 0 0-.75.75v.615c0 .414.336.75.75.75h5.373a.75.75 0 0 0 .627-.74Zm1.5 0a.75.75 0 0 0 .627.74h5.373a.75.75 0 0 0 .75-.75v-.615a.75.75 0 0 0-.75-.75H11.5a.75.75 0 0 0-.75.75v.625Zm6.75-3.63v-.625a.75.75 0 0 0-.75-.75H11.5a.75.75 0 0 0-.75.75v.625c0 .414.336.75.75.75h5.25a.75.75 0 0 0 .75-.75Zm-8.25 0v-.625a.75.75 0 0 0-.75-.75H3.25a.75.75 0 0 0-.75.75v.625c0 .414.336.75.75.75H8.5a.75.75 0 0 0 .75-.75ZM17.5 7.5v-.625a.75.75 0 0 0-.75-.75H11.5a.75.75 0 0 0-.75.75V7.5c0 .414.336.75.75.75h5.25a.75.75 0 0 0 .75-.75Zm-8.25 0v-.625a.75.75 0 0 0-.75-.75H3.25a.75.75 0 0 0-.75.75V7.5c0 .414.336.75.75.75H8.5a.75.75 0 0 0 .75-.75Z"
-                      clip-rule="evenodd"
-                    />
-                  </svg>
+                  <.tool_icon name="table" />
                 </button>
                 <ul
                   class={leaf_menu_class("hidden left-0")}
@@ -1982,15 +1736,12 @@ defmodule Leaf do
               <div class="relative" data-insert-more-dropdown data-toolbar-overflow="insert-more">
                 <button
                   type="button"
-                  class="btn btn-xs btn-ghost px-1.5"
+                  class="btn btn-xs btn-ghost px-1 opacity-70 hover:opacity-100"
                   title={t("More inserts")}
                   aria-label={t("More inserts")}
                   data-insert-more-trigger
                 >
-                  <%!-- Same ellipsis as "More formatting": every overflow
-                       trigger means "more of this section", and the section
-                       dividers already tell them apart. --%>
-                  <.tool_icon name="ellipsis" />
+                  <.tool_icon name="insert-more" class="w-3 h-3" />
                 </button>
                 <ul
                   class={leaf_menu_class("hidden left-0")}
@@ -2090,12 +1841,161 @@ defmodule Leaf do
             <button type="button" data-toolbar-action="copyHtml" class="btn btn-xs btn-ghost px-2" title={t("Copy as HTML")} aria-label={t("Copy as HTML")}>
               <span class="text-xs font-semibold">HTML</span>
             </button>
-            <button type="button" data-toolbar-action="downloadMarkdown" class="btn btn-xs btn-ghost px-2" title={t("Download .md")} aria-label={t("Download .md")}>
-              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="w-3.5 h-3.5">
-                <path d="M10.75 2.75a.75.75 0 0 0-1.5 0v8.614L6.295 8.235a.75.75 0 1 0-1.09 1.03l4.25 4.5a.75.75 0 0 0 1.09 0l4.25-4.5a.75.75 0 0 0-1.09-1.03l-2.955 3.129V2.75Z" />
-                <path d="M3.5 12.75a.75.75 0 0 0-1.5 0v2.5A2.75 2.75 0 0 0 4.75 18h10.5A2.75 2.75 0 0 0 18 15.25v-2.5a.75.75 0 0 0-1.5 0v2.5c0 .69-.56 1.25-1.25 1.25H4.75c-.69 0-1.25-.56-1.25-1.25v-2.5Z" />
-              </svg>
+            <button type="button" data-toolbar-action="downloadMarkdown" class="btn btn-xs btn-ghost px-1.5" title={t("Download .md")} aria-label={t("Download .md")}>
+              <.tool_icon name="download" />
             </button>
+          </div>
+        <% end %>
+
+        <%!-- Dedicated right-edge overflow menu: hidden while everything fits,
+             appears automatically at the exact edge where tools collapse from. --%>
+        <%= if @preset == :advanced and not @readonly do %>
+          <div class="relative hidden" data-overflow-more-dropdown>
+            <button
+              type="button"
+              class="btn btn-xs btn-ghost px-1.5"
+              title={t("More tools")}
+              aria-label={t("More tools")}
+              data-overflow-more-trigger
+            >
+              <.tool_icon name="ellipsis" />
+            </button>
+            <ul
+              class={leaf_menu_class("hidden right-0")}
+              data-leaf-menu
+              data-overflow-more-menu
+            >
+              <li class="menu-title text-xs px-2 pt-1 hidden" data-compact-overflow="lists-title">
+                {t("Lists")}
+              </li>
+              <li class="hidden" data-compact-overflow="list-bullet">
+                <button type="button" data-toolbar-action="bulletList">
+                  <.tool_icon name="bullet-list" /><span>{t("Bullet List")}</span>
+                </button>
+              </li>
+              <li class="hidden" data-compact-overflow="list-ordered">
+                <button type="button" data-toolbar-action="orderedList">
+                  <.tool_icon name="ordered-list" /><span>{t("Numbered List")}</span>
+                </button>
+              </li>
+              <li class="hidden" data-compact-overflow="list-indent">
+                <button type="button" data-toolbar-action="indent">
+                  <.tool_icon name="indent" /><span>{t("Increase Indent")}</span>
+                </button>
+              </li>
+              <li class="hidden" data-compact-overflow="list-outdent">
+                <button type="button" data-toolbar-action="outdent">
+                  <.tool_icon name="outdent" /><span>{t("Decrease Indent")}</span>
+                </button>
+              </li>
+              <li class="menu-title text-xs px-2 pt-1 hidden" data-compact-overflow="insert-title">
+                {t("Insert")}
+              </li>
+              <%= unless :links in @deny do %>
+                <li class="hidden" data-compact-overflow="insert-link">
+                  <button type="button" data-toolbar-action="link">
+                    <.tool_icon name="link" /><span>{t("Link")}</span>
+                  </button>
+                </li>
+              <% end %>
+              <li class="hidden" data-compact-overflow="insert-emoji">
+                <button type="button" data-toolbar-action="emoji">
+                  <.tool_icon name="emoji" /><span>{t("Emoji")}</span>
+                </button>
+              </li>
+              <%= if :image in @toolbar and :images not in @deny do %>
+                <li class="hidden" data-compact-overflow="insert-image">
+                  <button type="button" data-toolbar-action="insert-image">
+                    <.tool_icon name="image" /><span>{t("Image")}</span>
+                  </button>
+                </li>
+              <% end %>
+              <%= if :video in @toolbar and :video not in @deny do %>
+                <li class="hidden" data-compact-overflow="insert-video">
+                  <button type="button" data-toolbar-action="insert-video">
+                    <.tool_icon name="video" /><span>{t("Video")}</span>
+                  </button>
+                </li>
+              <% end %>
+              <li class="hidden" data-compact-overflow="insert-table">
+                <button type="button" data-toolbar-action="table">
+                  <.tool_icon name="table" /><span>{t("Table")}</span>
+                </button>
+              </li>
+              <li class="hidden" data-compact-overflow="insert-blockquote">
+                <button type="button" data-toolbar-action="blockquote">
+                  <.tool_icon name="blockquote" /><span>{t("Blockquote")}</span>
+                </button>
+              </li>
+              <li class="hidden" data-compact-overflow="insert-codeblock">
+                <button type="button" data-toolbar-action="codeBlock">
+                  <.tool_icon name="code-block" /><span>{t("Code Block")}</span>
+                </button>
+              </li>
+              <li class="hidden" data-compact-overflow="insert-hr">
+                <button type="button" data-toolbar-action="horizontalRule">
+                  <.tool_icon name="horizontal-rule" /><span>{t("Horizontal Rule")}</span>
+                </button>
+              </li>
+              <li class="hidden" data-compact-overflow="insert-more-extra">
+                <button type="button" data-toolbar-action="taskList">
+                  <.tool_icon name="task-list" /><span>{t("Task List")}</span>
+                </button>
+              </li>
+              <li class="hidden" data-compact-overflow="insert-more-extra">
+                <button type="button" data-toolbar-action="callout">
+                  <.tool_icon name="callout" /><span>{t("Callout")}</span>
+                </button>
+              </li>
+              <li class="hidden" data-compact-overflow="insert-more-extra">
+                <button type="button" data-toolbar-action="detailsBlock">
+                  <.tool_icon name="details" /><span>{t("Details / Accordion")}</span>
+                </button>
+              </li>
+              <li class="hidden" data-compact-overflow="insert-more-extra">
+                <button type="button" data-toolbar-action="symbols">
+                  <.tool_icon name="symbols" /><span>{t("Symbols / Date")}</span>
+                </button>
+              </li>
+              <li class="hidden" data-compact-overflow="remove-format">
+                <button type="button" data-toolbar-action="removeFormat">
+                  <.tool_icon name="remove-format" /><span>{t("Remove Formatting")}</span>
+                </button>
+              </li>
+              <%= if @overflow_extra != [] do %>
+                <li class="menu-title text-xs px-2 pt-1 hidden" data-compact-overflow="extra">
+                  {t("Components")}
+                </li>
+                <%= for btn <- @overflow_extra do %>
+                  <li class="hidden" data-compact-overflow="extra">
+                    <button type="button" data-host-action={efetch(btn, :id)}>
+                      <.tool_icon name={efetch(btn, :glyph) || "squares-plus"} />
+                      <span>{efetch(btn, :label) || efetch(btn, :title) || efetch(btn, :id)}</span>
+                    </button>
+                  </li>
+                <% end %>
+              <% end %>
+              <%= if @export do %>
+                <li class="menu-title text-xs px-2 pt-1 hidden" data-compact-overflow="export">
+                  {t("Export")}
+                </li>
+                <li class="hidden" data-compact-overflow="export">
+                  <button type="button" data-toolbar-action="copyMarkdown">
+                    <.tool_icon name="clipboard" /><span>{t("Copy as Markdown")}</span>
+                  </button>
+                </li>
+                <li class="hidden" data-compact-overflow="export">
+                  <button type="button" data-toolbar-action="copyHtml">
+                    <.tool_icon name="clipboard" /><span>{t("Copy as HTML")}</span>
+                  </button>
+                </li>
+                <li class="hidden" data-compact-overflow="export">
+                  <button type="button" data-toolbar-action="downloadMarkdown">
+                    <.tool_icon name="download" /><span>{t("Download .md")}</span>
+                  </button>
+                </li>
+              <% end %>
+            </ul>
           </div>
         <% end %>
 
@@ -2111,84 +2011,68 @@ defmodule Leaf do
             <button
               type="button"
               data-mode-tab="hybrid"
-              class={["btn btn-xs px-2", (@mode == :hybrid && "btn-active") || "btn-ghost"]}
+              class={["btn btn-xs px-1.5", (@mode == :hybrid && "btn-active") || "btn-ghost"]}
               title={t("Hybrid mode")}
               aria-label={t("Hybrid mode")}
             >
-              <%!-- The sparkle is drawn off-center in its 20x20 box (ink centre
-                   at 8.5, 11.58), so the viewBox is shifted onto it. --%>
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                viewBox="-1.5 1.58 20 20"
-                fill="currentColor"
-                class="w-3.5 h-3.5"
-              >
-                <path
-                  fill-rule="evenodd"
-                  d="M9 4.5a.75.75 0 0 1 .721.544l.813 2.846a3.75 3.75 0 0 0 2.576 2.576l2.846.813a.75.75 0 0 1 0 1.442l-2.846.813a3.75 3.75 0 0 0-2.576 2.576l-.813 2.846a.75.75 0 0 1-1.442 0l-.813-2.846a3.75 3.75 0 0 0-2.576-2.576L1.044 12.22a.75.75 0 0 1 0-1.442l2.846-.813A3.75 3.75 0 0 0 6.466 7.39l.813-2.846A.75.75 0 0 1 9 4.5Z"
-                  clip-rule="evenodd"
-                />
-              </svg>
+              <.tool_icon name="sparkles" />
             </button>
           <% end %>
           <%= if :visual in @allowed_modes do %>
             <button
               type="button"
               data-mode-tab="visual"
-              class={["btn btn-xs px-2", (@mode == :visual && "btn-active") || "btn-ghost"]}
+              class={["btn btn-xs px-1.5", (@mode == :visual && "btn-active") || "btn-ghost"]}
               title={t("Visual mode")}
               aria-label={t("Visual mode")}
             >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                viewBox="0 0 20 20"
-                fill="currentColor"
-                class="w-3.5 h-3.5"
-              >
-                <path d="M10 12.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5z" />
-                <path
-                  fill-rule="evenodd"
-                  d="M.664 10.59a1.651 1.651 0 010-1.186A10.004 10.004 0 0110 3c4.257 0 7.893 2.66 9.336 6.41.147.381.146.804 0 1.186A10.004 10.004 0 0110 17c-4.257 0-7.893-2.66-9.336-6.41zM14 10a4 4 0 11-8 0 4 4 0 018 0z"
-                  clip-rule="evenodd"
-                />
-              </svg>
+              <.tool_icon name="eye" />
             </button>
           <% end %>
           <%= if :markdown in @allowed_modes do %>
             <button
               type="button"
               data-mode-tab="markdown"
-              class={["btn btn-xs px-2", (@mode == :markdown && "btn-active") || "btn-ghost"]}
+              class={["btn btn-xs px-1.5", (@mode == :markdown && "btn-active") || "btn-ghost"]}
               title={t("Markdown mode")}
               aria-label={t("Markdown mode")}
             >
-              <svg viewBox="23.5 26 168 76" fill="currentColor" class="w-5 h-2.5">
-                <path d="M30 98V30h20l20 25 20-25h20v68H90V59L70 84 50 59v39zm125 0l-30-33h20V30h20v35h20z" />
-              </svg>
+              <.tool_icon name="markdown" />
             </button>
           <% end %>
           <%= if :html in @allowed_modes do %>
             <button
               type="button"
               data-mode-tab="html"
-              class={["btn btn-xs px-2", (@mode == :html && "btn-active") || "btn-ghost"]}
+              class={["btn btn-xs px-1.5", (@mode == :html && "btn-active") || "btn-ghost"]}
               title={t("HTML mode")}
               aria-label={t("HTML mode")}
             >
-              &lt;/&gt;
+              <.tool_icon name="html" />
             </button>
           <% end %>
         </div>
 
-        <%!-- Fullscreen toggle (advanced preset only) --%>
+        <%!-- Focus paragraph & fullscreen toggles (advanced preset only) --%>
         <%= if @preset == :advanced do %>
           <div class="flex items-center gap-0.5" data-toolbar-section="fullscreen">
             <div class="divider divider-horizontal mx-0.5 h-6"></div>
             <button
               type="button"
+              data-toolbar-action="focusMode"
+              data-leaf-focus-btn
+              aria-pressed="false"
+              class="btn btn-xs btn-ghost px-1.5"
+              title={t("Focus paragraph")}
+              aria-label={t("Focus paragraph")}
+            >
+              <.tool_icon name="focus" />
+            </button>
+            <button
+              type="button"
               data-toolbar-action="fullscreen"
               data-leaf-fullscreen-btn
-              class="btn btn-xs btn-ghost px-2"
+              class="btn btn-xs btn-ghost px-1.5"
               title={t("Toggle fullscreen")}
               aria-label={t("Toggle fullscreen")}
             >
@@ -2196,7 +2080,7 @@ defmodule Leaf do
                 xmlns="http://www.w3.org/2000/svg"
                 fill="none"
                 viewBox="0 0 24 24"
-                stroke-width="2"
+                stroke-width="1.85"
                 stroke="currentColor"
                 class="w-3.5 h-3.5"
                 data-leaf-fullscreen-enter
@@ -2211,7 +2095,7 @@ defmodule Leaf do
                 xmlns="http://www.w3.org/2000/svg"
                 fill="none"
                 viewBox="0 0 24 24"
-                stroke-width="2"
+                stroke-width="1.85"
                 stroke="currentColor"
                 class="w-3.5 h-3.5"
                 data-leaf-fullscreen-exit
@@ -2233,7 +2117,7 @@ defmodule Leaf do
             title={t("More editor options")}
             aria-label={t("More editor options")}
           >
-            <span class="text-base font-bold leading-none">&#8942;</span>
+            <.tool_icon name="vertical-ellipsis" />
           </summary>
           <ul
             class={leaf_menu_class("right-0")}
@@ -2282,6 +2166,11 @@ defmodule Leaf do
             <%= if @preset == :advanced do %>
               <li class="menu-title text-xs px-2 pt-1">{t("View")}</li>
               <li>
+                <button type="button" data-toolbar-action="focusMode" aria-pressed="false">
+                  <.tool_icon name="focus" /><span>{t("Focus paragraph")}</span>
+                </button>
+              </li>
+              <li>
                 <button type="button" data-toolbar-action="fullscreen">
                   <.tool_icon name="fullscreen" /><span>{t("Fullscreen")}</span>
                 </button>
@@ -2303,20 +2192,20 @@ defmodule Leaf do
           <button
             type="button"
             data-toolbar-action="bold"
-            class="btn btn-sm btn-ghost font-bold px-3"
+            class="btn btn-sm btn-ghost px-2.5"
             title={t("Bold")}
             aria-label={t("Bold")}
           >
-            B
+            <.tool_icon name="bold" class="w-4 h-4" />
           </button>
           <button
             type="button"
             data-toolbar-action="italic"
-            class="btn btn-sm btn-ghost italic px-3"
+            class="btn btn-sm btn-ghost px-2.5"
             title={t("Italic")}
             aria-label={t("Italic")}
           >
-            I
+            <.tool_icon name="italic" class="w-4 h-4" />
           </button>
           <%= unless :links in @deny do %>
             <button
@@ -2326,15 +2215,7 @@ defmodule Leaf do
               title={t("Link")}
               aria-label={t("Link")}
             >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                viewBox="0 0 20 20"
-                fill="currentColor"
-                class="w-4 h-4"
-              >
-                <path d="M12.232 4.232a2.5 2.5 0 013.536 3.536l-1.225 1.224a.75.75 0 001.061 1.06l1.224-1.224a4 4 0 00-5.656-5.656l-3 3a4 4 0 00.225 5.865.75.75 0 00.977-1.138 2.5 2.5 0 01-.142-3.667l3-3z" />
-                <path d="M11.603 7.963a.75.75 0 00-.977 1.138 2.5 2.5 0 01.142 3.667l-3 3a2.5 2.5 0 01-3.536-3.536l1.225-1.224a.75.75 0 00-1.061-1.06l-1.224 1.224a4 4 0 105.656 5.656l3-3a4 4 0 00-.225-5.865z" />
-              </svg>
+              <.tool_icon name="link" class="w-4 h-4" />
             </button>
           <% end %>
           <button
@@ -2344,18 +2225,7 @@ defmodule Leaf do
             title={t("Bullet List")}
             aria-label={t("Bullet List")}
           >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              viewBox="0 0 20 20"
-              fill="currentColor"
-              class="w-4 h-4"
-            >
-              <path
-                fill-rule="evenodd"
-                d="M6 4.75A.75.75 0 016.75 4h10.5a.75.75 0 010 1.5H6.75A.75.75 0 016 4.75zM6 10a.75.75 0 01.75-.75h10.5a.75.75 0 010 1.5H6.75A.75.75 0 016 10zm0 5.25a.75.75 0 01.75-.75h10.5a.75.75 0 010 1.5H6.75a.75.75 0 01-.75-.75zM1.99 4.75a1 1 0 011-1H3a1 1 0 011 1v.01a1 1 0 01-1 1h-.01a1 1 0 01-1-1v-.01zM1.99 15.25a1 1 0 011-1H3a1 1 0 011 1v.01a1 1 0 01-1 1h-.01a1 1 0 01-1-1v-.01zM1.99 10a1 1 0 011-1H3a1 1 0 011 1v.01a1 1 0 01-1 1h-.01a1 1 0 01-1-1V10z"
-                clip-rule="evenodd"
-              />
-            </svg>
+            <.tool_icon name="bullet-list" class="w-4 h-4" />
           </button>
 
           <%!-- A host button marked `collapse: false` is one the documents are
@@ -2560,7 +2430,7 @@ defmodule Leaf do
               title={t("More editor options")}
               aria-label={t("More editor options")}
             >
-              <span class="text-base font-bold leading-none">&#8942;</span>
+              <.tool_icon name="vertical-ellipsis" class="w-4 h-4" />
             </summary>
             <ul class={leaf_menu_class("right-0")} data-leaf-menu>
               <%= if @show_mode_switcher do %>
@@ -2604,6 +2474,11 @@ defmodule Leaf do
               <% end %>
               <%= if @preset == :advanced do %>
                 <li class="menu-title text-xs px-2 pt-1">{t("View")}</li>
+                <li>
+                  <button type="button" data-toolbar-action="focusMode" aria-pressed="false">
+                    <.tool_icon name="focus" /><span>{t("Focus paragraph")}</span>
+                  </button>
+                </li>
                 <li>
                   <button type="button" data-toolbar-action="fullscreen">
                     <.tool_icon name="fullscreen" /><span>{t("Fullscreen")}</span>
@@ -2832,12 +2707,16 @@ defmodule Leaf do
         viewBox={@glyph.view_box}
         fill="none"
         stroke="currentColor"
-        stroke-width="2"
+        stroke-width={@glyph[:stroke_width] || "1.85"}
         stroke-linecap="round"
         stroke-linejoin="round"
         class={@glyph[:class] || @class}
       >
-        <path :for={d <- @glyph.paths} d={d} />
+        <path
+          :for={seg <- @glyph.paths}
+          d={if is_tuple(seg), do: elem(seg, 0), else: seg}
+          stroke-opacity={if is_tuple(seg), do: elem(seg, 1), else: nil}
+        />
       </svg>
       <svg
         :if={is_map(@glyph) and !@glyph[:stroke]}
@@ -2846,7 +2725,11 @@ defmodule Leaf do
         fill="currentColor"
         class={@glyph[:class] || @class}
       >
-        <path :for={d <- @glyph.paths} d={d} />
+        <path
+          :for={seg <- @glyph.paths}
+          d={if is_tuple(seg), do: elem(seg, 0), else: seg}
+          stroke-opacity={if is_tuple(seg), do: elem(seg, 1), else: nil}
+        />
       </svg>
       <span :if={is_binary(@glyph)} class="text-[0.7rem] font-semibold leading-none">
         {@glyph}
@@ -2880,235 +2763,212 @@ defmodule Leaf do
   defp tool_glyph("superscript"), do: "X²"
   defp tool_glyph("subscript"), do: "X₂"
   defp tool_glyph("symbols"), do: "Ω"
-  defp tool_glyph("heading"), do: "H"
-  # The same marks the mode tabs on the bar carry: the Markdown "M↓" and
-  # the "</>" of HTML. (The menu used to say "M" and "<>", the second too
-  # wide for its slot.)
-  defp tool_glyph("markdown"),
-    do: %{
-      view_box: "23.5 26 168 76",
-      class: "w-4 h-2",
-      paths: ["M30 98V30h20l20 25 20-25h20v68H90V59L70 84 50 59v39zm125 0l-30-33h20V30h20v35h20z"]
-    }
-
-  defp tool_glyph("html"),
-    do: [
-      "M6.28 5.22a.75.75 0 0 1 0 1.06L2.56 10l3.72 3.72a.75.75 0 0 1-1.06 1.06L.97 10.53a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 0 1 1.06 0Zm7.44 0a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06-1.06L17.44 10l-3.72-3.72a.75.75 0 0 1 0-1.06ZM11.377 2.011a.75.75 0 0 1 .612.867l-2.5 14.5a.75.75 0 0 1-1.478-.255l2.5-14.5a.75.75 0 0 1 .866-.612Z"
-    ]
-
-  # Table tools. Alignment is drawn as the lines of text it produces.
-  defp tool_glyph("align-left"), do: [bar(2, 4.75, 16), bar(2, 10, 10), bar(2, 15.25, 13)]
-  defp tool_glyph("align-center"), do: [bar(2, 4.75, 16), bar(5, 10, 10), bar(3.5, 15.25, 13)]
-  defp tool_glyph("align-right"), do: [bar(2, 4.75, 16), bar(8, 10, 10), bar(5, 15.25, 13)]
-
-  # A table whose top row is filled in.
-  defp tool_glyph("table-header"),
-    do: [
-      "M3.25 3A2.25 2.25 0 0 0 1 5.25v9.5A2.25 2.25 0 0 0 3.25 17h13.5A2.25 2.25 0 0 0 19 14.75v-9.5A2.25 2.25 0 0 0 16.75 3H3.25ZM2.5 8.5h15v6.25a.75.75 0 0 1-.75.75H3.25a.75.75 0 0 1-.75-.75V8.5Z"
-    ]
-
-  defp tool_glyph("plus"),
-    do: [
-      "M10.75 4.75a.75.75 0 0 0-1.5 0v4.5h-4.5a.75.75 0 0 0 0 1.5h4.5v4.5a.75.75 0 0 0 1.5 0v-4.5h4.5a.75.75 0 0 0 0-1.5h-4.5v-4.5Z"
-    ]
-
-  defp tool_glyph("minus"), do: [bar(4, 10, 12)]
-
-  defp tool_glyph("undo"),
-    do: [
-      "M7.793 2.232a.75.75 0 01-.025 1.06L3.622 7.25h10.003a5.375 5.375 0 010 10.75H10.75a.75.75 0 010-1.5h2.875a3.875 3.875 0 000-7.75H3.622l4.146 3.957a.75.75 0 01-1.036 1.085l-5.5-5.25a.75.75 0 010-1.085l5.5-5.25a.75.75 0 011.06.025z"
-    ]
-
-  defp tool_glyph("redo"),
-    do: [
-      "M12.207 2.232a.75.75 0 00.025 1.06l4.146 3.958H6.375a5.375 5.375 0 000 10.75H9.25a.75.75 0 000-1.5H6.375a3.875 3.875 0 010-7.75h10.003l-4.146 3.957a.75.75 0 001.036 1.085l5.5-5.25a.75.75 0 000-1.085l-5.5-5.25a.75.75 0 00-1.06.025z"
-    ]
-
-  defp tool_glyph("strike"), do: "S̶"
   defp tool_glyph("paragraph"), do: "¶"
 
-  defp tool_glyph("bold"), do: "B"
-  defp tool_glyph("italic"), do: "I"
+  # Markdown M↓ mark drawn on the same 24x24 1.85px stroke grid as every other icon.
+  defp tool_glyph("markdown"),
+    do:
+      stroke_icon([
+        "M2.5 16.5v-9l4.75 5.25L12 7.5v9",
+        "M18.25 7.5v9",
+        "m15.25 13.5 3 3 3-3"
+      ])
 
-  # Inline code: bare chevrons. Deliberately distinct from "code-block"
-  # below, which frames them — the two used to be near-identical.
-  defp tool_glyph("code"),
-    do: [
-      "M6.28 5.22a.75.75 0 010 1.06L2.56 10l3.72 3.72a.75.75 0 01-1.06 1.06L.97 10.53a.75.75 0 010-1.06l4.25-4.25a.75.75 0 011.06 0zm7.44 0a.75.75 0 011.06 0l4.25 4.25a.75.75 0 010 1.06l-4.25 4.25a.75.75 0 01-1.06-1.06L17.44 10l-3.72-3.72a.75.75 0 010-1.06z"
-    ]
+  # Unified crisp Lucide-style 24x24 outline stroke icon set.
+  defp tool_glyph("html"), do: stroke_icon(["m7 8-4 4 4 4", "m17 8 4 4-4 4", "m14 4-4 16"])
+
+  defp tool_glyph("align-left"), do: stroke_icon(["M3 6h18", "M3 12h12", "M3 18h15"])
+  defp tool_glyph("align-center"), do: stroke_icon(["M3 6h18", "M6 12h12", "M4.5 18h15"])
+  defp tool_glyph("align-right"), do: stroke_icon(["M3 6h18", "M9 12h12", "M6 18h15"])
+
+  defp tool_glyph("table-header"),
+    do:
+      stroke_icon([
+        "M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5Z",
+        "M3 9h18",
+        "M7 6h10"
+      ])
+
+  defp tool_glyph("plus"), do: stroke_icon(["M12 5v14", "M5 12h14"])
+  defp tool_glyph("minus"), do: stroke_icon(["M5 12h14"])
+
+  defp tool_glyph("undo"),
+    do: stroke_icon(["M9 14 4 9l5-5", "M4 9h10.5a5.5 5.5 0 0 1 0 11H11"])
+
+  defp tool_glyph("redo"),
+    do: stroke_icon(["m15 14 5-5-5-5", "M20 9H9.5a5.5 5.5 0 0 0 0 11H13"])
+
+  defp tool_glyph("heading"),
+    do: stroke_icon(["M6 12h12", "M6 4v16", "M18 4v16"])
+
+  defp tool_glyph("bold"),
+    do: stroke_icon(["M6 4h8a4 4 0 0 1 0 8H6Z", "M6 12h9a4 4 0 0 1 0 8H6Z"], "2.1")
+
+  defp tool_glyph("italic"),
+    do: stroke_icon(["M19 4h-9", "M14 20H5", "M15 4 9 20"])
+
+  defp tool_glyph("strike"),
+    do: stroke_icon(["M16 4H9a3 3 0 0 0-2.83 4", "M14 12a4 4 0 0 1 0 8H6", "M4 12h16"])
+
+  defp tool_glyph("format-more"),
+    do: stroke_icon(["m6 9 6 6 6-6"])
+
+  defp tool_glyph("insert-more"),
+    do: stroke_icon(["m6 9 6 6 6-6"])
+
+  defp tool_glyph("code"), do: stroke_icon(["m8 6-6 6 6 6", "m16 6 6 6-6 6"])
 
   defp tool_glyph("code-block"),
-    do: [
-      "M4.25 2A2.25 2.25 0 0 0 2 4.25v11.5A2.25 2.25 0 0 0 4.25 18h11.5A2.25 2.25 0 0 0 18 15.75V4.25A2.25 2.25 0 0 0 15.75 2H4.25Zm3.03 5.22a.75.75 0 0 1 0 1.06L5.56 10l1.72 1.72a.75.75 0 1 1-1.06 1.06l-2.25-2.25a.75.75 0 0 1 0-1.06l2.25-2.25a.75.75 0 0 1 1.06 0Zm5.44 0a.75.75 0 0 1 1.06 0l2.25 2.25a.75.75 0 0 1 0 1.06l-2.25 2.25a.75.75 0 1 1-1.06-1.06L14.44 10l-1.72-1.72a.75.75 0 0 1 0-1.06Z"
-    ]
+    do:
+      stroke_icon([
+        "M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z",
+        "m10 9-3 3 3 3",
+        "m14 9 3 3-3 3"
+      ])
 
-  # Task list: two ticks + two lines. The old glyph here was a chevron-left
-  # with a bar — an outdent icon that had nothing to do with checkboxes.
   defp tool_glyph("task-list"),
-    do: [
-      "M2.22 5.03a.75.75 0 0 1 1.06 0l.72.72 1.97-1.97a.75.75 0 1 1 1.06 1.06L4.53 7.34a.75.75 0 0 1-1.06 0L2.22 6.09a.75.75 0 0 1 0-1.06Z",
-      "M9.75 5a.75.75 0 0 0 0 1.5h7.5a.75.75 0 0 0 0-1.5h-7.5Z",
-      "M2.22 12.03a.75.75 0 0 1 1.06 0l.72.72 1.97-1.97a.75.75 0 1 1 1.06 1.06l-2.5 2.5a.75.75 0 0 1-1.06 0l-1.25-1.25a.75.75 0 0 1 0-1.06Z",
-      "M9.75 12a.75.75 0 0 0 0 1.5h7.5a.75.75 0 0 0 0-1.5h-7.5Z"
-    ]
+    do: stroke_icon(["m3 7 2 2 4-4", "m3 17 2 2 4-4", "M13 7h8", "M13 17h8"])
 
-  # Remove formatting: a backspace, not the bare ✕ it used to be — an ✕
-  # reads as "close this menu", not "strip the styling".
   defp tool_glyph("remove-format"),
-    do: [
-      "M7.22 3.22A.75.75 0 0 1 7.75 3h8.5A2.75 2.75 0 0 1 19 5.75v8.5A2.75 2.75 0 0 1 16.25 17h-8.5a.75.75 0 0 1-.53-.22l-5.5-5.5a1.75 1.75 0 0 1 0-2.47l5.5-5.59Zm3.06 4.28a.75.75 0 0 0-1.06 1.06L10.94 10l-1.72 1.72a.75.75 0 1 0 1.06 1.06L12 11.06l1.72 1.72a.75.75 0 1 0 1.06-1.06L13.06 10l1.72-1.72a.75.75 0 1 0-1.06-1.06L12 8.94l-1.72-1.72Z"
-    ]
+    do: stroke_icon(["M4 7V4h16v3", "M5 20h6", "M13 4 8 20", "m15 14 6 6", "m21 14-6 6"])
 
-  # Blockquote: the conventional bar-plus-lines, instead of the bars-3 that
-  # was indistinguishable from the list and indent glyphs.
   defp tool_glyph("blockquote"),
-    do: [
-      "M3 4a1 1 0 0 1 1-1h.5a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4Z",
-      "M8.75 5a.75.75 0 0 0 0 1.5h8.5a.75.75 0 0 0 0-1.5h-8.5Z",
-      "M8.75 9.25a.75.75 0 0 0 0 1.5h8.5a.75.75 0 0 0 0-1.5h-8.5Z",
-      "M8.75 13.5a.75.75 0 0 0 0 1.5h5.5a.75.75 0 0 0 0-1.5h-5.5Z"
-    ]
+    do: stroke_icon(["M3 5v14", "M8 7h13", "M8 12h13", "M8 17h9"])
 
-  # Details / accordion: a framed chevron, so it no longer collides with
-  # the bare chevron used by the image-options dropdown.
   defp tool_glyph("details"),
-    do: [
-      "M4.25 3A2.25 2.25 0 0 0 2 5.25v9.5A2.25 2.25 0 0 0 4.25 17h11.5A2.25 2.25 0 0 0 18 14.75v-9.5A2.25 2.25 0 0 0 15.75 3H4.25Zm2.47 4.97a.75.75 0 0 1 1.06 0L10 10.19l2.22-2.22a.75.75 0 1 1 1.06 1.06l-2.75 2.75a.75.75 0 0 1-1.06 0L6.72 9.03a.75.75 0 0 1 0-1.06Z"
-    ]
+    do:
+      stroke_icon([
+        "M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z",
+        "m9 10 3 3 3-3"
+      ])
 
-  defp tool_glyph("horizontal-rule"),
-    do: ["M3 10a.75.75 0 0 1 .75-.75h12.5a.75.75 0 0 1 0 1.5H3.75A.75.75 0 0 1 3 10Z"]
+  defp tool_glyph("horizontal-rule"), do: stroke_icon(["M3 12h18"])
 
-  # Spoiler: eye-slash reads as "hidden until revealed"; the old filled bar
-  # was ambiguous with the horizontal rule.
   defp tool_glyph("spoiler"),
-    do: [
-      "M3.28 2.22a.75.75 0 0 0-1.06 1.06l14.5 14.5a.75.75 0 1 0 1.06-1.06l-1.745-1.745a10.029 10.029 0 0 0 3.3-4.38 1.651 1.651 0 0 0 0-1.185A10.004 10.004 0 0 0 9.999 3a9.956 9.956 0 0 0-4.744 1.194L3.28 2.22Zm4.472 4.47 1.092 1.092a2.5 2.5 0 0 1 3.374 3.373l1.091 1.092a4 4 0 0 0-5.557-5.557Z",
-      "M10.748 13.93l2.523 2.523a9.987 9.987 0 0 1-3.27.547c-4.258 0-7.894-2.66-9.337-6.41a1.651 1.651 0 0 1 0-1.186A10.007 10.007 0 0 1 2.839 6.02L6.07 9.252a4 4 0 0 0 4.678 4.678Z"
-    ]
+    do:
+      stroke_icon([
+        "M9.88 9.88a3 3 0 1 0 4.24 4.24",
+        "M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68",
+        "M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61",
+        "M2 2l20 20"
+      ])
 
   defp tool_glyph("bullet-list"),
-    do: [
-      "M6 4.75A.75.75 0 016.75 4h10.5a.75.75 0 010 1.5H6.75A.75.75 0 016 4.75zM6 10a.75.75 0 01.75-.75h10.5a.75.75 0 010 1.5H6.75A.75.75 0 016 10zm0 5.25a.75.75 0 01.75-.75h10.5a.75.75 0 010 1.5H6.75a.75.75 0 01-.75-.75zM1.99 4.75a1 1 0 011-1H3a1 1 0 011 1v.01a1 1 0 01-1 1h-.01a1 1 0 01-1-1v-.01zM1.99 15.25a1 1 0 011-1H3a1 1 0 011 1v.01a1 1 0 01-1 1h-.01a1 1 0 01-1-1v-.01zM1.99 10a1 1 0 011-1H3a1 1 0 011 1v.01a1 1 0 01-1 1h-.01a1 1 0 01-1-1V10z"
-    ]
+    do:
+      stroke_icon(["M8 6h13", "M8 12h13", "M8 18h13", "M3.5 6h.01", "M3.5 12h.01", "M3.5 18h.01"])
 
   defp tool_glyph("ordered-list"),
-    do: [
-      "M3.0002 1.25C2.58599 1.25 2.2502 1.58579 2.2502 2C2.2502 2.41421 2.58599 2.75 3.0002 2.75H3.2502V5.25C3.2502 5.66421 3.58599 6 4.0002 6C4.41441 6 4.7502 5.66421 4.7502 5.25V2C4.7502 1.58579 4.41441 1.25 4.0002 1.25H3.0002Z",
-      "M2.97049 8.65372C3.29513 8.55397 3.64067 8.5 4.0002 8.5C4.16835 8.5 4.33333 8.5118 4.49444 8.53453C4.49127 8.53922 4.48691 8.54312 4.48165 8.54575L2.41479 9.57918C2.1607 9.70622 2.0002 9.96592 2.0002 10.25V11.25C2.0002 11.6642 2.33599 12 2.7502 12H5.2502C5.66441 12 6.0002 11.6642 6.0002 11.25C6.0002 10.8358 5.66441 10.5 5.2502 10.5H3.92725L5.15247 9.88739C5.67202 9.62762 6.0002 9.09661 6.0002 8.51574C6.0002 7.86944 5.57097 7.18897 4.80714 7.06489C4.54401 7.02215 4.27442 7 4.0002 7C3.48967 7 2.99569 7.07676 2.52991 7.21988C2.13397 7.34154 1.91162 7.76115 2.03328 8.15709C2.15494 8.55303 2.57455 8.77538 2.97049 8.65372Z",
-      "M7.75 3C7.33579 3 7 3.33579 7 3.75C7 4.16421 7.33579 4.5 7.75 4.5H17.25C17.6642 4.5 18 4.16421 18 3.75C18 3.33579 17.6642 3 17.25 3H7.75Z",
-      "M7.75 9.25C7.33579 9.25 7 9.58579 7 10C7 10.4142 7.33579 10.75 7.75 10.75H17.25C17.6642 10.75 18 10.4142 18 10C18 9.58579 17.6642 9.25 17.25 9.25H7.75Z",
-      "M7.75 15.5C7.33579 15.5 7 15.8358 7 16.25C7 16.6642 7.33579 17 7.75 17H17.25C17.6642 17 18 16.6642 18 16.25C18 15.8358 17.6642 15.5 17.25 15.5H7.75Z",
-      "M2.625 13.875C2.21079 13.875 1.875 14.2108 1.875 14.625C1.875 15.0392 2.21079 15.375 2.625 15.375H4.125C4.19404 15.375 4.25 15.431 4.25 15.5C4.25 15.569 4.19404 15.625 4.125 15.625H3.5C3.08579 15.625 2.75 15.9608 2.75 16.375C2.75 16.7892 3.08579 17.125 3.5 17.125H4.125C4.19404 17.125 4.25 17.181 4.25 17.25C4.25 17.319 4.19404 17.375 4.125 17.375H2.625C2.21079 17.375 1.875 17.7108 1.875 18.125C1.875 18.5392 2.21079 18.875 2.625 18.875H4.125C5.02246 18.875 5.75 18.1475 5.75 17.25C5.75 16.9278 5.65625 16.6276 5.49454 16.375C5.65625 16.1224 5.75 15.8222 5.75 15.5C5.75 14.6025 5.02246 13.875 4.125 13.875H2.625Z"
-    ]
+    do:
+      stroke_icon([
+        "M10 6h11",
+        "M10 12h11",
+        "M10 18h11",
+        "M4 6h1v4",
+        "M4 10h2",
+        "M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"
+      ])
 
-  # Indent / outdent: the two inner lines are short, and a solid arrowhead
-  # in the gap points the way they move. (The arrow used to be a hairline
-  # chevron, and the two buttons were hard to tell apart.)
   defp tool_glyph("indent"),
-    do: [
-      bar(2, 4.75, 16),
-      bar(9, 8.25, 9),
-      bar(9, 11.75, 9),
-      bar(2, 15.25, 16),
-      "M2.5 7.25 6.5 10l-4 2.75v-5.5Z"
-    ]
+    do: stroke_icon(["M3 5h18", "M11 10h10", "M11 14h10", "M3 19h18", "m3 9 4 3-4 3"])
 
   defp tool_glyph("outdent"),
-    do: [
-      bar(2, 4.75, 16),
-      bar(9, 8.25, 9),
-      bar(9, 11.75, 9),
-      bar(2, 15.25, 16),
-      "M6.5 7.25 2.5 10l4 2.75v-5.5Z"
-    ]
+    do: stroke_icon(["M3 5h18", "M11 10h10", "M11 14h10", "M3 19h18", "m7 9-4 3 4 3"])
 
   defp tool_glyph("link"),
-    do: [
-      "M12.232 4.232a2.5 2.5 0 013.536 3.536l-1.225 1.224a.75.75 0 001.061 1.06l1.224-1.224a4 4 0 00-5.656-5.656l-3 3a4 4 0 00.225 5.865.75.75 0 00.977-1.138 2.5 2.5 0 01-.142-3.667l3-3z",
-      "M11.603 7.963a.75.75 0 00-.977 1.138 2.5 2.5 0 01.142 3.667l-3 3a2.5 2.5 0 01-3.536-3.536l1.225-1.224a.75.75 0 00-1.061-1.06l-1.224 1.224a4 4 0 105.656 5.656l3-3a4 4 0 00-.225-5.865z"
-    ]
+    do:
+      stroke_icon([
+        "M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71",
+        "M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"
+      ])
 
   defp tool_glyph("emoji"),
-    do: [
-      "M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16ZM7 8.5a1 1 0 1 1 0-2 1 1 0 0 1 0 2Zm7-1a1 1 0 1 1-2 0 1 1 0 0 1 2 0Zm-7.536 4.036a.75.75 0 0 1 1.06 0 3.5 3.5 0 0 0 4.95 0 .75.75 0 1 1 1.061 1.06 5 5 0 0 1-7.07 0 .75.75 0 0 1 0-1.06Z"
-    ]
+    do:
+      stroke_icon([
+        "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Z",
+        "M8 14s1.5 2 4 2 4-2 4-2",
+        "M9 9h.01",
+        "M15 9h.01"
+      ])
 
   defp tool_glyph("image"),
-    do: [
-      "M1 5.25A2.25 2.25 0 0 1 3.25 3h13.5A2.25 2.25 0 0 1 19 5.25v9.5A2.25 2.25 0 0 1 16.75 17H3.25A2.25 2.25 0 0 1 1 14.75v-9.5Zm1.5 5.81v3.69c0 .414.336.75.75.75h13.5a.75.75 0 0 0 .75-.75v-2.69l-2.22-2.219a.75.75 0 0 0-1.06 0l-1.91 1.909.47.47a.75.75 0 1 1-1.06 1.06L6.53 8.091a.75.75 0 0 0-1.06 0l-2.97 2.97ZM12 7a1 1 0 1 1 2 0 1 1 0 0 1-2 0Z"
-    ]
+    do:
+      stroke_icon([
+        "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z",
+        "M9 9a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z",
+        "m21 15-4.5-4.5a2 2 0 0 0-2.83 0L6 18"
+      ])
+
+  defp tool_glyph("upload"),
+    do: stroke_icon(["M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4", "m17 8-5-5-5 5", "M12 3v12"])
 
   defp tool_glyph("video"),
-    do: [
-      "M3.25 4A2.25 2.25 0 001 6.25v7.5A2.25 2.25 0 003.25 16h7.5A2.25 2.25 0 0013 13.75v-7.5A2.25 2.25 0 0010.75 4h-7.5z",
-      "M19 4.75a.75.75 0 0 0-1.28-.53l-3.22 3.22v5.12l3.22 3.22a.75.75 0 0 0 1.28-.53V4.75Z"
-    ]
+    do:
+      stroke_icon([
+        "M4 6h10a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Z",
+        "m16 10 5-3v10l-5-3"
+      ])
 
   defp tool_glyph("table"),
-    do: [
-      "M.99 5.24A2.25 2.25 0 013.25 3h13.5A2.25 2.25 0 0119 5.25v9.5A2.25 2.25 0 0116.75 17H3.25A2.25 2.25 0 011 14.75v-9.5l-.01-.01ZM2.5 7.5V9h5V7.5h-5Zm6.5 0V9h8.5V7.5H9Zm8.5 3H9V12h8.5v-1.5Zm0 3H9V15h7.75a.75.75 0 0 0 .75-.75v-.75Zm-10 1.5V13.5h-5v.75c0 .414.336.75.75.75H7.5Zm-5-3h5V10.5h-5V12Z"
-    ]
+    do:
+      stroke_icon([
+        "M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5Z",
+        "M3 9h18",
+        "M3 15h18",
+        "M9 3v18",
+        "M15 3v18"
+      ])
 
   defp tool_glyph("callout"),
-    do: [
-      "M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-7-4a1 1 0 1 1-2 0 1 1 0 0 1 2 0ZM9 9a.75.75 0 0 0 0 1.5h.253a.25.25 0 0 1 .244.304l-.459 2.066A1.75 1.75 0 0 0 10.747 15H11a.75.75 0 0 0 0-1.5h-.253a.25.25 0 0 1-.244-.304l.459-2.066A1.75 1.75 0 0 0 9.253 9H9Z"
-    ]
+    do: stroke_icon(["M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Z", "M12 16v-4", "M12 8h.01"])
 
   defp tool_glyph("clipboard"),
-    do: [
-      "M13.887 3.182c.396.037.79.083 1.183.138C16.194 3.482 17 4.464 17 5.578V16.25A2.75 2.75 0 0 1 14.25 19h-8.5A2.75 2.75 0 0 1 3 16.25V5.578c0-1.114.806-2.096 1.93-2.258.393-.055.787-.101 1.183-.138A3.001 3.001 0 0 1 9 1h2c1.373 0 2.531.923 2.887 2.182ZM7.5 4A1.5 1.5 0 0 1 9 2.5h2A1.5 1.5 0 0 1 12.5 4v.5h-5V4Z"
-    ]
+    do:
+      stroke_icon([
+        "M9 4h6a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Z",
+        "M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"
+      ])
 
   defp tool_glyph("download"),
-    do: [
-      "M10.75 2.75a.75.75 0 0 0-1.5 0v8.614L6.295 8.235a.75.75 0 1 0-1.09 1.03l4.25 4.5a.75.75 0 0 0 1.09 0l4.25-4.5a.75.75 0 0 0-1.09-1.03l-2.955 3.129V2.75Z",
-      "M3.5 12.75a.75.75 0 0 0-1.5 0v2.5A2.75 2.75 0 0 0 4.75 18h10.5A2.75 2.75 0 0 0 18 15.25v-2.5a.75.75 0 0 0-1.5 0v2.5c0 .69-.56 1.25-1.25 1.25H4.75c-.69 0-1.25-.56-1.25-1.25v-2.5Z"
-    ]
+    do: stroke_icon(["M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4", "m7 10 5 5 5-5", "M12 15V3"])
+
+  defp tool_glyph("focus"),
+    do: stroke_icon([{"M5 6h14", "0.35"}, "M3 12h18", {"M5 18h14", "0.35"}])
 
   # The arrows of the bar's own fullscreen button.
   defp tool_glyph("fullscreen"),
-    do: %{
-      stroke: true,
-      view_box: "0 0 24 24",
-      paths: [
+    do:
+      stroke_icon([
         "M3.75 3.75v4.5m0-4.5h4.5m-4.5 0L9 9M3.75 20.25v-4.5m0 4.5h4.5m-4.5 0L9 15M20.25 3.75h-4.5m4.5 0v4.5m0-4.5L15 9m5.25 11.25h-4.5m4.5 0v-4.5m0 4.5L15 15"
-      ]
-    }
+      ])
 
   defp tool_glyph("eye"),
-    do: [
-      "M10 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z",
-      "M.664 10.59a1.651 1.651 0 0 1 0-1.186A10.004 10.004 0 0 1 10 3c4.257 0 7.893 2.66 9.336 6.41.147.381.146.804 0 1.186A10.004 10.004 0 0 1 10 17c-4.257 0-7.893-2.66-9.336-6.41ZM14 10a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z"
-    ]
+    do:
+      stroke_icon([
+        "M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12Z",
+        "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"
+      ])
 
   defp tool_glyph("sparkles"),
-    do: [
-      "M15.98 1.804a1 1 0 0 0-1.96 0l-.24 1.192a1 1 0 0 1-.784.785l-1.192.238a1 1 0 0 0 0 1.962l1.192.238a1 1 0 0 1 .785.785l.238 1.192a1 1 0 0 0 1.962 0l.238-1.192a1 1 0 0 1 .785-.785l1.192-.238a1 1 0 0 0 0-1.962l-1.192-.238a1 1 0 0 1-.785-.785l-.238-1.192ZM6.949 5.684a1 1 0 0 0-1.898 0l-.683 2.051a1 1 0 0 1-.633.633l-2.051.683a1 1 0 0 0 0 1.898l2.051.684a1 1 0 0 1 .633.632l.683 2.051a1 1 0 0 0 1.898 0l.683-2.051a1 1 0 0 1 .633-.633l2.051-.683a1 1 0 0 0 0-1.898l-2.051-.683a1 1 0 0 1-.633-.633L6.95 5.684Z"
-    ]
+    do:
+      stroke_icon([
+        "M12 3q1 8 9 9-8 1-9 9-1-8-9-9 8-1 9-9Z"
+      ])
 
-  # Every overflow trigger uses the ellipsis — they all mean "more of this
-  # section", and the toolbar's section dividers are what distinguish them.
   defp tool_glyph("ellipsis"),
-    do: [
-      "M3 10a1.5 1.5 0 1 1 3 0 1.5 1.5 0 0 1-3 0Zm5.5 0a1.5 1.5 0 1 1 3 0 1.5 1.5 0 0 1-3 0Zm5.5 0a1.5 1.5 0 1 1 3 0 1.5 1.5 0 0 1-3 0Z"
-    ]
+    do: stroke_icon(["M5 12h.01", "M12 12h.01", "M19 12h.01"], "2.6")
+
+  defp tool_glyph("vertical-ellipsis"),
+    do: stroke_icon(["M12 5h.01", "M12 12h.01", "M12 19h.01"], "2.6")
 
   defp tool_glyph("squares-plus"),
-    do: [
-      "M3.75 3A1.75 1.75 0 0 0 2 4.75v3.5C2 9.216 2.784 10 3.75 10h3.5A1.75 1.75 0 0 0 9 8.25v-3.5A1.75 1.75 0 0 0 7.25 3h-3.5Z",
-      "M3.75 11A1.75 1.75 0 0 0 2 12.75v3.5c0 .966.784 1.75 1.75 1.75h3.5A1.75 1.75 0 0 0 9 16.25v-3.5A1.75 1.75 0 0 0 7.25 11h-3.5Z",
-      "M12.75 3A1.75 1.75 0 0 0 11 4.75v3.5c0 .966.784 1.75 1.75 1.75h3.5A1.75 1.75 0 0 0 18 8.25v-3.5A1.75 1.75 0 0 0 16.25 3h-3.5Z",
-      "M14.5 12.5a.75.75 0 0 0-1.5 0v1.75h-1.75a.75.75 0 0 0 0 1.5H13v1.75a.75.75 0 0 0 1.5 0V15.75h1.75a.75.75 0 0 0 0-1.5H14.5V12.5Z"
-    ]
+    do: stroke_icon(["M4 4h6v6H4Z", "M14 4h6v6h-6Z", "M4 14h6v6H4Z", "M17 14v6", "M14 17h6"])
 
   # Unknown name → an empty slot of the same width, so a row without an
   # icon still lines its label up with the rest.
   defp tool_glyph(_), do: nil
 
-  # One rounded 1.5-high line of an icon, `w` wide from (`x`, `y` centre).
-  defp bar(x, y, w) do
-    "M#{x} #{y}a.75.75 0 0 1 .75-.75h#{w - 1.5}a.75.75 0 0 1 0 1.5h-#{w - 1.5}a.75.75 0 0 1-.75-.75Z"
+  defp stroke_icon(paths, stroke_width \\ "1.85") do
+    %{stroke: true, view_box: "0 0 24 24", stroke_width: stroke_width, paths: paths}
   end
 
   # -- Events from JS Hook --
@@ -3274,7 +3134,7 @@ defmodule Leaf do
 
   def handle_event("mode_changed", %{"mode" => mode} = params, socket)
       when mode in ["visual", "hybrid", "markdown", "html"] do
-    deny = Map.get(socket.assigns, :deny, [])
+    deny = effective_deny(socket.assigns)
     mode_atom = normalize_mode(String.to_existing_atom(mode), deny)
 
     content =
@@ -3687,31 +3547,36 @@ defmodule Leaf do
   end
 
   defp normalize_suggestion_result(result) when is_map(result) do
-    value = efetch(result, :value) || efetch(result, :label)
-
-    case value && to_string(value) do
-      nil ->
-        nil
-
-      "" ->
-        nil
-
-      value ->
-        row = %{
-          value: value,
-          label: to_string(efetch(result, :label) || value),
-          sublabel: to_string(efetch(result, :sublabel) || ""),
-          icon: to_string(efetch(result, :icon) || "")
-        }
-
-        case normalize_suggestion_avatar(efetch(result, :avatar)) do
-          nil -> row
-          avatar -> Map.put(row, :avatar, avatar)
-        end
+    case suggestion_value(result) do
+      nil -> nil
+      value -> build_suggestion_row(value, result)
     end
   end
 
   defp normalize_suggestion_result(_), do: nil
+
+  defp suggestion_value(result) do
+    with raw when not is_nil(raw) <- efetch(result, :value) || efetch(result, :label),
+         value when value != "" <- to_string(raw) do
+      value
+    else
+      _ -> nil
+    end
+  end
+
+  defp build_suggestion_row(value, result) do
+    row = %{
+      value: value,
+      label: to_string(efetch(result, :label) || value),
+      sublabel: to_string(efetch(result, :sublabel) || ""),
+      icon: to_string(efetch(result, :icon) || "")
+    }
+
+    case normalize_suggestion_avatar(efetch(result, :avatar)) do
+      nil -> row
+      avatar -> Map.put(row, :avatar, avatar)
+    end
+  end
 
   # `avatar: %{url: "…"}` and/or `%{initials: "AK"}` (a bare string is a URL).
   # Only strings go to the client, which checks the URL before using it.
@@ -3769,7 +3634,9 @@ defmodule Leaf do
       "Edit image URL" => t("Edit image URL"),
       "Edit link" => t("Edit link"),
       "Edit link URL" => t("Edit link URL"),
+      "Exit focus mode" => t("Exit focus mode"),
       "Exit fullscreen" => t("Exit fullscreen"),
+      "Focus paragraph" => t("Focus paragraph"),
       "Heading 1" => t("Heading 1"),
       "Heading 2" => t("Heading 2"),
       "Heading 3" => t("Heading 3"),
@@ -3781,6 +3648,7 @@ defmodule Leaf do
       "Insert time" => t("Insert time"),
       "Link URL" => t("Link URL"),
       "Open image" => t("Open image"),
+      "Poster URL (optional)" => t("Poster URL (optional)"),
       "Quote" => t("Quote"),
       "Remove image" => t("Remove image"),
       "Remove link" => t("Remove link"),
@@ -3789,6 +3657,7 @@ defmodule Leaf do
       "Summary" => t("Summary"),
       "Text" => t("Text"),
       "Toggle fullscreen" => t("Toggle fullscreen"),
+      "Video URL" => t("Video URL"),
       # The counters under the editor. `{count}`, not gettext's `%{count}`: the
       # browser fills it, and a translation words it so one form fits every
       # number ("Слов: {count}").
@@ -4071,25 +3940,19 @@ defmodule Leaf do
     preserve = preserve_tags(socket)
     trimmed = String.trim(text)
 
-    if preserve == [] or trimmed == "" do
-      nil
+    with true <- preserve != [] and trimmed != "",
+         {protected, store} = extract_preserved_tags(trimmed, preserve),
+         {token, [{token, raw}]} <- {String.trim(protected), Map.to_list(store)} do
+      block? = String.starts_with?(text, "\n") or String.ends_with?(text, "\n")
+      layout = if block?, do: :block, else: :inline
+
+      %{
+        chip: preserved_chip(raw, layout, render_opts(socket)),
+        raw: raw,
+        layout: Atom.to_string(layout)
+      }
     else
-      {protected, store} = extract_preserved_tags(trimmed, preserve)
-
-      case {String.trim(protected), Map.to_list(store)} do
-        {token, [{token, raw}]} ->
-          block? = String.starts_with?(text, "\n") or String.ends_with?(text, "\n")
-          layout = if block?, do: :block, else: :inline
-
-          %{
-            chip: preserved_chip(raw, layout, render_opts(socket)),
-            raw: raw,
-            layout: Atom.to_string(layout)
-          }
-
-        _ ->
-          nil
-      end
+      _ -> nil
     end
   end
 
@@ -4221,6 +4084,19 @@ defmodule Leaf do
   end
 
   defp validate_chrome!(chrome, _deny), do: chrome
+
+  defp effective_deny(assigns) do
+    deny = Map.get(assigns, :deny, []) || []
+
+    html_opted_in? =
+      Map.get(assigns, :html_mode, false) == true or Map.get(assigns, :mode) == :html
+
+    if html_opted_in? or :html_mode in deny do
+      deny
+    else
+      [:html_mode | deny]
+    end
+  end
 
   defp mode_denied?(:hybrid, deny), do: :hybrid_mode in deny
   defp mode_denied?(:visual, deny), do: :visual_mode in deny

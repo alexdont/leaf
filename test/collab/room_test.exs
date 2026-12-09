@@ -439,5 +439,16 @@ defmodule Leaf.Collab.RoomTest do
 
       assert String.starts_with?(Room.snapshot(room).document, "Baaa")
     end
+
+    test "leave/2 releases the room's monitor on the session process", %{room: room} do
+      room_pid = Process.whereis(room)
+      Room.join(room, "A", self())
+      {:monitors, before_leave} = Process.info(room_pid, :monitors)
+      assert Enum.any?(before_leave, &match?({:process, pid} when pid == self(), &1))
+
+      Room.leave(room, "A")
+      {:monitors, after_leave} = Process.info(room_pid, :monitors)
+      refute Enum.any?(after_leave, &match?({:process, pid} when pid == self(), &1))
+    end
   end
 end

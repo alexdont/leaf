@@ -15,7 +15,7 @@ Visual WYSIWYG + Obsidian-style hybrid live preview + markdown editor for Phoeni
 - **Resizable**: drag the bottom-right grip to change height; double-click the grip to auto-fit to content
 - **Spoilers**: Discord-style `||hidden||` markdown that renders as a click-to-reveal censored block in published content
 - **Live editing** (optional): several people in one document, each other's carets and selections visible, edits merged as they cross on the wire — one call to wire up, and nothing at all when unused
-- Content syncs between modes via [Earmark](https://hex.pm/packages/earmark) and client-side HTML→Markdown conversion
+- Content syncs between modes via [MDEx](https://hex.pm/packages/mdex) and client-side HTML→Markdown conversion
 - No npm dependencies — vendored JS bundle
 
 ## Installation
@@ -52,7 +52,7 @@ If you prefer not to use the `deps/` import path (e.g., non-standard project str
 ```javascript
 // Load Leaf from CDN
 const script = document.createElement("script");
-script.src = "https://cdn.jsdelivr.net/gh/alexdont/leaf@v0.11.1/priv/static/assets/leaf.js";
+script.src = "https://cdn.jsdelivr.net/gh/alexdont/leaf@v0.14.2/priv/static/assets/leaf.js";
 script.onload = () => {
   // Leaf is now available at window.LeafHooks
 };

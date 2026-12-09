@@ -94,15 +94,4 @@ defmodule Leaf.Collab.ReadmeTest do
   test "the default store keeps nothing" do
     assert Store.None.load("anything") == :error
   end
-
-  defp eventually(check, attempts \\ 100) do
-    Enum.reduce_while(1..attempts, false, fn _, _ ->
-      if check.() do
-        {:halt, true}
-      else
-        Process.sleep(10)
-        {:cont, false}
-      end
-    end)
-  end
 end

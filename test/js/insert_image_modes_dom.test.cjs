@@ -53,19 +53,18 @@ test("html mode inserts the tag into the HTML textarea", { skip: dom.skip }, () 
 test("markdown mode inserts the markdown form", { skip: dom.skip }, () => {
   const e = dom.editor("<p>x</p>", "markdown");
   const got = [];
-  window["markdownEditorInsert_test_editor_markdown"] = (s) => got.push(s);
+  e._mdInsert = (s) => got.push(s);
 
   e._insertImageByUrl("/a.png", "alt", null);
 
   assert.deepEqual(got, ["![alt](/a.png)"]);
-  delete window["markdownEditorInsert_test_editor_markdown"];
   e.cleanup();
 });
 
 test("the host's insert_image follows the mode", { skip: dom.skip }, () => {
   const e = dom.editor("<p>x</p>", "markdown");
   const got = [];
-  window["markdownEditorInsert_test_editor_markdown"] = (s) => got.push(s);
+  e._mdInsert = (s) => got.push(s);
 
   e._handleCommand({ action: "insert_image", url: "/b.png", alt: "b" });
 
@@ -75,6 +74,5 @@ test("the host's insert_image follows the mode", { skip: dom.skip }, () => {
   e._handleCommand({ action: "insert_image", url: "javascript:alert(1)", alt: "b" });
   assert.deepEqual(got, ["![b](/b.png)"], "a URL that runs code is not inserted anywhere");
 
-  delete window["markdownEditorInsert_test_editor_markdown"];
   e.cleanup();
 });

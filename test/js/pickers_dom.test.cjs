@@ -88,10 +88,20 @@ test("insert image without one opens the URL dialog instead", { skip: dom.skip }
   e.cleanup();
 });
 
-test("insert video asks the host for a video", { skip: dom.skip }, () => {
+test("insert video with an upload handler asks the host for a video", { skip: dom.skip }, () => {
   const e = pickerEditor();
+  e._hasUpload = true;
   e._execToolbarAction("insert-video");
   assert.deepEqual(e.pushed[0], ["insert_request", { editor_id: "test-editor", type: "video" }]);
+  e.cleanup();
+});
+
+test("insert video without one opens the URL dialog instead", { skip: dom.skip }, () => {
+  const e = pickerEditor();
+  e._hasUpload = false;
+  e._execToolbarAction("insert-video");
+  assert.ok(document.querySelector(".leaf-image-url-dialog"));
+  assert.ok(!e.pushed.some(([ev]) => ev === "insert_request"));
   e.cleanup();
 });
 
@@ -100,7 +110,14 @@ test("denied images and video send no request", { skip: dom.skip }, () => {
   e._hasUpload = true;
   e._denyImages = true;
   e._denyVideo = true;
-  for (const a of ["insert-image", "insert-image-upload", "insert-image-url", "insert-video"]) {
+  for (const a of [
+    "insert-image",
+    "insert-image-upload",
+    "insert-image-url",
+    "insert-video",
+    "insert-video-upload",
+    "insert-video-url",
+  ]) {
     e._execToolbarAction(a);
   }
   assert.deepEqual(e.pushed, []);
@@ -278,10 +295,9 @@ test("a stale selection outside the editor is not restored for the insert", { sk
 test("in markdown mode an emoji goes through the textarea's insert helper", { skip: dom.skip }, () => {
   const e = pickerEditor("<p>x</p>", "markdown");
   let got = null;
-  window["markdownEditorInsert_test_editor_markdown"] = (s) => (got = s);
+  e._mdInsert = (s) => (got = s);
   e._insertEmoji("🎉");
   assert.equal(got, "🎉");
-  delete window["markdownEditorInsert_test_editor_markdown"];
   e.cleanup();
 });
 

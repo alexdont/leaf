@@ -150,10 +150,16 @@ msgstr ""
 msgid "Emoji"
 msgstr ""
 
+msgid "Exit focus mode"
+msgstr ""
+
 msgid "Exit fullscreen"
 msgstr ""
 
 msgid "Export"
+msgstr ""
+
+msgid "Focus paragraph"
 msgstr ""
 
 msgid "Format"
@@ -205,9 +211,6 @@ msgid "Image alt text"
 msgstr ""
 
 msgid "Image caption"
-msgstr ""
-
-msgid "Image options"
 msgstr ""
 
 msgid "Increase Indent"
@@ -270,6 +273,9 @@ msgstr ""
 msgid "More inserts"
 msgstr ""
 
+msgid "More tools"
+msgstr ""
+
 msgid "No address yet"
 msgstr ""
 
@@ -286,6 +292,9 @@ msgid "Open image"
 msgstr ""
 
 msgid "Picture"
+msgstr ""
+
+msgid "Poster URL (optional)"
 msgstr ""
 
 msgid "Quote"
@@ -370,6 +379,9 @@ msgid "Upload"
 msgstr ""
 
 msgid "Video"
+msgstr ""
+
+msgid "Video URL"
 msgstr ""
 
 msgid "View"

@@ -192,6 +192,71 @@ defmodule Leaf.Styles do
     }
     [data-visual-toolbar] svg { display: block; }
     [data-visual-toolbar] button { line-height: 1; }
+    [data-visual-toolbar] .divider-horizontal {
+      align-self: center !important;
+      width: 1px;
+      min-width: 1px;
+      height: 14px;
+      margin: 0 5px;
+      padding: 0;
+      background: color-mix(in oklab, var(--color-base-content, #1f2937) 14%, transparent);
+      opacity: 1;
+    }
+    [data-visual-toolbar] .divider-horizontal::before,
+    [data-visual-toolbar] .divider-horizontal::after {
+      display: none;
+    }
+    /* Seamless unified chrome for full-chrome editors */
+    [data-leaf-chrome="full"] [data-visual-toolbar] {
+      margin-bottom: 0;
+      padding: 0.45rem 0.7rem;
+      min-height: 2.5rem;
+      border-radius: 0.65rem 0.65rem 0 0;
+      border: 1px solid color-mix(in oklab, var(--color-base-content, #1f2937) 12%, transparent);
+      border-bottom-color: color-mix(in oklab, var(--color-base-content, #1f2937) 9%, transparent);
+      background: color-mix(in oklab, var(--color-base-200, #f3f4f6) 48%, var(--color-base-100, #ffffff));
+      gap: 0.15rem;
+    }
+    [data-leaf-chrome="full"] [data-visual-toolbar] .btn {
+      border-radius: 0.4rem;
+      min-height: 1.65rem;
+      height: 1.65rem;
+      color: color-mix(in oklab, var(--color-base-content, #1f2937) 75%, transparent);
+      transition: background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+    }
+    [data-leaf-chrome="full"] [data-visual-toolbar] .btn:hover {
+      color: var(--color-base-content, #1f2937);
+      background: color-mix(in oklab, var(--color-base-content, #1f2937) 7%, transparent);
+    }
+    [data-leaf-chrome="full"] [data-visual-toolbar] .btn.btn-active {
+      background: color-mix(in oklab, var(--color-primary, #3b82f6) 13%, var(--color-base-100, #ffffff));
+      color: var(--color-primary, #3b82f6);
+      box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--color-primary, #3b82f6) 24%, transparent);
+    }
+    [data-leaf-chrome="full"] [data-visual-toolbar] [data-mode-switcher="inline"] {
+      background: color-mix(in oklab, var(--color-base-content, #1f2937) 6%, transparent);
+      padding: 2px;
+      border-radius: 0.48rem;
+      gap: 2px;
+    }
+    [data-leaf-chrome="full"] [data-visual-toolbar] [data-mode-switcher="inline"] > .divider-horizontal {
+      display: none;
+    }
+    [data-leaf-chrome="full"] [data-visual-toolbar] [data-mode-switcher="inline"] .btn {
+      height: 1.45rem;
+      min-height: 1.45rem;
+      border-radius: 0.35rem;
+    }
+    [data-leaf-chrome="full"] [data-visual-toolbar] [data-mode-switcher="inline"] .btn.btn-active {
+      background: var(--color-base-100, #ffffff);
+      color: var(--color-base-content, #1f2937);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+    }
+    [data-leaf-chrome="full"] [data-leaf-body-wrapper] {
+      border-top: none;
+      border-radius: 0 0 0.65rem 0.65rem !important;
+      border-color: color-mix(in oklab, var(--color-base-content, #1f2937) 12%, transparent);
+    }
     /* The letter buttons (H B I S </>) are text, not icons. At the 11px
        size of a `btn-xs` label they read smaller than the 14px icons beside
        them (undo, lists, link…), so they take the icons' size and sit
@@ -212,17 +277,6 @@ defmodule Leaf.Styles do
       font-size: 12px;
       justify-content: center;
       align-items: center;
-    }
-    /* The overflow dots and the Markdown mark are drawn small inside their
-       box; sized up so their ink matches the 14px icons. */
-    [data-visual-toolbar] [data-inline-more-trigger] svg,
-    [data-visual-toolbar] [data-insert-more-trigger] svg {
-      width: 18px;
-      height: 18px;
-    }
-    [data-visual-toolbar] [data-mode-switcher="inline"] button[data-mode-tab="markdown"] svg {
-      width: 20px;
-      height: 9px;
     }
     [data-mobile-toolbar] svg { display: block; }
     [data-mobile-toolbar] button { line-height: 1; }
@@ -259,6 +313,10 @@ defmodule Leaf.Styles do
     }
     [data-visual-toolbar][data-compact-modes="true"] > .flex-1 {
       display: none;
+    }
+    [data-visual-toolbar][data-toolbar-preset="advanced"]:is([data-compact-modes="true"], [data-toolbar-overflow-level="1"], [data-toolbar-overflow-level="2"], [data-toolbar-overflow-level="3"], [data-toolbar-overflow-level="4"], [data-toolbar-overflow-level="5"], [data-toolbar-overflow-level="6"], [data-toolbar-overflow-level="7"], [data-toolbar-overflow-level="8"], [data-toolbar-overflow-level="9"], [data-toolbar-overflow-level="10"]) [data-overflow-more-dropdown] {
+      display: inline-flex !important;
+      align-items: center;
     }
     [data-visual-toolbar][data-compact-modes="true"][data-toolbar-preset="advanced"] [data-toolbar-overflow="remove-format"],
     [data-visual-toolbar][data-compact-modes="true"][data-toolbar-preset="advanced"] [data-toolbar-divider="remove-format"] {
@@ -420,6 +478,10 @@ defmodule Leaf.Styles do
     }
 
     @container leaf-editor (max-width: 660px) {
+      [data-visual-toolbar][data-toolbar-preset="advanced"] [data-overflow-more-dropdown] {
+        display: inline-flex !important;
+        align-items: center;
+      }
       [data-visual-toolbar][data-toolbar-preset="advanced"] [data-toolbar-overflow="remove-format"],
       [data-visual-toolbar][data-toolbar-preset="advanced"] [data-toolbar-divider="remove-format"] {
         display: none !important;
@@ -526,6 +588,11 @@ defmodule Leaf.Styles do
     @container leaf-editor (max-width: 480px) {
       [data-visual-toolbar] {
         display: none !important;
+      }
+
+      [data-leaf-chrome="full"] [data-leaf-body-wrapper] {
+        border-top: 1px solid color-mix(in oklab, var(--color-base-content, #1f2937) 12%, transparent);
+        border-radius: 0.5rem !important;
       }
 
       [data-mobile-toolbar] {

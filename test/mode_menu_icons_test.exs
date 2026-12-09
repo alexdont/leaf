@@ -11,7 +11,7 @@ defmodule Leaf.ModeMenuIconsTest do
   import Phoenix.LiveViewTest
 
   defp compact_menu do
-    html = render_component(Leaf, id: "e1", preset: :advanced)
+    html = render_component(Leaf, id: "e1", preset: :advanced, html_mode: true)
     [menu] = Regex.run(~r/<details[^>]*data-mode-switcher-compact.*?<\/details>/s, html)
     menu
   end

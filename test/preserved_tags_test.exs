@@ -463,7 +463,7 @@ defmodule Leaf.PreservedTagsTest do
 
     test "a lone preserved tag arrives as the finished chip" do
       payload =
-        insert("\n<Image file_uuid=\"abc\" alt=\"A cat\"/>\n",
+        insert(~s(\n<Image file_uuid="abc" alt="A cat"/>\n),
           preserve_tags: ["Image"],
           media_url: fn "Image", %{"file_uuid" => u} -> "/file/#{u}/t" end
         )
@@ -475,7 +475,7 @@ defmodule Leaf.PreservedTagsTest do
 
     test "a whole gallery arrives as one chip with its thumbnails" do
       payload =
-        insert("\n<Gallery>\n<Image file_uuid=\"a\"/>\n<Image file_uuid=\"b\"/>\n</Gallery>\n",
+        insert(~s(\n<Gallery>\n<Image file_uuid="a"/>\n<Image file_uuid="b"/>\n</Gallery>\n),
           preserve_tags: ["Image", "Gallery"],
           media_url: fn _, %{"file_uuid" => u} -> "/file/#{u}/t" end
         )
@@ -654,6 +654,26 @@ defmodule Leaf.PreservedTagsTest do
           ] do
         assert style =~ selector
       end
+    end
+  end
+
+  describe "edge cases" do
+    test "self-closing same-named tag inside a block tag does not swallow following content" do
+      md = ~s|<Note><Note id="1"/>inner</Note>\n\nAfter\n\n<Note>second</Note>|
+      {protected, store} = Leaf.PreservedTags.extract_preserved_tags(md, ["Note"])
+
+      assert map_size(store) == 2
+      assert protected =~ "After"
+      assert ~s|<Note><Note id="1"/>inner</Note>| in Map.values(store)
+      assert "<Note>second</Note>" in Map.values(store)
+    end
+
+    test "document text containing the default sentinel does not collide with preserved tokens" do
+      md = "Literal LEAFPRESERVED0LEAFEND text\n\n<Hero/>"
+      html = Leaf.Markdown.markdown_to_html(md, %{preserve_tags: ["Hero"]})
+
+      assert html =~ "Literal LEAFPRESERVED0LEAFEND text"
+      assert html =~ ~s|data-leaf-tag="Hero"|
     end
   end
 end

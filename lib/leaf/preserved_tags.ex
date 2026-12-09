@@ -43,12 +43,14 @@ defmodule Leaf.PreservedTags do
       |> Enum.sort_by(fn {start, len} -> {start, -len} end)
       |> outermost_ranges()
 
+    prefix = unique_token_prefix(markdown)
+
     {protected, store, _i} =
       ranges
       |> Enum.reverse()
       |> Enum.with_index()
       |> Enum.reduce({markdown, %{}, 0}, fn {{start, len}, i}, {md, store, _} ->
-        token = "LEAFPRESERVED#{i}LEAFEND"
+        token = "#{prefix}#{i}LEAFEND"
         raw = binary_part(md, start, len)
         before = binary_part(md, 0, start)
         rest = binary_part(md, start + len, byte_size(md) - start - len)
@@ -58,19 +60,36 @@ defmodule Leaf.PreservedTags do
     {protected, store}
   end
 
+  defp unique_token_prefix(markdown, prefix \\ "LEAFPRESERVED") do
+    if String.contains?(markdown, prefix),
+      do: unique_token_prefix(markdown, prefix <> "X"),
+      else: prefix
+  end
+
   # A tag inside a tag of the same name (`<Note><Note>x</Note></Note>`): the
   # lazy match ends at the inner close. Walk the opens and closes from the
-  # start and stop where the depth returns to zero.
+  # start and stop where the depth returns to zero. Self-closing tags
+  # (`<Note/>`) inside the outer block do not change depth, and quoted
+  # attribute values (`title="</Note>"`) are consumed by `@tag_attrs`.
   defp balance_range(markdown, t, {start, len} = range) do
-    {:ok, re} = Regex.compile("<#{t}\\b|</#{t}\\s*>", "i")
+    {:ok, re} =
+      Regex.compile("<#{t}\\b#{@tag_attrs}/>|<#{t}\\b#{@tag_attrs}>|</#{t}\\s*>", "is")
+
     rest = binary_part(markdown, start, byte_size(markdown) - start)
 
     re
     |> Regex.scan(rest, return: :index)
     |> Enum.map(&hd/1)
     |> Enum.reduce_while(0, fn {at, l}, depth ->
-      closing? = binary_part(rest, at, 2) == "</"
-      depth = if closing?, do: depth - 1, else: depth + 1
+      slice = binary_part(rest, at, l)
+
+      depth =
+        cond do
+          String.starts_with?(slice, "</") -> depth - 1
+          String.ends_with?(slice, "/>") -> depth
+          true -> depth + 1
+        end
+
       if depth == 0, do: {:halt, {:done, at + l}}, else: {:cont, depth}
     end)
     |> case do

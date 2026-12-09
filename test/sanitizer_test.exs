@@ -48,7 +48,7 @@ defmodule Leaf.SanitizerTest do
         cleaned(
           ~s(<figure data-align="left"><img src="/a.png" width="20" height="10" data-align="left" draggable="true"><figcaption>c</figcaption></figure>) <>
             ~s(<details open><summary>s</summary>b</details><p><sup>1</sup><sub>2</sub><u>u</u><mark>m</mark><kbd>k</kbd>) <>
-            ~s(<span class="leaf-spoiler" contenteditable="false" data-leaf-raw="&lt;Hero/&gt;">sp</span></p>) <>
+            ~s(<span class="leaf-spoiler">sp</span></p>) <>
             ~s(<video src="/v.mp4" controls></video><a href="/rel">r</a><a href="#top">t</a><a href="mailto:a@b.c">m</a>)
         )
 
@@ -66,8 +66,6 @@ defmodule Leaf.SanitizerTest do
             "<mark>m</mark>",
             "<kbd>k</kbd>",
             ~s(class="leaf-spoiler"),
-            ~s(contenteditable="false"),
-            ~s(data-leaf-raw="&lt;Hero/&gt;"),
             ~s(<video src="/v.mp4" controls),
             ~s(href="/rel"),
             ~s(href="#top"),
@@ -77,6 +75,18 @@ defmodule Leaf.SanitizerTest do
       end
 
       refute out =~ "rel=", "links are not rewritten"
+    end
+
+    test "strips spoofed contenteditable and data-leaf-* attributes from raw HTML" do
+      out =
+        cleaned(
+          ~s|<span class="leaf-atomic" contenteditable="false" data-leaf-raw="&lt;script&gt;x()&lt;/script&gt;">fake</span>| <>
+            ~s|<table data-leaf-src="spoof"><tr><td>a</td></tr></table>|
+        )
+
+      refute out =~ "contenteditable"
+      refute out =~ "data-leaf-raw"
+      refute out =~ "data-leaf-src"
     end
 
     test "leaves text, entities and curly braces alone" do

@@ -321,32 +321,10 @@ defmodule Leaf.Collab do
 
   defp handle_message({:leaf_awareness, %{offset: offset, focused: focused} = info}, socket) do
     state = socket.assigns.leaf_collab
+    log_awareness_debug(state, offset, focused, info)
+    {cursor_offset, anchor} = awareness_cursor(info, state)
 
-    if state.debug do
-      if focused, do: Log.caret(state.session_id, offset, Map.get(info, :debug))
-      check_alignment(state, Map.get(info, :debug))
-    end
-
-    # `focused && offset` would store false on a blur, which is not nil and so
-    # would keep drawing the caret of somebody who has left.
-    # …unless the host asked for carets to be kept (`awareness:
-    # [keep_on_blur: true]`): then a blurred editor's last position stays,
-    # marked unfocused, for peers to draw dimmed.
-    # The blurred editor says where its caret last stood in `last_offset`;
-    # `offset` itself is nil on a blur, as it always was.
-    last = Map.get(info, :last_offset)
-
-    keep? =
-      not focused and Keyword.get(state.awareness, :keep_on_blur, false) and is_integer(last)
-
-    {offset, anchor} =
-      cond do
-        focused -> {offset, Map.get(info, :anchor)}
-        keep? -> {last, Map.get(info, :last_anchor) || last}
-        true -> {nil, nil}
-      end
-
-    Room.put_cursor(state.room, state.session_id, offset, anchor, %{
+    Room.put_cursor(state.room, state.session_id, cursor_offset, anchor, %{
       revision: Map.get(info, :revision),
       seq: Map.get(info, :seq),
       focused: focused,
@@ -468,6 +446,34 @@ defmodule Leaf.Collab do
   defp handle_message(_message, socket), do: {:cont, socket}
 
   # --------------------------------------------------------------------------
+
+  defp log_awareness_debug(%{debug: true} = state, offset, focused, info) do
+    if focused, do: Log.caret(state.session_id, offset, Map.get(info, :debug))
+    check_alignment(state, Map.get(info, :debug))
+  end
+
+  defp log_awareness_debug(_state, _offset, _focused, _info), do: :ok
+
+  # `focused && offset` would store false on a blur, which is not nil and so
+  # would keep drawing the caret of somebody who has left.
+  # …unless the host asked for carets to be kept (`awareness:
+  # [keep_on_blur: true]`): then a blurred editor's last position stays,
+  # marked unfocused, for peers to draw dimmed.
+  # The blurred editor says where its caret last stood in `last_offset`;
+  # `offset` itself is nil on a blur, as it always was.
+  defp awareness_cursor(%{offset: offset, focused: true} = info, _state) do
+    {offset, Map.get(info, :anchor)}
+  end
+
+  defp awareness_cursor(info, state) do
+    last = Map.get(info, :last_offset)
+
+    if Keyword.get(state.awareness, :keep_on_blur, false) and is_integer(last) do
+      {last, Map.get(info, :last_anchor) || last}
+    else
+      {nil, nil}
+    end
+  end
 
   @activity_limit 40
 

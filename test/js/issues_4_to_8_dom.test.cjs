@@ -95,6 +95,40 @@ test("#4: the caret below the editor's visible area is scrolled into view", { sk
   e.cleanup();
 });
 
+test("mobile visualViewport keyboard shrink scrolls caret above keyboard", { skip }, () => {
+  const e = dom.editor("<p>one</p><p>two</p>");
+  const box = e._visualEl;
+  const p = box.lastChild;
+  const r = document.createRange();
+  r.selectNodeContents(p);
+  r.collapse(false);
+  window.getSelection().removeAllRanges();
+  window.getSelection().addRange(r);
+
+  const realRange = window.Range.prototype.getBoundingClientRect;
+  const realVV = window.visualViewport;
+  const realScrollBy = window.scrollBy;
+  let scrolledY = 0;
+  window.Range.prototype.getBoundingClientRect = () => ({
+    top: 482, bottom: 500, left: 0, right: 0, height: 18, width: 0,
+  });
+  Object.defineProperty(window, "visualViewport", {
+    value: { height: 420, offsetTop: 0 },
+    configurable: true,
+  });
+  window.scrollBy = (_x, y) => { scrolledY += y; };
+  try {
+    e._getStickyTopOffset = () => 0;
+    e._scrollCaretIntoView();
+  } finally {
+    window.Range.prototype.getBoundingClientRect = realRange;
+    Object.defineProperty(window, "visualViewport", { value: realVV, configurable: true });
+    window.scrollBy = realScrollBy;
+  }
+  assert.equal(scrolledY, 88, "scrolls caret above shrunk visualViewport plus 8px pad");
+  e.cleanup();
+});
+
 test("#7: a chip carries the token's type and id", { skip }, () => {
   const e = dom.editor("<p>x</p>");
   const chip = e._mentionChip(`@[user:${UUID}|Ada]`, "@", "Ada");
