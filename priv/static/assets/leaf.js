@@ -1011,57 +1011,35 @@
     "  outline: 1.5px solid color-mix(in oklab, var(--color-primary, #3b82f6) 70%, transparent);",
     "  outline-offset: -1.5px;",
     "}",
-    ".content-editor-visual td.leaf-table-col-scope, .content-editor-visual th.leaf-table-col-scope {",
-    "  background: color-mix(in oklab, var(--color-primary, #3b82f6) 14%, transparent) !important;",
+    // Hover previews of the table bar's buttons: quiet on purpose. A tint on
+    // the cells an action takes, a thin line where something will go, a soft
+    // fade in and out. Nothing is added, moved, struck through or resized:
+    // ghost rows, sliding cells and re-aligned text made the table jump about
+    // under the pointer.
+    ".content-editor-visual table td, .content-editor-visual table th {",
+    "  transition: background-color 0.12s ease, box-shadow 0.12s ease;",
     "}",
-    ".content-editor-visual td.leaf-table-preview-left, .content-editor-visual th.leaf-table-preview-left { text-align: left !important; }",
-    ".content-editor-visual td.leaf-table-preview-center, .content-editor-visual th.leaf-table-preview-center { text-align: center !important; }",
-    ".content-editor-visual td.leaf-table-preview-right, .content-editor-visual th.leaf-table-preview-right { text-align: right !important; }",
+    ".content-editor-visual td.leaf-table-col-scope, .content-editor-visual th.leaf-table-col-scope,",
+    ".content-editor-visual td.leaf-table-preview-dup, .content-editor-visual th.leaf-table-preview-dup,",
+    ".content-editor-visual td.leaf-table-preview-move-src, .content-editor-visual th.leaf-table-preview-move-src,",
+    ".content-editor-visual td.leaf-table-preview-header-on, .content-editor-visual th.leaf-table-preview-header-on,",
+    ".content-editor-visual td.leaf-table-preview-header-off, .content-editor-visual th.leaf-table-preview-header-off {",
+    "  background-color: color-mix(in oklab, var(--color-primary, #3b82f6) 7%, transparent) !important;",
+    "}",
     ".content-editor-visual td.leaf-table-preview-del, .content-editor-visual th.leaf-table-preview-del {",
-    "  background: color-mix(in oklab, var(--color-error, #ef4444) 18%, transparent) !important;",
-    "  color: color-mix(in oklab, var(--color-error, #ef4444) 65%, var(--color-base-content, #1f2937)) !important;",
-    "  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--color-error, #ef4444) 45%, transparent) !important;",
-    "  opacity: 0.65; text-decoration: line-through;",
-    "  text-decoration-color: color-mix(in oklab, var(--color-error, #ef4444) 55%, transparent);",
-    "}",
-    ".content-editor-visual td.leaf-table-preview-dup, .content-editor-visual th.leaf-table-preview-dup {",
-    "  background: color-mix(in oklab, var(--color-success, #22c55e) 15%, transparent) !important;",
-    "}",
-    ".content-editor-visual td.leaf-table-ghost-cell, .content-editor-visual th.leaf-table-ghost-cell {",
-    "  background: color-mix(in oklab, var(--color-success, #22c55e) 14%, transparent) !important;",
-    "  border: 1.5px dashed color-mix(in oklab, var(--color-success, #22c55e) 65%, transparent) !important;",
-    "  color: color-mix(in oklab, var(--color-success, #22c55e) 75%, var(--color-base-content, #1f2937)) !important;",
-    "  pointer-events: none; user-select: none; opacity: 0.88;",
-    "}",
-    ".content-editor-visual td.leaf-table-ghost-cell.is-empty::after, .content-editor-visual th.leaf-table-ghost-cell.is-empty::after {",
-    "  content: '+'; display: block; text-align: center; font-size: 0.78rem; font-weight: 600; opacity: 0.55;",
+    "  background-color: color-mix(in oklab, var(--color-error, #ef4444) 8%, transparent) !important;",
     "}",
     ".content-editor-visual td.leaf-table-preview-add-top, .content-editor-visual th.leaf-table-preview-add-top {",
-    "  box-shadow: inset 0 3px 0 0 var(--color-success, #22c55e), inset 0 10px 10px -8px color-mix(in oklab, var(--color-success, #22c55e) 35%, transparent) !important;",
+    "  box-shadow: inset 0 2px 0 0 color-mix(in oklab, var(--color-primary, #3b82f6) 70%, transparent) !important;",
     "}",
     ".content-editor-visual td.leaf-table-preview-add-bottom, .content-editor-visual th.leaf-table-preview-add-bottom {",
-    "  box-shadow: inset 0 -3px 0 0 var(--color-success, #22c55e), inset 0 -10px 10px -8px color-mix(in oklab, var(--color-success, #22c55e) 35%, transparent) !important;",
+    "  box-shadow: inset 0 -2px 0 0 color-mix(in oklab, var(--color-primary, #3b82f6) 70%, transparent) !important;",
     "}",
     ".content-editor-visual td.leaf-table-preview-add-left, .content-editor-visual th.leaf-table-preview-add-left {",
-    "  box-shadow: inset 3px 0 0 0 var(--color-success, #22c55e), inset 10px 0 10px -8px color-mix(in oklab, var(--color-success, #22c55e) 35%, transparent) !important;",
+    "  box-shadow: inset 2px 0 0 0 color-mix(in oklab, var(--color-primary, #3b82f6) 70%, transparent) !important;",
     "}",
     ".content-editor-visual td.leaf-table-preview-add-right, .content-editor-visual th.leaf-table-preview-add-right {",
-    "  box-shadow: inset -3px 0 0 0 var(--color-success, #22c55e), inset -10px 0 10px -8px color-mix(in oklab, var(--color-success, #22c55e) 35%, transparent) !important;",
-    "}",
-    ".content-editor-visual td.leaf-table-preview-move-src, .content-editor-visual th.leaf-table-preview-move-src {",
-    "  background: color-mix(in oklab, var(--color-primary, #3b82f6) 18%, transparent) !important;",
-    "  box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--color-primary, #3b82f6) 65%, transparent) !important;",
-    "}",
-    ".content-editor-visual td.leaf-table-preview-move-dst, .content-editor-visual th.leaf-table-preview-move-dst {",
-    "  background: color-mix(in oklab, var(--color-warning, #f59e0b) 15%, transparent) !important;",
-    "  opacity: 0.72;",
-    "}",
-    ".content-editor-visual td.leaf-table-preview-header-on, .content-editor-visual th.leaf-table-preview-header-on {",
-    "  background: color-mix(in oklab, var(--color-primary, #3b82f6) 14%, transparent) !important;",
-    "  font-weight: 700 !important;",
-    "}",
-    ".content-editor-visual td.leaf-table-preview-header-off, .content-editor-visual th.leaf-table-preview-header-off {",
-    "  background: transparent !important; font-weight: 400 !important; opacity: 0.78;",
+    "  box-shadow: inset -2px 0 0 0 color-mix(in oklab, var(--color-primary, #3b82f6) 70%, transparent) !important;",
     "}",
     ".leaf-table-bar-badge {",
     "  font-size: 0.68rem; font-weight: 600; padding: 0.1rem 0.4rem; border-radius: 999px;",
@@ -1105,6 +1083,91 @@
     ".leaf-table-edge-add:hover .leaf-table-edge-dot, .leaf-table-edge-add:focus-visible .leaf-table-edge-dot {",
     "  background: var(--color-primary, #3b82f6); color: #ffffff;",
     "  border-color: var(--color-primary, #3b82f6); transform: scale(1.08);",
+    "}",
+    // Quiet table controls (lab: table_quiet): grips, the `+` between rows
+    // or columns, their menu, and a lighter caret cell.
+    ".leaf-table-grip {",
+    "  position: fixed; z-index: 9997; display: flex; align-items: center; justify-content: center;",
+    "  padding: 0; border: 1px solid color-mix(in oklab, var(--color-base-content, #1f2937) 14%, transparent);",
+    "  border-radius: 4px; background: var(--color-base-100, #ffffff); cursor: pointer;",
+    "  color: color-mix(in oklab, var(--color-base-content, #1f2937) 40%, transparent);",
+    "  opacity: 0; pointer-events: none; transition: opacity 0.12s ease, color 0.1s ease, background-color 0.1s ease;",
+    "}",
+    ".leaf-table-grip svg { fill: currentColor; pointer-events: none; }",
+    ".leaf-table-grip-cell svg { width: 12px; height: 4px; }",
+    ".leaf-table-grip.is-shown { opacity: 1; pointer-events: auto; }",
+    ".leaf-table-grip:hover, .leaf-table-grip.is-open {",
+    "  color: var(--color-primary, #3b82f6);",
+    "  border-color: color-mix(in oklab, var(--color-primary, #3b82f6) 45%, transparent);",
+    "}",
+    ".leaf-table-grip.is-open { opacity: 1; pointer-events: auto; }",
+    ".leaf-table-gap {",
+    "  position: fixed; z-index: 9997; display: flex; pointer-events: none;",
+    "  opacity: 0; transition: opacity 0.12s ease;",
+    "}",
+    ".leaf-table-gap[data-kind='row'] { align-items: center; }",
+    ".leaf-table-gap[data-kind='col'] { flex-direction: column; align-items: center; }",
+    ".leaf-table-gap::before {",
+    "  content: ''; position: absolute; background: color-mix(in oklab, var(--color-primary, #3b82f6) 70%, transparent);",
+    "}",
+    ".leaf-table-gap[data-kind='row']::before { left: 9px; right: 0; top: 50%; height: 2px; transform: translateY(-50%); }",
+    ".leaf-table-gap[data-kind='col']::before { top: 9px; bottom: 0; left: 50%; width: 2px; transform: translateX(-50%); }",
+    ".leaf-table-gap.is-shown { opacity: 1; }",
+    ".leaf-table-move-arrow {",
+    "  position: fixed; z-index: 9998; width: 20px; height: 20px; border-radius: 999px;",
+    "  display: flex; align-items: center; justify-content: center; pointer-events: none;",
+    "  background: var(--color-primary, #3b82f6); color: #ffffff;",
+    "  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15); opacity: 0; transition: opacity 0.12s ease;",
+    "}",
+    ".leaf-table-move-arrow svg { width: 12px; height: 12px; stroke-width: 2; }",
+    ".leaf-table-move-arrow.is-shown { opacity: 1; }",
+    // The same `+` circle as the right and bottom edges'.
+    ".leaf-table-gap-dot {",
+    "  position: relative; z-index: 1; display: inline-flex; align-items: center; justify-content: center;",
+    "  width: 18px; height: 18px; padding: 0; border-radius: 999px; cursor: pointer; pointer-events: auto;",
+    "  background: var(--color-base-100, #ffffff); color: var(--color-primary, #3b82f6);",
+    "  border: 1.5px solid color-mix(in oklab, var(--color-primary, #3b82f6) 65%, transparent);",
+    "  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);",
+    "  transition: background-color 0.14s ease, color 0.14s ease, transform 0.14s ease;",
+    "}",
+    ".leaf-table-gap-dot:hover, .leaf-table-gap.is-preview .leaf-table-gap-dot {",
+    "  background: var(--color-primary, #3b82f6); color: #ffffff; border-color: var(--color-primary, #3b82f6);",
+    "}",
+    ".leaf-table-gap-dot:hover { transform: scale(1.08); }",
+    ".leaf-table-gap:not(.is-shown) .leaf-table-gap-dot, .leaf-table-gap.is-preview .leaf-table-gap-dot { pointer-events: none; }",
+    ".leaf-table-gap-dot svg { width: 10px; height: 10px; stroke: currentColor; stroke-width: 2.25; fill: none; stroke-linecap: round; }",
+    ".leaf-table-menu {",
+    "  position: fixed; z-index: 9999; min-width: 168px; padding: 4px;",
+    "  background: var(--color-base-100, #ffffff); color: var(--color-base-content, #1f2937);",
+    "  border: 1px solid color-mix(in oklab, var(--color-base-content, #1f2937) 12%, transparent);",
+    "  border-radius: 0.5rem; box-shadow: 0 8px 24px -6px rgba(0, 0, 0, 0.16), 0 2px 6px -2px rgba(0, 0, 0, 0.08);",
+    "  font-family: inherit; font-size: 0.8rem; user-select: none;",
+    "}",
+    ".leaf-table-menu-item {",
+    "  display: flex; align-items: center; gap: 0.55rem; width: 100%; padding: 0.32rem 0.5rem;",
+    "  border: none; border-radius: 0.3rem; background: transparent; color: inherit;",
+    "  font: inherit; text-align: left; cursor: pointer;",
+    "}",
+    ".leaf-table-menu-item svg { width: 14px; height: 14px; flex-shrink: 0; opacity: 0.6; }",
+    ".leaf-table-menu-item:hover:not(:disabled) { background: color-mix(in oklab, var(--color-base-content, #1f2937) 7%, transparent); }",
+    ".leaf-table-menu-item.is-danger { color: var(--color-error, #dc2626); }",
+    ".leaf-table-menu-item.is-danger svg { opacity: 0.85; }",
+    ".leaf-table-menu-item:disabled { opacity: 0.35; cursor: default; }",
+    ".leaf-table-menu-item.is-active { color: var(--color-primary, #3b82f6); }",
+    ".leaf-table-menu-item.is-active svg { opacity: 1; }",
+    ".leaf-table-menu-row { display: flex; gap: 2px; }",
+    ".leaf-table-menu-item.is-icon { width: auto; flex: 1; justify-content: center; padding: 0.38rem 0; }",
+    ".leaf-table-menu-sep { height: 1px; margin: 4px 2px; background: color-mix(in oklab, var(--color-base-content, #1f2937) 10%, transparent); }",
+    "[data-leaf-table-ui='quiet'] .content-editor-visual td.leaf-table-active-cell, [data-leaf-table-ui='quiet'] .content-editor-visual th.leaf-table-active-cell {",
+    "  background: color-mix(in oklab, var(--color-primary, #3b82f6) 5%, transparent);",
+    "}",
+    "[data-leaf-table-ui='quiet'] .content-editor-visual td.leaf-table-active-cell, [data-leaf-table-ui='quiet'] .content-editor-visual th.leaf-table-active-cell,",
+    "[data-leaf-table-ui='quiet'] .content-editor-visual td.leaf-table-selected-cell, [data-leaf-table-ui='quiet'] .content-editor-visual th.leaf-table-selected-cell {",
+    "  outline: none !important;",
+    "}",
+    "[data-leaf-table-ui='quiet'] .content-editor-visual td.leaf-table-selected-cell:not([class*='leaf-table-preview-']):not(.leaf-table-col-scope),",
+    "[data-leaf-table-ui='quiet'] .content-editor-visual th.leaf-table-selected-cell:not([class*='leaf-table-preview-']):not(.leaf-table-col-scope) {",
+    "  background-color: color-mix(in oklab, var(--color-primary, #3b82f6) 9%, transparent) !important;",
     "}",
     // Paragraph focus mode: dims inactive blocks and the editor header so the active paragraph stands out.
     ".content-editor-visual video {",
@@ -25599,6 +25662,10 @@
         self._tableBarSync();
       };
       this._onTableBarReposition = function () {
+        // A right-click menu stands where the pointer was: scrolling leaves
+        // it behind, so it goes.
+        if (self._tqMenu && self._tqMenu.at) self._tableQuietCloseMenu(false);
+        if (self._tqHover || self._tqMenu) self._tableQuietPosition();
         if (self._tableBarEl) {
           self._tableBarPosition();
         } else if (self._tableEdgeTable && (self._tableEdgeBottomEl || self._tableEdgeRightEl)) {
@@ -25643,6 +25710,22 @@
       this._onTableMouseMove = function (e) {
         var drag = self._tableDragStart;
         if (!drag) {
+          if (
+            self._tableQuiet() &&
+            !self._readonly &&
+            (self._mode === "visual" || self._mode === "hybrid")
+          ) {
+            self._tableQuietHover(e);
+            // While its menu is open the edge `+`s stay out of the way: a
+            // menu near the bottom edge lit that one up next to its preview.
+            if (self._tqMenu) {
+              if (self._tableEdgeBottomEl) self._tableEdgeBottomEl.classList.remove("is-near");
+              if (self._tableEdgeRightEl) self._tableEdgeRightEl.classList.remove("is-near");
+              return;
+            }
+          } else if (self._tqEls) {
+            self._tableQuietTeardown();
+          }
           // Reveal edge `+` strips smoothly whenever the editor textbox is
           // active and the pointer approaches the bottom or right edge of any
           // table inside the editor (no need to click into the table first).
@@ -25781,9 +25864,22 @@
       }
       document.addEventListener("mousemove", this._onTableMouseMove);
       document.addEventListener("mouseup", this._onTableMouseUp);
+      this._onTableContextMenu = function (e) {
+        self._tableQuietContextMenu(e);
+      };
+      if (this._visualEl) this._visualEl.addEventListener("contextmenu", this._onTableContextMenu);
     },
 
     _teardownTableBar: function () {
+      this._tableQuietTeardown();
+      if (this._tableMoveArrowEl && this._tableMoveArrowEl.parentNode) {
+        this._tableMoveArrowEl.parentNode.removeChild(this._tableMoveArrowEl);
+      }
+      this._tableMoveArrowEl = null;
+      if (this._onTableContextMenu && this._visualEl) {
+        this._visualEl.removeEventListener("contextmenu", this._onTableContextMenu);
+      }
+      this._onTableContextMenu = null;
       this._closeTableSizePicker(false);
       this._tableClearSel();
       this._tableBarHide();
@@ -25876,8 +25972,9 @@
         return;
       }
 
-      // Single header cell clicked: light-blue highlight down the rest of its column.
-      if (ctx.cell.tagName.toLowerCase() === "th") {
+      // Single header cell clicked: light-blue highlight down the rest of its
+      // column. Not with the quiet controls: the column grip is for that.
+      if (ctx.cell.tagName.toLowerCase() === "th" && !this._tableQuiet()) {
         for (var i = 1; i < rows.length; i++) {
           var hc = rows[i].children[ctx.colIndex];
           if (hc) {
@@ -25898,6 +25995,7 @@
     },
 
     _tableClearGhosts: function () {
+      if (this._tableMoveArrowEl) this._tableMoveArrowEl.classList.remove("is-shown");
       var prevMut = this._syntaxMutating;
       this._syntaxMutating = true;
       try {
@@ -25963,92 +26061,6 @@
       }
     },
 
-    _tableMakeGhostCell: function (tagName, sourceCell) {
-      var cell = document.createElement(tagName || "td");
-      cell.setAttribute("data-leaf-table-ghost", "true");
-      cell.setAttribute("contenteditable", "false");
-      cell.className = "leaf-table-ghost-cell";
-      if (sourceCell) {
-        var al = sourceCell.getAttribute("data-align") || sourceCell.getAttribute("align");
-        if (al) {
-          cell.setAttribute("align", al);
-          cell.style.textAlign = al;
-        }
-        var txt = (sourceCell.textContent || "").replace(/[\u200B\uFEFF]/g, "").trim();
-        if (txt) {
-          cell.textContent = txt;
-        } else {
-          cell.classList.add("is-empty");
-          cell.innerHTML = "<br>";
-        }
-      } else {
-        cell.classList.add("is-empty");
-      }
-      return cell;
-    },
-
-    _tableInsertGhostRow: function (table, refRow, before, cloneSourceRow) {
-      var firstRow = table.querySelector("tr");
-      var cols = firstRow ? firstRow.children.length : 2;
-      var tr = document.createElement("tr");
-      tr.setAttribute("data-leaf-table-ghost", "true");
-      tr.setAttribute("contenteditable", "false");
-      for (var c = 0; c < cols; c++) {
-        var src = cloneSourceRow ? cloneSourceRow.children[c] : null;
-        var cell = this._tableMakeGhostCell("td", src);
-        if (!src && firstRow && firstRow.children[c]) {
-          var al = firstRow.children[c].getAttribute("data-align") || firstRow.children[c].getAttribute("align");
-          if (al) {
-            cell.setAttribute("align", al);
-            cell.style.textAlign = al;
-          }
-        }
-        tr.appendChild(cell);
-      }
-      var prevMut = this._syntaxMutating;
-      this._syntaxMutating = true;
-      try {
-        if (!refRow) {
-          var tbody = table.querySelector("tbody") || table;
-          tbody.appendChild(tr);
-        } else if (refRow.parentElement && refRow.parentElement.tagName.toLowerCase() === "thead") {
-          var tb = table.querySelector("tbody") || table;
-          tb.insertBefore(tr, tb.firstElementChild);
-        } else if (before) {
-          refRow.parentNode.insertBefore(tr, refRow);
-        } else {
-          refRow.parentNode.insertBefore(tr, refRow.nextSibling);
-        }
-      } finally {
-        this._syntaxMutating = prevMut;
-      }
-      this._tableGhostEls = (this._tableGhostEls || []).concat([tr]);
-      return tr;
-    },
-
-    _tableInsertGhostCol: function (table, colIdx, before, cloneCol) {
-      var rows = Array.prototype.slice.call(table.querySelectorAll("tr"));
-      var inserted = [];
-      var prevMut = this._syntaxMutating;
-      this._syntaxMutating = true;
-      try {
-        for (var r = 0; r < rows.length; r++) {
-          var row = rows[r];
-          if (row.hasAttribute("data-leaf-table-ghost")) continue;
-          var isHead = row.parentElement && row.parentElement.tagName.toLowerCase() === "thead";
-          var src = cloneCol ? row.children[colIdx] : null;
-          var ghost = this._tableMakeGhostCell(isHead ? "th" : "td", src);
-          var ref = colIdx == null ? null : before ? row.children[colIdx] : row.children[colIdx + 1] || null;
-          row.insertBefore(ghost, ref || null);
-          inserted.push(ghost);
-        }
-      } finally {
-        this._syntaxMutating = prevMut;
-      }
-      this._tableGhostEls = (this._tableGhostEls || []).concat(inserted);
-      return inserted;
-    },
-
     _tablePreviewAction: function (ctx, action) {
       this._tableClearPreview(ctx);
       if (!ctx || !ctx.table || !this._visualEl || !this._visualEl.contains(ctx.table)) return;
@@ -26088,41 +26100,27 @@
           }
         }
       };
-      var slideCell = function (cell, dx, dy, z) {
-        if (!cell) return;
-        cell.style.position = "relative";
-        cell.style.zIndex = String(z || 1);
-        cell.style.transition = "transform 0.16s ease";
-        cell.style.transform = "translate(" + Math.round(dx) + "px, " + Math.round(dy) + "px)";
-        shifted.push(cell);
-      };
 
+      // Where a new row/column goes is a line on the edge it will sit
+      // against; what an action takes is tinted; a move is the tint and one
+      // small arrow the way it goes. Nothing in the table is added or moved
+      // while the pointer is on a button.
+      var lastCol = rows[0] ? rows[0].children.length - 1 : 0;
       if (action === "rowAbove") {
-        this._tableInsertGhostRow(ctx.table, ctx.row, true, null);
+        markRow(ctx.row, "leaf-table-preview-add-top");
       } else if (action === "rowBelow") {
-        this._tableInsertGhostRow(ctx.table, ctx.row, false, null);
+        markRow(ctx.row, "leaf-table-preview-add-bottom");
       } else if (action === "dupRow") {
-        markRow(ctx.row, "leaf-table-preview-dup");
-        this._tableInsertGhostRow(ctx.table, ctx.row, false, ctx.row);
+        markRow(ctx.row, "leaf-table-preview-dup", "leaf-table-preview-add-bottom");
       } else if (action === "moveRowUp") {
         var prevRow = ctx.row.previousElementSibling;
         if (prevRow) {
-          var curH = ctx.row.getBoundingClientRect().height || 34;
-          var prevH = prevRow.getBoundingClientRect().height || 34;
           markRow(ctx.row, "leaf-table-preview-move-src");
-          markRow(prevRow, "leaf-table-preview-move-dst");
-          for (var u = 0; u < ctx.row.children.length; u++) slideCell(ctx.row.children[u], 0, -prevH, 2);
-          for (var up = 0; up < prevRow.children.length; up++) slideCell(prevRow.children[up], 0, curH, 1);
         }
       } else if (action === "moveRowDown") {
         var nextRow = ctx.row.nextElementSibling;
         if (nextRow) {
-          var curHD = ctx.row.getBoundingClientRect().height || 34;
-          var nextH = nextRow.getBoundingClientRect().height || 34;
           markRow(ctx.row, "leaf-table-preview-move-src");
-          markRow(nextRow, "leaf-table-preview-move-dst");
-          for (var d = 0; d < ctx.row.children.length; d++) slideCell(ctx.row.children[d], 0, nextH, 2);
-          for (var dn = 0; dn < nextRow.children.length; dn++) slideCell(nextRow.children[dn], 0, -curHD, 1);
         }
       } else if (action === "delRow") {
         if (bounds && bounds.r2 > bounds.r1) {
@@ -26135,34 +26133,18 @@
           markRow(ctx.row, "leaf-table-preview-del");
         }
       } else if (action === "colLeft") {
-        this._tableInsertGhostCol(ctx.table, ctx.colIndex, true, false);
+        markCol(ctx.colIndex, "leaf-table-preview-add-left");
       } else if (action === "colRight") {
-        this._tableInsertGhostCol(ctx.table, ctx.colIndex, false, false);
+        markCol(ctx.colIndex, "leaf-table-preview-add-right");
       } else if (action === "dupCol") {
-        markCol(ctx.colIndex, "leaf-table-preview-dup");
-        this._tableInsertGhostCol(ctx.table, ctx.colIndex, false, true);
+        markCol(ctx.colIndex, "leaf-table-preview-dup", "leaf-table-preview-add-right");
       } else if (action === "moveColLeft") {
         if (ctx.colIndex > 0) {
-          var curW = (rows[0].children[ctx.colIndex] && rows[0].children[ctx.colIndex].getBoundingClientRect().width) || 80;
-          var leftW = (rows[0].children[ctx.colIndex - 1] && rows[0].children[ctx.colIndex - 1].getBoundingClientRect().width) || 80;
           markCol(ctx.colIndex, "leaf-table-preview-move-src");
-          markCol(ctx.colIndex - 1, "leaf-table-preview-move-dst");
-          for (var rl = 0; rl < rows.length; rl++) {
-            slideCell(rows[rl].children[ctx.colIndex], -leftW, 0, 2);
-            slideCell(rows[rl].children[ctx.colIndex - 1], curW, 0, 1);
-          }
         }
       } else if (action === "moveColRight") {
-        var totalCols = rows[0] ? rows[0].children.length : 0;
-        if (ctx.colIndex + 1 < totalCols) {
-          var curWR = (rows[0].children[ctx.colIndex] && rows[0].children[ctx.colIndex].getBoundingClientRect().width) || 80;
-          var rightW = (rows[0].children[ctx.colIndex + 1] && rows[0].children[ctx.colIndex + 1].getBoundingClientRect().width) || 80;
+        if (ctx.colIndex < lastCol) {
           markCol(ctx.colIndex, "leaf-table-preview-move-src");
-          markCol(ctx.colIndex + 1, "leaf-table-preview-move-dst");
-          for (var rr = 0; rr < rows.length; rr++) {
-            slideCell(rows[rr].children[ctx.colIndex], rightW, 0, 2);
-            slideCell(rows[rr].children[ctx.colIndex + 1], -curWR, 0, 1);
-          }
         }
       } else if (action === "delCol") {
         var c1 = bounds && bounds.c2 > bounds.c1 ? bounds.c1 : ctx.colIndex;
@@ -26173,11 +26155,11 @@
       } else if (action === "delTable") {
         markAll("leaf-table-preview-del");
       } else if (action === "alignLeft" || action === "alignCenter" || action === "alignRight") {
-        var dir = action === "alignLeft" ? "left" : action === "alignCenter" ? "center" : "right";
+        // The column the alignment is for, tinted: its text stays put.
         var ac1 = bounds ? bounds.c1 : ctx.colIndex;
         var ac2 = bounds ? bounds.c2 : ctx.colIndex;
         for (var ac = ac1; ac <= ac2; ac++) {
-          markCol(ac, "leaf-table-col-scope", "leaf-table-preview-" + dir);
+          markCol(ac, "leaf-table-col-scope");
         }
       } else if (action === "selectAll") {
         var colC = rows[0] ? rows[0].children.length : 0;
@@ -26198,6 +26180,7 @@
 
       this._tablePreviewed = tracked;
       this._tableTransformPreviewed = shifted;
+      if (/^move(Row|Col)/.test(action) && tracked.length) this._tableMoveArrow(ctx, action);
     },
 
     _tableColumnAlign: function (ctx) {
@@ -26222,6 +26205,11 @@
     },
 
     _tableBarSync: function () {
+      // On the page root, not the editor: LiveView patches the editor's own
+      // attributes back to the server's. (The lab flag is page-wide too.)
+      if (this._tableQuiet()) document.documentElement.setAttribute("data-leaf-table-ui", "quiet");
+      else document.documentElement.removeAttribute("data-leaf-table-ui");
+      if (!this._tableQuiet()) this._tableQuietTeardown();
       if (!this._labFlag("table_bar") || this._readonly || (this._mode !== "visual" && this._mode !== "hybrid")) {
         this._tableBarHide();
         return;
@@ -26234,6 +26222,14 @@
       this._tableBarTable = ctx.table;
       this._tableEdgeTable = ctx.table;
       this._tableApplyHighlights(ctx);
+      if (this._tableQuiet()) {
+        // No toolbar over the table: grips and menus instead.
+        if (this._tableBarEl && this._tableBarEl.parentNode) this._tableBarEl.parentNode.removeChild(this._tableBarEl);
+        this._tableBarEl = null;
+        this._tableEnsureEdges();
+        this._tablePositionEdges(ctx.table);
+        return;
+      }
       this._tableBarRender(ctx);
       this._tableEnsureEdges();
       this._tableBarPosition();
@@ -26732,6 +26728,605 @@
       this._tableBarTable = null;
       if (!keepEdges) {
         this._tableHideEdges();
+      }
+    },
+
+    // ---- Quiet table controls (lab: table_quiet) ----------------------
+    // In place of the toolbar over the table: one small button inside the
+    // hovered cell, opening the menu of that cell's row and column (the
+    // same menu as a right-click); a `+` on the line between two rows or
+    // columns, in the margin, to put one there. Nothing shows until the
+    // pointer is on the table, and the table-wide actions (header row,
+    // select all) are on the block handle's menu. One button, not a grip
+    // per row and per column: those doubled up at the header and next to
+    // the block handle.
+    _tableQuiet: function () {
+      return this._labFlag("table_bar") && this._labFlag("table_quiet");
+    },
+
+    _TABLE_ICONS: {
+      rowAbove: '<rect x="2" y="9" width="12" height="5" rx="1"/><path d="M8 2v5M5.5 4.5h5"/>',
+      rowBelow: '<rect x="2" y="2" width="12" height="5" rx="1"/><path d="M8 9v5M5.5 11.5h5"/>',
+      moveRowUp: '<path d="M8 13V3M4.5 6.5L8 3l3.5 3.5"/>',
+      moveRowDown: '<path d="M8 3v10M4.5 9.5L8 13l3.5-3.5"/>',
+      dupRow: '<rect x="2" y="3" width="9" height="4" rx="1"/><rect x="5" y="9" width="9" height="4" rx="1"/>',
+      delRow: '<path d="M3 4.5h10M6 4.5V3h4v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/>',
+      colLeft: '<rect x="9" y="2" width="5" height="12" rx="1"/><path d="M4.5 5.5v5M2 8h5"/>',
+      colRight: '<rect x="2" y="2" width="5" height="12" rx="1"/><path d="M11.5 5.5v5M9 8h5"/>',
+      moveColLeft: '<path d="M13 8H3M6.5 4.5L3 8l3.5 3.5"/>',
+      moveColRight: '<path d="M3 8h10M9.5 4.5L13 8l-3.5 3.5"/>',
+      dupCol: '<rect x="2" y="2" width="4" height="9" rx="1"/><rect x="10" y="5" width="4" height="9" rx="1"/>',
+      delCol: '<path d="M3 4.5h10M6 4.5V3h4v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/>',
+      delTable: '<path d="M3 4.5h10M6 4.5V3h4v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/>',
+      alignLeft: '<path d="M2.5 4h11M2.5 8h7.5M2.5 12h9.5"/>',
+      alignCenter: '<path d="M2.5 4h11M4.25 8h7.5M3.25 12h9.5"/>',
+      alignRight: '<path d="M2.5 4h11M6 8h7.5M4 12h9.5"/>'
+    },
+
+    _tableQuietEls: function () {
+      if (this._tqEls && this._tqEls.cell.parentNode) return this._tqEls;
+      var self = this;
+      var grip = function (kind, label, svg) {
+        var b = document.createElement("button");
+        b.type = "button";
+        b.className = "leaf-table-grip leaf-table-grip-" + kind;
+        b.setAttribute("data-leaf-table-grip", kind);
+        b.title = label;
+        b.setAttribute("aria-label", label);
+        b.setAttribute("aria-haspopup", "menu");
+        b.innerHTML = svg;
+        b.addEventListener("mousedown", function (e) {
+          e.preventDefault();
+        });
+        b.addEventListener("click", function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          self._tableGripClick();
+        });
+        document.body.appendChild(b);
+        return b;
+      };
+      var dots = function (w, h, pts) {
+        var out = '<svg viewBox="0 0 ' + w + " " + h + '" aria-hidden="true">';
+        for (var i = 0; i < pts.length; i++) {
+          out += '<circle cx="' + pts[i][0] + '" cy="' + pts[i][1] + '" r="1.15"/>';
+        }
+        return out + "</svg>";
+      };
+      var cell = grip("cell", tr("Row and column options"), dots(14, 4, [[2, 2], [7, 2], [12, 2]]));
+
+      var gap = document.createElement("div");
+      gap.className = "leaf-table-gap";
+      gap.setAttribute("data-leaf-table-gap", "");
+      var dot = document.createElement("button");
+      dot.type = "button";
+      dot.className = "leaf-table-gap-dot";
+      dot.innerHTML = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 2.2v7.6M2.2 6h7.6"/></svg>';
+      dot.addEventListener("mousedown", function (e) {
+        e.preventDefault();
+      });
+      dot.addEventListener("click", function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        self._tableGapInsert();
+      });
+      gap.appendChild(dot);
+      document.body.appendChild(gap);
+
+      this._tqEls = { cell: cell, gap: gap, gapDot: dot };
+      return this._tqEls;
+    },
+
+    // Where the visible part of the page starts above a table: under a
+    // scrolling panel's top edge and under the editor's toolbar when it is
+    // stuck to the top. A tall table's own top edge is often far above it.
+    _tableVisibleTop: function (table) {
+      var top = 0;
+      for (var el = table.parentElement; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
+        var oy = window.getComputedStyle(el).overflowY;
+        if ((oy === "auto" || oy === "scroll") && el.scrollHeight > el.clientHeight) {
+          top = Math.max(top, el.getBoundingClientRect().top);
+        }
+      }
+      var bar = this.el && this.el.querySelector ? this.el.querySelector("[data-visual-toolbar].leaf-toolbar-sticky") : null;
+      if (bar) {
+        var br = bar.getBoundingClientRect();
+        if (br.height > 0) top = Math.max(top, br.bottom);
+      }
+      return top;
+    },
+
+    // The line the column grip and the column `+` sit on: the table's top
+    // edge, or the top of what can be seen of it when that edge is
+    // scrolled away.
+    _tableColumnEdge: function (table, rect) {
+      var vis = this._tableVisibleTop(table) + 10;
+      return Math.min(Math.max(rect.top, vis), rect.bottom - 24);
+    },
+
+    // What the pointer at (x, y) is over: a table, the row and column there,
+    // and a gap between two rows (in the left margin) or two columns (in the
+    // top margin) when it is on one. The margin counts as the table.
+    _tableQuietHit: function (x, y) {
+      if (!this._visualEl) return null;
+      var GUT = 18;
+      var NEAR = 5;
+      var tables = this._visualEl.querySelectorAll("table");
+      for (var t = 0; t < tables.length; t++) {
+        var table = tables[t];
+        var rect = table.getBoundingClientRect();
+        if (!rect || rect.width <= 0 || rect.height <= 0) continue;
+        if (x < rect.left - GUT || x > rect.right || y < rect.top - GUT || y > rect.bottom) continue;
+        var edge = this._tableColumnEdge(table, rect);
+        var rows = table.querySelectorAll("tr");
+        if (!rows.length) continue;
+        var r = 0;
+        var rowRects = [];
+        for (var i = 0; i < rows.length; i++) {
+          rowRects.push(rows[i].getBoundingClientRect());
+          if (y >= rowRects[i].top) r = i;
+        }
+        var head = rows[0].children;
+        var c = 0;
+        var colRects = [];
+        for (var j = 0; j < head.length; j++) {
+          colRects.push(head[j].getBoundingClientRect());
+          if (x >= colRects[j].left) c = j;
+        }
+        var gap = null;
+        if (x < rect.left + 6) {
+          for (var g = 0; g < rowRects.length - 1; g++) {
+            if (Math.abs(y - rowRects[g].bottom) <= NEAR) gap = { kind: "row", index: g, at: rowRects[g].bottom };
+          }
+        } else if (y < edge + 6 && y > edge - GUT) {
+          for (var k = 0; k < colRects.length - 1; k++) {
+            if (Math.abs(x - colRects[k].right) <= NEAR) gap = { kind: "col", index: k, at: colRects[k].right };
+          }
+        }
+        return { table: table, r: r, c: c, gap: gap };
+      }
+      return null;
+    },
+
+    _tableQuietHover: function (e) {
+      if (this._tqMenu) return;
+      var t = e.target;
+      if (t && t.closest && (t.closest("[data-leaf-table-grip]") || t.closest("[data-leaf-table-gap]"))) return;
+      if (typeof e.clientX !== "number") return;
+      var hit = this._tableQuietHit(e.clientX, e.clientY);
+      if (!hit) {
+        this._tableQuietHide();
+        return;
+      }
+      this._tqHover = hit;
+      this._tableQuietPosition();
+    },
+
+    _tableQuietPosition: function () {
+      var h = this._tqHover;
+      if (!h || !h.table || !this._visualEl || !this._visualEl.contains(h.table)) {
+        this._tableQuietHide(true);
+        return;
+      }
+      var els = this._tableQuietEls();
+      var rows = h.table.querySelectorAll("tr");
+      var row = rows[Math.min(h.r, rows.length - 1)];
+      var place = function (el, left, top, w, hgt) {
+        el.style.left = Math.round(left) + "px";
+        el.style.top = Math.round(top) + "px";
+        el.style.width = Math.round(w) + "px";
+        el.style.height = Math.round(hgt) + "px";
+      };
+      var open = !!this._tqMenu;
+      var gap = open ? null : h.gap;
+      // The menu's own cell while it is open; else the hovered one.
+      var cell = open && this._tqMenu.ctx ? this._tqMenu.ctx.cell : row && row.children[Math.min(h.c, row.children.length - 1)];
+
+      if (cell && !gap && !(open && this._tqMenu.at)) {
+        var cr = cell.getBoundingClientRect();
+        place(els.cell, cr.right - 24, cr.top + Math.min(cr.height / 2, 19) - 9, 20, 18);
+        els.cell.classList.add("is-shown");
+      } else {
+        els.cell.classList.remove("is-shown");
+      }
+      els.cell.classList.toggle("is-open", open && !this._tqMenu.at);
+
+      if (gap) this._tableQuietLine(h.table, gap.kind, gap.at);
+      else if (!this._tqLinePreview) this._tableQuietLine(null);
+      if (this._tqMenu) this._tableQuietPlaceMenu();
+    },
+
+    // The blue line with a `+` on it, along the top or bottom of a row
+    // (`kind` "row", `at` its y) or a side of a column ("col", its x); a
+    // null table hides it. The `+` in the margin between rows or columns
+    // and the insert items' previews both draw it.
+    _tableQuietLine: function (table, kind, at, preview) {
+      var els = this._tableQuietEls();
+      this._tqLinePreview = !!(table && preview);
+      els.gap.classList.toggle("is-preview", this._tqLinePreview);
+      if (!table) {
+        els.gap.classList.remove("is-shown");
+        return;
+      }
+      var rect = table.getBoundingClientRect();
+      var place = function (left, top, w, hgt) {
+        els.gap.style.left = Math.round(left) + "px";
+        els.gap.style.top = Math.round(top) + "px";
+        els.gap.style.width = Math.round(w) + "px";
+        els.gap.style.height = Math.round(hgt) + "px";
+      };
+      els.gap.setAttribute("data-kind", kind);
+      // A menu item's preview has its `+` in the middle of the line, or of
+      // the part of it the menu leaves in sight; the margin's own `+` stays
+      // at the margin end, where the pointer is, to be clicked.
+      els.gapDot.style.marginLeft = "";
+      els.gapDot.style.marginTop = "";
+      if (kind === "row") {
+        place(rect.left - 9, at - 9, rect.width + 9, 18);
+        if (preview) {
+          els.gapDot.style.marginLeft = Math.round(Math.max(0, this._tableLineMiddle(table, "row", at) - (rect.left - 9) - 9)) + "px";
+        }
+        els.gapDot.title = tr("Insert row here");
+      } else {
+        var edgeTop = this._tableColumnEdge(table, rect);
+        place(at - 9, edgeTop - 9, 18, rect.bottom - edgeTop + 9);
+        if (preview) {
+          els.gapDot.style.marginTop = Math.round(Math.max(0, this._tableLineMiddle(table, "col", at) - (edgeTop - 9) - 9)) + "px";
+        }
+        els.gapDot.title = tr("Insert column here");
+      }
+      els.gapDot.setAttribute("aria-label", els.gapDot.title);
+      els.gap.classList.add("is-shown");
+    },
+
+    // Where along a row line (`kind` "row", at y `at`) or a column line
+    // ("col", at x) a marker on it goes: an x for a row line, a y for a
+    // column line. Its middle; when the open menu lies over that, just past
+    // the menu's nearer side, so the marker is near the middle and in sight.
+    _tableLineMiddle: function (table, kind, at) {
+      var rect = table.getBoundingClientRect();
+      var R = 10; // the marker's radius
+      var GAP = 6;
+      var from;
+      var to;
+      if (kind === "row") {
+        from = rect.left;
+        to = rect.right;
+      } else {
+        from = this._tableColumnEdge(table, rect);
+        to = Math.min(rect.bottom, window.innerHeight || rect.bottom);
+      }
+      var mid = (from + to) / 2;
+      var menu = this._tqMenu ? this._tqMenu.el.getBoundingClientRect() : null;
+      if (!menu || !(menu.width > 0)) return mid;
+      // The menu's span along the line, and whether it lies across the line.
+      var lo = kind === "row" ? menu.left : menu.top;
+      var hi = kind === "row" ? menu.right : menu.bottom;
+      var acrossLo = kind === "row" ? menu.top : menu.left;
+      var acrossHi = kind === "row" ? menu.bottom : menu.right;
+      if (at < acrossLo - R || at > acrossHi + R) return mid;
+      if (mid < lo - R - GAP || mid > hi + R + GAP) return mid;
+      var before = lo - R - GAP;
+      var after = hi + R + GAP;
+      var canBefore = before >= from + R;
+      var canAfter = after <= to - R;
+      if (canBefore && canAfter) return mid - before <= after - mid ? before : after;
+      if (canBefore) return before;
+      if (canAfter) return after;
+      return mid;
+    },
+
+    // A move's preview: one small arrow on the edge the row or column will
+    // cross, pointing the way it goes.
+    _tableMoveArrow: function (ctx, action) {
+      if (!ctx || !ctx.table) return;
+      var el = this._tableMoveArrowEl;
+      if (!el || !el.parentNode) {
+        el = document.createElement("div");
+        el.className = "leaf-table-move-arrow";
+        el.setAttribute("data-leaf-table-move-arrow", "");
+        el.setAttribute("aria-hidden", "true");
+        document.body.appendChild(el);
+        this._tableMoveArrowEl = el;
+      }
+      var paths = {
+        moveRowUp: "M8 12.5V3.5M4.5 7L8 3.5 11.5 7",
+        moveRowDown: "M8 3.5v9M4.5 9L8 12.5 11.5 9",
+        moveColLeft: "M12.5 8h-9M7 4.5L3.5 8 7 11.5",
+        moveColRight: "M3.5 8h9M9 4.5L12.5 8 9 11.5"
+      };
+      el.innerHTML = this._tableSvg('<path d="' + paths[action] + '"/>');
+      el.setAttribute("data-dir", action);
+      var x;
+      var y;
+      if (action === "moveRowUp" || action === "moveRowDown") {
+        var r = ctx.row.getBoundingClientRect();
+        y = action === "moveRowUp" ? r.top : r.bottom;
+        x = this._tableLineMiddle(ctx.table, "row", y);
+      } else {
+        var head = ctx.table.querySelector("tr");
+        var cell = head && head.children[ctx.colIndex];
+        if (!cell) return;
+        var c = cell.getBoundingClientRect();
+        x = action === "moveColLeft" ? c.left : c.right;
+        y = this._tableLineMiddle(ctx.table, "col", x);
+      }
+      el.style.left = Math.round(x - 10) + "px";
+      el.style.top = Math.round(y - 10) + "px";
+      el.classList.add("is-shown");
+    },
+
+    _tableQuietInsertLine: function (ctx, action) {
+      this._tableClearPreview(ctx);
+      if (!ctx || !ctx.table) return;
+      var rows = ctx.table.querySelectorAll("tr");
+      var head = rows[0] && rows[0].children[ctx.colIndex];
+      if (action === "rowAbove" || action === "rowBelow") {
+        var r = ctx.row.getBoundingClientRect();
+        this._tableQuietLine(ctx.table, "row", action === "rowAbove" ? r.top : r.bottom, true);
+      } else if (head) {
+        var c = head.getBoundingClientRect();
+        this._tableQuietLine(ctx.table, "col", action === "colLeft" ? c.left : c.right, true);
+      }
+    },
+
+    _tableQuietHide: function (force) {
+      if (this._tqMenu && !force) return;
+      if (force) this._tableQuietCloseMenu(false);
+      this._tqHover = null;
+      var els = this._tqEls;
+      if (!els) return;
+      els.cell.classList.remove("is-shown", "is-open");
+      els.gap.classList.remove("is-shown");
+    },
+
+    _tableQuietTeardown: function () {
+      this._tableQuietCloseMenu(false);
+      var els = this._tqEls;
+      if (els) {
+        [els.cell, els.gap].forEach(function (el) {
+          if (el && el.parentNode) el.parentNode.removeChild(el);
+        });
+      }
+      this._tqEls = null;
+      this._tqHover = null;
+    },
+
+    // The `+` on a line between rows or columns: a row or column right there.
+    _tableGapInsert: function () {
+      var h = this._tqHover;
+      if (!h || !h.gap || !h.table || !this._visualEl.contains(h.table)) return;
+      var rows = h.table.querySelectorAll("tr");
+      var cell =
+        h.gap.kind === "row"
+          ? rows[h.gap.index] && rows[h.gap.index].children[0]
+          : rows[0] && rows[0].children[h.gap.index];
+      if (!cell) return;
+      if (this._visualEl.focus) this._visualEl.focus({ preventScroll: true });
+      this._tableClearSel();
+      this._tablePlaceCaretInCell(cell);
+      this._tableBarRun(h.gap.kind === "row" ? "rowBelow" : "colRight");
+      this._tableQuietHide();
+    },
+
+    // Right-click in a cell: the row's and the column's actions, right where
+    // the pointer is, however far the table's top edge has scrolled away.
+    // Shift+right-click keeps the browser's own menu.
+    _tableQuietContextMenu: function (e) {
+      if (!this._tableQuiet() || this._readonly || e.shiftKey) return;
+      if (this._mode !== "visual" && this._mode !== "hybrid") return;
+      var cell = e.target && e.target.closest ? e.target.closest("td, th") : null;
+      if (!cell || !this._visualEl || !this._visualEl.contains(cell)) return;
+      e.preventDefault();
+      var table = cell.closest("table");
+      var coords = this._tableCellCoords(table, cell);
+      if (!coords) return;
+      this._tableQuietCloseMenu(false);
+      if (this._visualEl.focus) this._visualEl.focus({ preventScroll: true });
+      var cur = this._getTableContext();
+      if (!cur || cur.cell !== cell) {
+        this._tableClearSel();
+        this._tablePlaceCaretInCell(cell);
+      }
+      this._tableBarSync();
+      var ctx = this._getTableContext();
+      if (!ctx) return;
+      this._tqHover = { table: table, r: coords.r, c: coords.c, gap: null };
+      this._tableQuietOpenMenu("cell", ctx, { x: e.clientX, y: e.clientY });
+      this._tqMenu.returnTo = cell;
+    },
+
+    _tableGripClick: function () {
+      var h = this._tqHover;
+      if (!h || !h.table || !this._visualEl.contains(h.table)) return;
+      if (this._tqMenu) {
+        this._tableQuietCloseMenu(true);
+        return;
+      }
+      var rows = h.table.querySelectorAll("tr");
+      var row = rows[Math.min(h.r, rows.length - 1)];
+      var cell = row && row.children[Math.min(h.c, row.children.length - 1)];
+      if (!cell) return;
+      var before = this._getTableContext();
+      var returnTo = before && before.table === h.table ? before.cell : null;
+      if (this._visualEl.focus) this._visualEl.focus({ preventScroll: true });
+      this._tableClearSel();
+      this._tablePlaceCaretInCell(cell);
+      this._tableBarSync();
+      var ctx = this._getTableContext();
+      if (!ctx) return;
+      this._tableQuietOpenMenu("cell", ctx);
+      this._tqMenu.returnTo = returnTo || cell;
+    },
+
+    _tableQuietOpenMenu: function (kind, ctx, at) {
+      var self = this;
+      var rows = ctx.table.querySelectorAll("tr");
+      var colCount = rows[0] ? rows[0].children.length : 0;
+      var inThead = ctx.row.parentElement.tagName.toLowerCase() === "thead";
+      var colAlign = this._tableColumnAlign(ctx);
+      // Adding first and on its own, each with a `+`; then moving and
+      // copying; alignment; removing last.
+      var inserts = [
+        { id: "rowAbove", label: tr("Insert row above"), disabled: inThead, plus: true },
+        { id: "rowBelow", label: tr("Insert row below"), plus: true },
+        { id: "colLeft", label: tr("Insert column left"), plus: true },
+        { id: "colRight", label: tr("Insert column right"), plus: true }
+      ];
+      var moves = [
+        { id: "moveRowUp", label: tr("Move row up"), disabled: inThead || !ctx.row.previousElementSibling },
+        { id: "moveRowDown", label: tr("Move row down"), disabled: inThead || !ctx.row.nextElementSibling },
+        { id: "moveColLeft", label: tr("Move column left"), disabled: ctx.colIndex <= 0 },
+        { id: "moveColRight", label: tr("Move column right"), disabled: ctx.colIndex + 1 >= colCount },
+        { id: "dupRow", label: tr("Duplicate row"), disabled: inThead },
+        { id: "dupCol", label: tr("Duplicate column") }
+      ];
+      var align = {
+        group: [
+          { id: "alignLeft", label: tr("Align left"), active: colAlign === "left" },
+          { id: "alignCenter", label: tr("Align center"), active: colAlign === "center" },
+          { id: "alignRight", label: tr("Align right"), active: colAlign === "right" }
+        ]
+      };
+      var sep = { divider: true };
+      var items = inserts.concat([sep], moves, [sep, align, sep], [
+        { id: "delRow", label: tr("Delete row"), danger: true, disabled: inThead },
+        { id: "delCol", label: tr("Delete column"), danger: true, disabled: colCount <= 1 },
+        { id: "delTable", label: tr("Delete table"), danger: true }
+      ]);
+
+      var menu = document.createElement("div");
+      menu.className = "leaf-table-menu";
+      menu.setAttribute("role", "menu");
+      menu.setAttribute("data-leaf-table-menu", kind);
+      menu.addEventListener("mousedown", function (e) {
+        e.preventDefault();
+      });
+
+      var button = function (item, parent, iconOnly) {
+        var b = document.createElement("button");
+        b.type = "button";
+        b.className =
+          "leaf-table-menu-item" +
+          (iconOnly ? " is-icon" : "") +
+          (item.danger ? " is-danger" : "") +
+          (item.active ? " is-active" : "");
+        b.setAttribute("role", "menuitem");
+        b.setAttribute("data-table-menu-action", item.id);
+        b.disabled = !!item.disabled;
+        if (iconOnly) {
+          b.title = item.label;
+          b.setAttribute("aria-label", item.label);
+        }
+        b.innerHTML = self._tableSvg(item.plus ? '<path d="M8 3v10M3 8h10"/>' : self._TABLE_ICONS[item.id] || "");
+        if (!iconOnly) {
+          var text = document.createElement("span");
+          text.textContent = item.label;
+          b.appendChild(text);
+        }
+        b.addEventListener("mouseenter", function () {
+          if (b.disabled) return;
+          var at = self._tqMenu ? self._tqMenu.ctx : ctx;
+          // An insert shows where the new row or column goes as the edge
+          // `+` does: the line with its `+` on it.
+          if (item.plus) self._tableQuietInsertLine(at, item.id);
+          else self._tablePreviewAction(at, item.id);
+        });
+        b.addEventListener("mouseleave", function () {
+          self._tableQuietLine(null);
+          self._tableClearPreview(self._tqMenu ? self._tqMenu.ctx : ctx);
+        });
+        b.addEventListener("click", function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (b.disabled) return;
+          self._tableQuietCloseMenu(false);
+          // The selection only showed which row or column: the action is
+          // on the caret's, as from the keyboard.
+          self._tableClearSel();
+          self._tableBarRun(item.id);
+          self._tableQuietHide();
+        });
+        parent.appendChild(b);
+      };
+
+      items.forEach(function (item) {
+        if (item.divider) {
+          var hr = document.createElement("div");
+          hr.className = "leaf-table-menu-sep";
+          menu.appendChild(hr);
+        } else if (item.group) {
+          var g = document.createElement("div");
+          g.className = "leaf-table-menu-row";
+          item.group.forEach(function (gi) {
+            button(gi, g, true);
+          });
+          menu.appendChild(g);
+        } else {
+          button(item, menu, false);
+        }
+      });
+
+      document.body.appendChild(menu);
+      var close = function (e) {
+        if (menu.contains(e.target)) return;
+        if (e.target && e.target.closest && e.target.closest("[data-leaf-table-grip]")) return;
+        self._tableQuietCloseMenu(true);
+      };
+      var keys = function (e) {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          self._tableQuietCloseMenu(true);
+        }
+      };
+      setTimeout(function () {
+        if (self._tqMenu && self._tqMenu.el === menu) document.addEventListener("mousedown", close, true);
+      }, 0);
+      document.addEventListener("keydown", keys, true);
+      this._tqMenu = { kind: kind, el: menu, ctx: ctx, close: close, keys: keys, at: at || null };
+      this._tableQuietPosition();
+    },
+
+    _tableQuietPlaceMenu: function () {
+      var m = this._tqMenu;
+      var els = this._tqEls;
+      if (!m || !els) return;
+      var g = els.cell.getBoundingClientRect();
+      var mw = m.el.offsetWidth || 200;
+      var mh = m.el.offsetHeight || 420;
+      var vw = window.innerWidth || 1024;
+      var vh = window.innerHeight || 768;
+      // At the pointer for a right-click; else under the button, its right
+      // edges lined up, so the cell it is for stays in sight.
+      var left = m.at ? m.at.x : g.right - mw;
+      var top = m.at ? m.at.y : g.bottom + 4;
+      if (!m.at && top + mh > vh - 8 && g.top - mh - 4 >= 8) top = g.top - mh - 4;
+      left = Math.max(8, Math.min(left, vw - mw - 8));
+      top = Math.max(8, Math.min(top, vh - mh - 8));
+      m.el.style.left = Math.round(left) + "px";
+      m.el.style.top = Math.round(top) + "px";
+    },
+
+    // `deselect`: closed without picking anything, so the caret goes back
+    // to where it was before the menu.
+    _tableQuietCloseMenu: function (deselect) {
+      var m = this._tqMenu;
+      if (!m) return;
+      this._tqMenu = null;
+      if (m.el && m.el.parentNode) m.el.parentNode.removeChild(m.el);
+      document.removeEventListener("mousedown", m.close, true);
+      document.removeEventListener("keydown", m.keys, true);
+      this._tableClearPreview(null);
+      if (this._tqEls) {
+        this._tqEls.cell.classList.remove("is-open");
+        this._tableQuietLine(null);
+      }
+      if (deselect) {
+        this._tableClearSel();
+        var back = m.returnTo && this._visualEl.contains(m.returnTo) ? m.returnTo : m.ctx && m.ctx.cell;
+        if (back && this._visualEl.contains(back)) this._tablePlaceCaretInCell(back);
+        this._tableBarSync();
       }
     },
 
@@ -28873,6 +29468,30 @@
         items = items.filter(function (item) {
           return !item.convert && !item.divider;
         });
+      }
+      // With the quiet table controls the table-wide actions are here, on
+      // the table's own handle, not on a toolbar.
+      var tableEl = block.tagName.toLowerCase() === "table" ? block : block.querySelector && block.querySelector(":scope > table");
+      if (tableEl && this._tableQuiet && this._tableQuiet()) {
+        var firstCell = tableEl.querySelector("tr > *");
+        var hasHeader = !!(tableEl.querySelector("tr") && tableEl.querySelector("tr").querySelector("th"));
+        var inTable = function (action) {
+          return function () {
+            if (!firstCell) return;
+            if (self._visualEl.focus) self._visualEl.focus({ preventScroll: true });
+            self._tableClearSel();
+            self._tablePlaceCaretInCell(firstCell);
+            self._tableBarRun(action);
+          };
+        };
+        items.forEach(function (item) {
+          if (item.danger) item.label = tr("Delete table");
+        });
+        items = [
+          { label: (hasHeader ? "\u2713 " : "") + tr("Header row"), fn: inTable("toggleHeader") },
+          { label: tr("Select all cells"), fn: inTable("selectAll") },
+          { divider: true }
+        ].concat(items);
       }
 
       items.forEach(function (item) {

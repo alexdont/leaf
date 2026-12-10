@@ -461,14 +461,14 @@ test("clicking a column header highlights & formats the whole column, while a si
     assert.ok(parseInt(rightEdge.style.left, 10) + parseInt(rightEdge.style.width, 10) <= 598, "right + bar stays inside editor");
     assert.ok(parseInt(bottomEdge.style.top, 10) + parseInt(bottomEdge.style.height, 10) <= 398, "bottom + bar stays inside editor");
 
-    // 4. Hovering alignment button previews both column wash and text-align, clearing on leave
+    // 4. Hovering an alignment button tints the column; its text does not move
     const alignCenterBtn = document.querySelector('[data-table-bar-action="alignCenter"]');
     alignCenterBtn.dispatchEvent(new window.MouseEvent("mouseenter", { bubbles: false }));
-    assert.ok(rows[0].children[1].classList.contains("leaf-table-preview-center"), "header previews center align");
-    assert.ok(rows[2].children[1].classList.contains("leaf-table-col-scope"), "rest of column washes light blue on hover");
+    assert.ok(rows[0].children[1].classList.contains("leaf-table-col-scope"), "header cell tinted");
+    assert.ok(rows[2].children[1].classList.contains("leaf-table-col-scope"), "rest of column tinted");
+    assert.equal(rows[0].children[1].classList.contains("leaf-table-preview-center"), false, "the text is not re-aligned on hover");
     alignCenterBtn.dispatchEvent(new window.MouseEvent("mouseleave", { bubbles: false }));
-    assert.equal(rows[0].children[1].classList.contains("leaf-table-preview-center"), false, "preview cleared on leave");
-    assert.equal(rows[2].children[1].classList.contains("leaf-table-col-scope"), false, "wash cleared on leave");
+    assert.equal(rows[2].children[1].classList.contains("leaf-table-col-scope"), false, "tint cleared on leave");
 
     e._teardownTableBar();
   });
@@ -1096,7 +1096,10 @@ test("typewriter mode centers the active line vertically inside the editor scrol
   wrapper.remove();
 });
 
-test("table toolbar buttons preview actual ghost rows/cols, cloned duplicates, sliding swaps, delete, header, and selectAll without affecting markdown", { skip: dom.skip }, () => {
+// The previews are quiet (a boss's review: they "jumped around"): a tint on
+// what an action takes, a thin line where something will go. Nothing is
+// inserted, moved or re-styled while the pointer is on a button.
+test("table toolbar buttons preview with a tint or an edge line, never changing the table", { skip: dom.skip }, () => {
   const e = dom.editor(TABLE_HTML, "visual");
   e._debouncedPushVisualChange = () => {};
   e._setupTableBar();
@@ -1108,103 +1111,106 @@ test("table toolbar buttons preview actual ghost rows/cols, cloned duplicates, s
     e._tableBarSync();
 
     const baseMd = e._currentMarkdown();
-    const baseVis = e._visibleText(e._visualEl);
+    const baseHtml = () => table.innerHTML.replace(/ class="[^"]*"/g, "").replace(/ style="[^"]*"/g, "");
+    const shape = baseHtml();
 
     const hover = (action) => {
       const btn = document.querySelector(`[data-table-bar-action="${action}"]`);
       btn.dispatchEvent(new window.MouseEvent("mouseenter", { bubbles: false }));
+      assert.equal(baseHtml(), shape, action + ": no row, column or cell added, moved or styled inline");
+      assert.equal(e._currentMarkdown(), baseMd, action + ": markdown unchanged");
       return btn;
     };
     const leave = (btn) => {
       btn.dispatchEvent(new window.MouseEvent("mouseleave", { bubbles: false }));
+      assert.equal(table.querySelector('[class*="leaf-table-preview"], .leaf-table-col-scope'), null, "preview cleared on leave");
     };
+    const has = (cell, cls) => cell.classList.contains(cls);
 
-    // Add row above -> inserts a real ghost <tr> above row 1, invisible to markdown & collab visibleText
     let btn = hover("rowAbove");
-    assert.equal(table.querySelectorAll("tr").length, 4, "ghost row inserted in DOM");
-    assert.equal(table.querySelectorAll("tr")[1].getAttribute("data-leaf-table-ghost"), "true");
-    assert.equal(e._currentMarkdown(), baseMd, "ghost row excluded from markdown");
-    assert.equal(e._visibleText(e._visualEl), baseVis, "ghost row excluded from collab visibleText");
+    assert.ok(has(rows[1].children[0], "leaf-table-preview-add-top") && has(rows[1].children[1], "leaf-table-preview-add-top"), "line above the row");
     leave(btn);
-    assert.equal(table.querySelectorAll("tr").length, 3, "ghost row removed on leave");
 
-    // Add column right -> inserts a ghost cell after col 0 in every row
+    btn = hover("rowBelow");
+    assert.ok(has(rows[1].children[1], "leaf-table-preview-add-bottom"), "line below the row");
+    leave(btn);
+
     btn = hover("colRight");
-    assert.equal(rows[0].children.length, 3, "ghost col inserted in header");
-    assert.equal(rows[0].children[1].getAttribute("data-leaf-table-ghost"), "true");
-    assert.equal(rows[1].children[1].getAttribute("data-leaf-table-ghost"), "true");
-    assert.equal(e._currentMarkdown(), baseMd, "ghost col excluded from markdown");
+    assert.ok(has(rows[0].children[0], "leaf-table-preview-add-right") && has(rows[2].children[0], "leaf-table-preview-add-right"), "line right of the column");
     leave(btn);
-    assert.equal(rows[0].children.length, 2, "ghost col removed on leave");
 
-    // Duplicate row -> inserts a real ghost row below row 1 containing cloned cell text ("a", "b")
+    btn = hover("colLeft");
+    assert.ok(has(rows[1].children[0], "leaf-table-preview-add-left"), "line left of the column");
+    leave(btn);
+
     btn = hover("dupRow");
-    const dupGhostRow = table.querySelector('tr[data-leaf-table-ghost="true"]');
-    assert.ok(dupGhostRow, "ghost duplicate row inserted");
-    assert.equal(dupGhostRow.children[0].textContent, "a", "cloned first cell text shown in preview");
-    assert.equal(dupGhostRow.children[1].textContent, "b", "cloned second cell text shown in preview");
-    assert.equal(e._currentMarkdown(), baseMd, "duplicate preview excluded from markdown");
+    assert.ok(has(rows[1].children[0], "leaf-table-preview-dup") && has(rows[1].children[0], "leaf-table-preview-add-bottom"), "row tinted, copy's line below");
     leave(btn);
-    assert.equal(table.querySelector('[data-leaf-table-ghost]'), null);
 
-    // Duplicate column -> inserts ghost column with cloned col 0 text ("H1", "a", "c")
     btn = hover("dupCol");
-    assert.equal(rows[0].children[1].textContent, "H1", "cloned header text shown in preview");
-    assert.equal(rows[1].children[1].textContent, "a", "cloned body cell text shown in preview");
+    assert.ok(has(rows[0].children[0], "leaf-table-preview-dup") && has(rows[0].children[0], "leaf-table-preview-add-right"));
     leave(btn);
-    assert.equal(rows[0].children.length, 2);
 
-    // Move row down -> slides row 1 down and row 2 up via transform, clearing on leave
+    const arrow = () => document.querySelector("[data-leaf-table-move-arrow]");
     btn = hover("moveRowDown");
-    assert.ok(rows[1].children[0].classList.contains("leaf-table-preview-move-src"));
-    assert.ok(rows[2].children[0].classList.contains("leaf-table-preview-move-dst"));
-    assert.ok(rows[1].children[0].style.transform.includes("translate("), "moving row translated");
-    assert.ok(rows[2].children[0].style.transform.includes("translate("), "neighbor row translated");
+    assert.ok(has(rows[1].children[0], "leaf-table-preview-move-src"), "the moving row tinted");
+    assert.equal(table.querySelector('[class*="leaf-table-preview-add"]'), null, "no line on the neighbour");
+    assert.equal(rows[2].children[0].className, "", "the neighbour row untouched");
+    assert.equal(rows[1].children[0].style.transform, "", "nothing slides");
+    assert.ok(arrow().classList.contains("is-shown"), "one arrow");
+    assert.equal(arrow().dataset.dir, "moveRowDown");
     leave(btn);
-    assert.equal(rows[1].children[0].style.transform, "", "transform cleared on leave");
+    assert.equal(arrow().classList.contains("is-shown"), false, "arrow gone on leave");
 
-    // Delete row -> red wash on row 1 only
+    btn = hover("moveColRight");
+    assert.ok(has(rows[0].children[0], "leaf-table-preview-move-src") && !has(rows[0].children[1], "leaf-table-preview-add-right"));
+    assert.equal(arrow().dataset.dir, "moveColRight");
+    leave(btn);
+
     btn = hover("delRow");
-    assert.ok(rows[1].children[0].classList.contains("leaf-table-preview-del"));
-    assert.equal(rows[2].children[0].classList.contains("leaf-table-preview-del"), false);
+    assert.ok(has(rows[1].children[0], "leaf-table-preview-del"));
+    assert.equal(has(rows[2].children[0], "leaf-table-preview-del"), false);
     leave(btn);
 
-    // Delete col -> red wash down col 0
     btn = hover("delCol");
-    assert.ok(rows[0].children[0].classList.contains("leaf-table-preview-del"));
-    assert.ok(rows[2].children[0].classList.contains("leaf-table-preview-del"));
-    assert.equal(rows[1].children[1].classList.contains("leaf-table-preview-del"), false);
+    assert.ok(has(rows[0].children[0], "leaf-table-preview-del") && has(rows[2].children[0], "leaf-table-preview-del"));
+    assert.equal(has(rows[1].children[1], "leaf-table-preview-del"), false);
     leave(btn);
 
-    // Delete table -> red wash across ALL 6 cells
     btn = hover("delTable");
     assert.equal(table.querySelectorAll(".leaf-table-preview-del").length, 6);
     leave(btn);
-    assert.equal(table.querySelector(".leaf-table-preview-del"), null);
 
-    // Toggle header -> previews header off on row 0
     btn = hover("toggleHeader");
-    assert.ok(rows[0].children[0].classList.contains("leaf-table-preview-header-off"));
+    assert.ok(has(rows[0].children[0], "leaf-table-preview-header-off"));
     leave(btn);
-    assert.equal(table.querySelector(".leaf-table-preview-header-off"), null);
 
-    // Select all -> previews light-blue scope across all 6 cells
     btn = hover("selectAll");
     assert.equal(table.querySelectorAll(".leaf-table-col-scope").length, 6);
     leave(btn);
-    assert.equal(table.querySelectorAll(".leaf-table-col-scope").length, 0);
 
-    // Edge `+` buttons rely on their blue hairline + `+` badge and do NOT insert ghost rows/cols on hover
+    // Edge `+` buttons rely on their own hairline and add nothing on hover
     const bottomEdge = document.querySelector('[data-leaf-table-edge="bottom"]');
     bottomEdge.dispatchEvent(new window.MouseEvent("mouseenter", { bubbles: false }));
-    assert.equal(table.querySelectorAll("tr").length, 3, "edge bottom + does not insert ghost row");
+    assert.equal(table.querySelectorAll("tr").length, 3);
     const rightEdge = document.querySelector('[data-leaf-table-edge="right"]');
     rightEdge.dispatchEvent(new window.MouseEvent("mouseenter", { bubbles: false }));
-    assert.equal(rows[0].children.length, 2, "edge right + does not insert ghost col");
+    assert.equal(rows[0].children.length, 2);
 
     e._teardownTableBar();
   });
   e.cleanup();
+});
+
+test("the preview styles change no size or position: only colour and inset lines", { skip: dom.skip }, () => {
+  dom.hook();
+  const src = require("node:fs").readFileSync(require.resolve("../../priv/static/assets/leaf.js"), "utf8");
+  const rules = src.split("\n").filter((l) => /leaf-table-(preview|col-scope)/.test(l) && /^\s*"/.test(l));
+  const body = src.slice(src.indexOf("// Hover previews of the table bar"), src.indexOf('".leaf-table-bar-badge {"'));
+  assert.ok(rules.length > 5);
+  for (const bad of ["text-align", "font-weight", "opacity", "line-through", "transform", "border:", "padding", "dashed"]) {
+    assert.equal(body.includes(bad), false, "no " + bad + " in the previews");
+  }
 });
 
 test("text width presets update data-leaf-measure, work in reading mode, and survive LiveView patches", { skip: dom.skip }, () => {
@@ -1266,4 +1272,307 @@ test("text width presets update data-leaf-measure, work in reading mode, and sur
   e._teardownFocusMode();
   e.cleanup();
   wrapper.remove();
+});
+
+// --------------------------------------------------------------------------
+// Quiet table controls (lab: table_quiet): grips + menus instead of the bar.
+
+function quietTable() {
+  const e = dom.editor(TABLE_HTML, "visual");
+  e._debouncedPushVisualChange = () => {};
+  e._setupTableBar();
+  const table = e._visualEl.querySelector("table");
+  return { e, table, rows: () => table.querySelectorAll("tr") };
+}
+
+const QUIET = { table_bar: true, table_quiet: true };
+
+test("quiet controls: no toolbar over the table, a quiet marker on the page", { skip: dom.skip }, () => {
+  const { e, rows } = quietTable();
+  withLab(QUIET, () => {
+    caretAtEnd(rows()[1].children[0]);
+    e._tableBarSync();
+    assert.equal(document.querySelector("[data-leaf-table-bar]"), null, "no bar");
+    assert.equal(document.documentElement.getAttribute("data-leaf-table-ui"), "quiet");
+    assert.ok(rows()[1].children[0].classList.contains("leaf-table-active-cell"), "caret cell still marked");
+  });
+  withLab({ table_bar: true }, () => {
+    e._tableBarSync();
+    assert.ok(document.querySelector("[data-leaf-table-bar]"), "flag off: the bar is back");
+    assert.equal(document.documentElement.hasAttribute("data-leaf-table-ui"), false);
+  });
+  e._teardownTableBar();
+  e.cleanup();
+});
+
+test("quiet controls: a header cell does not wash its column", { skip: dom.skip }, () => {
+  const { e, rows } = quietTable();
+  withLab(QUIET, () => {
+    caretAtEnd(rows()[0].children[1]);
+    e._tableBarSync();
+    assert.equal(rows()[2].children[1].classList.contains("leaf-table-col-scope"), false);
+  });
+  e._teardownTableBar();
+  e.cleanup();
+});
+
+test("quiet controls: one button in the hovered cell, its menu has the row's and the column's actions", { skip: dom.skip }, () => {
+  const { e, table, rows } = quietTable();
+  withLab(QUIET, () => {
+    caretAtEnd(rows()[2].children[1]); // "d"
+    e._tableBarSync();
+    e._tqHover = { table, r: 1, c: 0, gap: null };
+    e._tableQuietPosition();
+    assert.equal(document.querySelectorAll("[data-leaf-table-grip]").length, 1, "a single button");
+    assert.ok(document.querySelector('[data-leaf-table-grip="cell"]').classList.contains("is-shown"));
+
+    e._tableGripClick();
+    const menu = document.querySelector('[data-leaf-table-menu="cell"]');
+    assert.ok(menu, "menu open");
+    const ids = Array.from(menu.querySelectorAll("[data-table-menu-action]")).map((b) => b.dataset.tableMenuAction);
+    assert.deepEqual(ids, [
+      "rowAbove", "rowBelow", "colLeft", "colRight",
+      "moveRowUp", "moveRowDown", "moveColLeft", "moveColRight", "dupRow", "dupCol",
+      "alignLeft", "alignCenter", "alignRight", "delRow", "delCol", "delTable"
+    ]);
+    const sections = Array.from(menu.children).map((el) =>
+      el.classList.contains("leaf-table-menu-sep") ? "|" : el.dataset.tableMenuAction || "align"
+    );
+    assert.equal(sections.slice(0, 5).join(" "), "rowAbove rowBelow colLeft colRight |", "inserts are their own section");
+    for (const id of ["rowAbove", "rowBelow", "colLeft", "colRight"]) {
+      assert.ok(menu.querySelector(`[data-table-menu-action="${id}"] svg`).innerHTML.includes("M8 3v10M3 8h10"), id + " has a + icon");
+    }
+    assert.equal(menu.querySelector('[data-table-menu-action="moveRowUp"]').disabled, true, "first body row cannot go up");
+    assert.equal(menu.querySelector('[data-table-menu-action="moveColLeft"]').disabled, true, "first column cannot go left");
+    assert.equal(table.querySelector(".leaf-table-selected-cell"), null, "nothing selected");
+
+    const box = (l, t, w, h) => () => ({ left: l, top: t, right: l + w, bottom: t + h, width: w, height: h });
+    table.getBoundingClientRect = box(100, 100, 200, 90);
+    rows().forEach((r, i) => {
+      r.getBoundingClientRect = box(100, 100 + i * 30, 200, 30);
+      Array.from(r.children).forEach((c, j) => (c.getBoundingClientRect = box(100 + j * 100, 100 + i * 30, 100, 30)));
+    });
+    e._tableVisibleTop = () => 0;
+    const gap = document.querySelector("[data-leaf-table-gap]");
+    const below = menu.querySelector('[data-table-menu-action="rowBelow"]');
+    below.dispatchEvent(new window.MouseEvent("mouseenter"));
+    assert.ok(gap.classList.contains("is-shown") && gap.classList.contains("is-preview"), "the line with its + shows");
+    assert.deepEqual([gap.dataset.kind, gap.style.top, gap.style.left], ["row", "151px", "91px"], "on the row's bottom edge");
+    // The menu (left at 0 in jsdom) covers nothing of it: the + is mid-line, at x=200
+    assert.equal(gap.querySelector(".leaf-table-gap-dot").style.marginLeft, "100px", "+ in the middle of the line");
+    assert.equal(table.querySelector('[class*="leaf-table-preview-add"]'), null, "not the plain line as well");
+    below.dispatchEvent(new window.MouseEvent("mouseleave"));
+    assert.equal(gap.classList.contains("is-shown"), false, "gone on leave");
+    const right = menu.querySelector('[data-table-menu-action="colRight"]');
+    right.dispatchEvent(new window.MouseEvent("mouseenter"));
+    assert.deepEqual([gap.dataset.kind, gap.style.left], ["col", "191px"], "on the column's right edge");
+    assert.equal(gap.querySelector(".leaf-table-gap-dot").style.marginTop, "45px", "+ in the middle of the column line");
+    right.dispatchEvent(new window.MouseEvent("mouseleave"));
+    // A move: the row tinted, one arrow on its top edge mid-line, nothing else
+    const up = menu.querySelector('[data-table-menu-action="moveRowDown"]');
+    up.dispatchEvent(new window.MouseEvent("mouseenter"));
+    const arrow = document.querySelector("[data-leaf-table-move-arrow]");
+    assert.deepEqual([arrow.dataset.dir, arrow.style.left, arrow.style.top], ["moveRowDown", "190px", "150px"], "on the row's bottom edge, mid-line");
+    assert.ok(rows()[1].children[1].classList.contains("leaf-table-preview-move-src"));
+    assert.equal(gap.classList.contains("is-shown"), false, "no insert line");
+    up.dispatchEvent(new window.MouseEvent("mouseleave"));
+    assert.equal(arrow.classList.contains("is-shown"), false);
+    below.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    assert.equal(document.querySelector("[data-leaf-table-menu]"), null, "menu closed");
+    assert.deepEqual(Array.from(rows()).map((r) => r.children[0].textContent), ["H1", "a", "", "c"], "row inserted below the hovered cell's row");
+  });
+  e._teardownTableBar();
+  e.cleanup();
+});
+
+test("quiet controls: a header cell's menu offers only what a header row can do", { skip: dom.skip }, () => {
+  const { e, table } = quietTable();
+  withLab(QUIET, () => {
+    e._tqHover = { table, r: 0, c: 1, gap: null };
+    e._tableGripClick();
+    const dis = (id) => document.querySelector(`[data-table-menu-action="${id}"]`).disabled;
+    assert.deepEqual(
+      ["rowAbove", "rowBelow", "moveRowUp", "moveRowDown", "dupRow", "delRow", "colLeft", "moveColRight", "delCol"].map(dis),
+      [true, false, true, true, true, true, false, true, false]
+    );
+  });
+  e._teardownTableBar();
+  e.cleanup();
+});
+
+test("quiet controls: Escape or the button again closes the menu and puts the caret back", { skip: dom.skip }, () => {
+  const { e, table, rows } = quietTable();
+  withLab(QUIET, () => {
+    const caretCell = () => {
+      const at = window.getSelection().anchorNode;
+      return (at.nodeType === 3 ? at.parentElement : at).closest("td, th");
+    };
+    caretAtEnd(rows()[2].children[1]); // "d"
+    e._tableBarSync();
+    e._tqHover = { table, r: 1, c: 0, gap: null };
+    e._tableGripClick();
+    assert.equal(caretCell(), rows()[1].children[0], "menu's cell has the caret while open");
+    document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    assert.equal(document.querySelector("[data-leaf-table-menu]"), null);
+    assert.equal(caretCell(), rows()[2].children[1], "caret back in d");
+
+    e._tqHover = { table, r: 1, c: 0, gap: null };
+    e._tableGripClick();
+    e._tableGripClick();
+    assert.equal(document.querySelector("[data-leaf-table-menu]"), null, "second press closes it");
+  });
+  e._teardownTableBar();
+  e.cleanup();
+});
+
+test("quiet controls: the menu aligns and deletes the hovered cell's column", { skip: dom.skip }, () => {
+  const { e, table, rows } = quietTable();
+  withLab(QUIET, () => {
+    const click = (id) =>
+      document
+        .querySelector(`[data-table-menu-action="${id}"]`)
+        .dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    e._tqHover = { table, r: 1, c: 1, gap: null };
+    e._tableGripClick();
+    click("alignCenter");
+    assert.ok(/\| :-+: \|$/m.test(e._currentMarkdown().split("\n")[1]), "second column centred: " + e._currentMarkdown());
+    e._tqHover = { table, r: 1, c: 1, gap: null };
+    e._tableGripClick();
+    assert.ok(document.querySelector('[data-table-menu-action="alignCenter"]').classList.contains("is-active"));
+    click("delCol");
+    assert.deepEqual(Array.from(rows()).map((r) => r.children.length), [1, 1, 1]);
+  });
+  e._teardownTableBar();
+  e.cleanup();
+});
+
+test("quiet controls: the + on a line between rows or columns inserts right there", { skip: dom.skip }, () => {
+  const { e, table, rows } = quietTable();
+  withLab(QUIET, () => {
+    e._tqHover = { table, r: 1, c: 0, gap: { kind: "row", index: 1, at: 0 } };
+    e._tableGapInsert();
+    assert.deepEqual(Array.from(rows()).map((r) => r.children[0].textContent), ["H1", "a", "", "c"]);
+    e._tqHover = { table, r: 0, c: 0, gap: { kind: "col", index: 0, at: 0 } };
+    e._tableGapInsert();
+    assert.deepEqual(Array.from(rows()[1].children).map((c) => c.textContent), ["a", "", "b"]);
+  });
+  e._teardownTableBar();
+  e.cleanup();
+});
+
+test("quiet controls: the pointer finds the row, the column and a gap in the margin", { skip: dom.skip }, () => {
+  const { e, table, rows } = quietTable();
+  withLab(QUIET, () => {
+    const box = (l, t, w, h) => () => ({ left: l, top: t, right: l + w, bottom: t + h, width: w, height: h });
+    table.getBoundingClientRect = box(100, 100, 200, 90);
+    rows().forEach((r, i) => {
+      r.getBoundingClientRect = box(100, 100 + i * 30, 200, 30);
+      Array.from(r.children).forEach((c, j) => (c.getBoundingClientRect = box(100 + j * 100, 100 + i * 30, 100, 30)));
+    });
+    let hit = e._tableQuietHit(250, 165);
+    assert.equal(hit.table, table);
+    assert.deepEqual([hit.r, hit.c, hit.gap], [2, 1, null], "inside a cell: its row and column, no gap");
+    hit = e._tableQuietHit(95, 161);
+    assert.deepEqual(hit.gap, { kind: "row", index: 1, at: 160 }, "left margin on the line under row 1");
+    hit = e._tableQuietHit(198, 96);
+    assert.deepEqual(hit.gap, { kind: "col", index: 0, at: 200 }, "top margin on the line after column 0");
+    assert.equal(e._tableQuietHit(250, 175).gap, null, "the line inside the table is not a gap");
+    assert.equal(e._tableQuietHit(60, 150), null, "far left: not the table");
+  });
+  e._teardownTableBar();
+  e.cleanup();
+});
+
+test("quiet controls: right-click in a cell opens the row's and the column's actions there", { skip: dom.skip }, () => {
+  const { e, table, rows } = quietTable();
+  withLab(QUIET, () => {
+    const cell = rows()[2].children[1]; // "d"
+    const ev = new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 40, clientY: 50 });
+    cell.dispatchEvent(ev);
+    assert.equal(ev.defaultPrevented, true, "the browser's menu is not shown");
+    const menu = document.querySelector('[data-leaf-table-menu="cell"]');
+    assert.ok(menu, "cell menu open");
+    const ids = Array.from(menu.querySelectorAll("[data-table-menu-action]")).map((b) => b.dataset.tableMenuAction);
+    for (const id of ["rowAbove", "rowBelow", "dupRow", "delRow", "colLeft", "colRight", "dupCol", "alignCenter", "delCol", "delTable"]) {
+      assert.ok(ids.includes(id), id + " offered");
+    }
+    assert.ok(menu.textContent.includes("Insert row above") && menu.textContent.includes("Insert column left"), "items say row or column");
+    assert.equal(table.querySelector(".leaf-table-selected-cell"), null, "no whole row or column selected");
+    menu.querySelector('[data-table-menu-action="dupCol"]').dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    assert.deepEqual(Array.from(rows()[2].children).map((c) => c.textContent), ["c", "d", "d"], "column of the clicked cell duplicated");
+
+    const shift = new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true, shiftKey: true });
+    rows()[1].children[0].dispatchEvent(shift);
+    assert.equal(shift.defaultPrevented, false, "Shift+right-click: the browser's menu");
+    assert.equal(document.querySelector("[data-leaf-table-menu]"), null);
+  });
+  withLab({ table_bar: true }, () => {
+    const plain = new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+    rows()[1].children[0].dispatchEvent(plain);
+    assert.equal(plain.defaultPrevented, false, "without the quiet controls nothing changes");
+  });
+  e._teardownTableBar();
+  e.cleanup();
+});
+
+test("quiet controls: a marker sits mid-line, or just past the menu's nearer side when the menu covers the middle", { skip: dom.skip }, () => {
+  const { e, table } = quietTable();
+  withLab(QUIET, () => {
+    const box = (l, t, w, h) => () => ({ left: l, top: t, right: l + w, bottom: t + h, width: w, height: h });
+    table.getBoundingClientRect = box(100, 100, 600, 300); // middle of a row line: x=400; of a column line: y=250
+    e._tableVisibleTop = () => 0;
+    const menuAt = (l, t, w, h) => (e._tqMenu = { el: { getBoundingClientRect: box(l, t, w, h) } });
+
+    e._tqMenu = null;
+    assert.equal(e._tableLineMiddle(table, "row", 200), 400, "no menu: the middle");
+    menuAt(380, 300, 150, 300);
+    assert.equal(e._tableLineMiddle(table, "row", 200), 400, "menu below the line: the middle");
+    menuAt(380, 150, 150, 300);
+    assert.equal(e._tableLineMiddle(table, "row", 200), 364, "menu over the middle, its left side nearer: just left of it");
+    menuAt(250, 150, 170, 300);
+    assert.equal(e._tableLineMiddle(table, "row", 200), 436, "right side nearer: just right of it");
+    menuAt(105, 150, 580, 300);
+    assert.equal(e._tableLineMiddle(table, "row", 200), 400, "no room either side: the middle");
+    menuAt(300, 240, 200, 400);
+    assert.equal(e._tableLineMiddle(table, "col", 400), 224, "column line: just above the menu");
+  });
+  e._teardownTableBar();
+  e.cleanup();
+});
+
+test("quiet controls: right-click → Delete table removes the table", { skip: dom.skip }, () => {
+  const { e, rows } = quietTable();
+  withLab(QUIET, () => {
+    rows()[2].children[0].dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    const del = document.querySelector('[data-table-menu-action="delTable"]');
+    del.dispatchEvent(new window.MouseEvent("mouseenter"));
+    assert.equal(e._visualEl.querySelectorAll(".leaf-table-preview-del").length, 6, "whole table tinted red first");
+    del.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    assert.equal(e._visualEl.querySelector("table"), null);
+    assert.equal(document.querySelector("[data-leaf-table-menu]"), null);
+  });
+  e._teardownTableBar();
+  e.cleanup();
+});
+
+test("quiet controls: on a table whose top is scrolled away, the column + stays in sight", { skip: dom.skip }, () => {
+  const { e, table, rows } = quietTable();
+  withLab(QUIET, () => {
+    const box = (l, t, w, h) => () => ({ left: l, top: t, right: l + w, bottom: t + h, width: w, height: h });
+    // The table runs from y=-500 to y=400; what can be seen starts at y=60 (a stuck toolbar)
+    table.getBoundingClientRect = box(100, -500, 200, 900);
+    rows().forEach((r, i) => {
+      r.getBoundingClientRect = box(100, -500 + i * 300, 200, 300);
+      Array.from(r.children).forEach((c, j) => (c.getBoundingClientRect = box(100 + j * 100, -500 + i * 300, 100, 300)));
+    });
+    e._tableVisibleTop = () => 60;
+    assert.equal(e._tableColumnEdge(table, table.getBoundingClientRect()), 70);
+    const hit = e._tableQuietHit(198, 72);
+    assert.deepEqual(hit.gap, { kind: "col", index: 0, at: 200 }, "column + found at the visible top");
+    // A table in full view keeps its grip on its own top edge
+    table.getBoundingClientRect = box(100, 200, 200, 90);
+    assert.equal(e._tableColumnEdge(table, table.getBoundingClientRect()), 200);
+  });
+  e._teardownTableBar();
+  e.cleanup();
 });
