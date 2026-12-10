@@ -127,6 +127,8 @@
     "  font-family: monospace; font-size: 0.875rem; line-height: 1.6;",
     "}",
     ".content-editor-visual pre code { background: none; padding: 0; border-radius: 0; font-size: inherit; }",
+    // Hybrid: a code block's fences, shown while the caret is in it.
+    ".content-editor-visual pre[data-leaf-fence] .leaf-code-fence { opacity: 0.45; }",
 
     // Blockquote
     ".content-editor-visual blockquote {",
@@ -2001,7 +2003,27 @@
             if (langMatch) preLang = langMatch[1];
           }
         }
-        return "\n```" + preLang + "\n" + inner.trim() + "\n```\n\n";
+        var preBody = inner;
+        // Fences shown in hybrid mode: they are the block's source.
+        if (node.hasAttribute("data-leaf-fence")) {
+          var fenceParts = codeFenceParts(node.textContent || "");
+          if (!fenceParts.ok) {
+            // A fence taken apart: what is left of the fences is text, and
+            // the code is markdown again (as it becomes when the caret goes).
+            var brokenParts = [];
+            if (fenceParts.open.trim()) brokenParts.push(literalFenceLine(fenceParts.open));
+            if (fenceParts.body.trim()) brokenParts.push(fenceParts.body);
+            if (fenceParts.close.trim()) brokenParts.push(literalFenceLine(fenceParts.close));
+            return "\n" + brokenParts.join("\n\n") + "\n\n";
+          }
+          preLang = fenceParts.lang;
+          preBody = fenceParts.body;
+        }
+        // One newline closes the code; any other is part of it, and so is
+        // the first line's indentation (it was trimmed away).
+        preBody = preBody.replace(/^\n/, "").replace(/\n$/, "");
+        var preFence = codeFenceFor(preBody);
+        return "\n" + preFence + preLang + "\n" + preBody + "\n" + preFence + "\n\n";
 
       case "a":
         // Hybrid source-mode <a> already contains its `[` / `](url)` marker
@@ -2181,6 +2203,55 @@
   // from an earlier section — and CommonMark preserves that: `19.` renders as
   // `<ol start="19">`. Renumbering from 1 on the way back to markdown silently
   // rewrote the document.
+  // A code block's text while its fences are shown in hybrid mode
+  // (` ```js\n…\n``` `): its language and its code, or `ok: false` once a
+  // fence has been taken apart, with the lines left over (fence lines
+  // dropped) for the paragraphs the block becomes.
+  function codeFenceParts(text) {
+    var open = text.match(/^(`{3,}|~{3,})([^\n]*)\n/);
+    if (open) {
+      var rest = text.slice(open[0].length);
+      // Text typed in front of the closing fence (the caret is put there by
+      // the arrow keys) is one more line of code: taken as breaking the
+      // fence, it had turned the whole block into paragraphs.
+      var close = rest.match(/(^|\n)([^\n]*?)(`{3,}|~{3,})[ \t]*\n?$/);
+      if (close && close[3].charAt(0) === open[1].charAt(0) && close[3].length >= open[1].length &&
+          !/[`~]$/.test(close[2])) {
+        var body = rest.slice(0, close.index) + (close[2] ? close[1] + close[2] : "");
+        return { ok: true, lang: open[2].trim(), body: body };
+      }
+    }
+    // A fence taken apart. Shown fences sit on lines of their own, the
+    // first line and the last: what is left of each stays as it is, plain
+    // text, so putting a backtick back makes the block again (see
+    // `_joinCodeFence`). Only what was deleted is gone.
+    var lines = text.split("\n");
+    var openLeft = lines.length ? lines.shift() : "";
+    var closeLeft = lines.length ? lines.pop() : "";
+    return { ok: false, lang: "", body: lines.join("\n"), open: openLeft, close: closeLeft };
+  }
+
+  // A line that is nothing but a fence, or what is left of one: backticks
+  // or tildes and a language word.
+  var FENCE_LINE_RE = /^ {0,3}([`~]+)([\w+#.-]*)[ \t]*$/;
+
+  // Such a line, as markdown text that stays text: a fence would open a
+  // code block.
+  function literalFenceLine(line) {
+    return line.replace(/([`~])/g, "\\$1");
+  }
+
+  // The fence for `body`: longer than any backtick run that starts one of
+  // its lines, or that line closed the block early.
+  function codeFenceFor(body) {
+    var longest = 2;
+    var runs = body.match(/^ {0,3}`{3,}/gm) || [];
+    for (var i = 0; i < runs.length; i++) {
+      longest = Math.max(longest, runs[i].replace(/ /g, "").length);
+    }
+    return new Array(longest + 2).join("`");
+  }
+
   function listStart(listNode) {
     var raw = listNode.getAttribute && listNode.getAttribute("start");
     var parsed = parseInt(raw, 10);
@@ -4273,6 +4344,8 @@
 
     _onVisualInput: function () {
       if (this._mode !== "visual" && this._mode !== "hybrid") return;
+      this._caretBackIntoABlock();
+      if (this._mode === "hybrid" && this._liveCodeFence()) return;
       this._dismissLinkPopover();
       // Lists left touching merge back into one. This is what makes a
       // divided list rejoin when the divider is deleted: 1-3, text, 1-3
@@ -4340,6 +4413,13 @@
 
       // Before anything else: undo/redo must win over every shortcut below.
       if (this._historyKeydown(e)) return;
+
+      if (/^Arrow(Up|Down|Left|Right)$/.test(e.key) && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        this._lastArrow = { key: e.key, at: Date.now() };
+      }
+
+      if (this._arrowIntoCodeBlock(e)) return;
+      if (this._codeBlockKeydown(e)) return;
 
       // A key that is about to change the text.
       var editKey = e.key || "";
@@ -9877,6 +9957,7 @@
             ) {
               self._updateToolbarState();
               self._updateSourceBlock();
+              self._syncCodeFences();
               self._caretOutOfHiddenMarker();
               self._sweepSyntaxDecorations();
             } else if (document.activeElement !== self._visualEl) {
@@ -10167,6 +10248,10 @@
         "mark",
         "a",
       ];
+      // A code block's <code> is the block, not inline code: given inline
+      // code's backticks, it kept them as text after its first lines were
+      // made paragraphs.
+      if (tag === "code" && node.parentNode && node.parentNode.nodeName === "PRE") return false;
       if (tags.indexOf(tag) !== -1) return true;
       if (node.classList && node.classList.contains("leaf-spoiler")) return true;
       return false;
@@ -15084,7 +15169,15 @@
 
       // Cursor moved to a different block; close out the old one first.
       if (this._sourceBlock && this._sourceBlock.isConnected) {
-        this._exitSourceMode(this._sourceBlock);
+        var leaving = this._sourceBlock;
+        var leftParent = leaving.parentNode;
+        var leftAt = Array.prototype.indexOf.call(leftParent.children, leaving);
+        this._exitSourceMode(leaving);
+        // A fence line left: with its partner, the blocks between are code.
+        if (leftParent === this._visualEl && leftAt >= 0) {
+          var left = leaving.isConnected ? leaving : leftParent.children[leftAt];
+          if (left && left.tagName === "P") this._joinCodeFence(left);
+        }
       }
       this._sourceBlock = null;
       this._lastSourceStateKey = null;
@@ -15723,6 +15816,10 @@
     _exitAllSourceMode: function () {
       if (this._sourceBlock && this._sourceBlock.isConnected) {
         this._exitSourceMode(this._sourceBlock);
+      }
+      if (this._visualEl) {
+        var fenced = this._visualEl.querySelectorAll("pre[data-leaf-fence]");
+        for (var fi = 0; fi < fenced.length; fi++) this._concealCodeFence(fenced[fi]);
       }
       this._sourceBlock = null;
       this._lastSourceStateKey = null;
@@ -17504,6 +17601,8 @@
       // A block already in source form holds markdown; a rendered one holds
       // content, whose syntax characters have to be escaped on the way out.
       var escaping = !noEscape && !(block.hasAttribute && block.hasAttribute("data-leaf-source"));
+      var fenceLineBlock = block.tagName === "P" &&
+        FENCE_LINE_RE.test((block.textContent || "").replace(/[\u200B\uFEFF]/g, ""));
       var codeDepth = 0;
       var linkDepth = 0;
 
@@ -17548,7 +17647,10 @@
               textPiece = textPiece.replace(/^[\n\r\t]+/, "");
             }
             var unescaped = textPiece;
-            if (escaping && codeDepth === 0) {
+            // A line that is only a fence, or what is left of one, is shown
+            // as typed: escaped, ``js read \`\`js, and a backtick put back
+            // made no fence.
+            if (escaping && codeDepth === 0 && !fenceLineBlock) {
               textPiece = escapeInlineMarkdown(
                 textPiece,
                 linkDepth > 0,
@@ -19568,6 +19670,15 @@
       var range = sel.getRangeAt(0);
       if (!root.contains(range.commonAncestorContainer)) return;
 
+      // Code blocks first: the code itself becomes paragraphs. Formatting
+      // inside them is nothing removeFormat can reach, and what it did do
+      // broke the block apart around the selected line.
+      if (this._clearCodeBlocks()) {
+        if (!sel.rangeCount) return;
+        range = sel.getRangeAt(0);
+        if (range.collapsed) return;
+      }
+
       var structured = false;
       var tasks = [];
       var held = root.querySelectorAll("li, table, pre");
@@ -20573,7 +20684,888 @@
       return true;
     },
 
+    // Firefox, deleting a selection that ran to the end of the document,
+    // left the caret in the editor itself beside a bare <br>, in no block:
+    // the next letters were typed outside any paragraph (in hybrid, above
+    // the first one). The caret goes back to where the selection began, the
+    // end of the block before it, and the stray break goes.
+    _caretBackIntoABlock: function () {
+      var root = this._visualEl;
+      var sel = window.getSelection();
+      if (!root || !sel || !sel.rangeCount || !sel.isCollapsed) return false;
+      if (sel.anchorNode !== root) return false;
+      var off = sel.anchorOffset;
+      var at = root.childNodes[off] || null;
+      var before = root.childNodes[off - 1] || null;
+      this._syntaxMutating = true;
+      try {
+        if (at && at.nodeName === "BR") {
+          root.removeChild(at);
+        } else if (before && before.nodeName === "BR") {
+          var gone = before;
+          before = before.previousSibling;
+          root.removeChild(gone);
+        }
+      } finally {
+        this._syntaxMutating = false;
+      }
+      var block = before && before.nodeType === 1 && before.getAttribute("contenteditable") !== "false" ? before : null;
+      if (block && /^(P|H[1-6]|BLOCKQUOTE|PRE|UL|OL)$/.test(block.tagName)) {
+        var target = block;
+        while (target.lastElementChild && /^(UL|OL|LI|BLOCKQUOTE)$/.test(target.tagName)) target = target.lastElementChild;
+        this._placeCaretAtEdge(target, true);
+        return true;
+      }
+      var p = document.createElement("p");
+      p.appendChild(document.createElement("br"));
+      this._syntaxMutating = true;
+      try {
+        root.insertBefore(p, root.childNodes[off] || null);
+      } finally {
+        this._syntaxMutating = false;
+      }
+      this._caretAt(p, 0);
+      return true;
+    },
+
+    // The code-block button over a selection of several lines: one code
+    // block of all of them, written as the markdown they are (the browser's
+    // formatBlock made only the last line code). A selection inside one
+    // block, or none, is left to the button's other paths.
+    _codeBlockFromSelection: function () {
+      var root = this._visualEl;
+      var sel = window.getSelection();
+      if (!root || !sel || !sel.rangeCount || sel.isCollapsed) return false;
+      var range = sel.getRangeAt(0);
+      if (!root.contains(range.startContainer) || !root.contains(range.endContainer)) return false;
+      var top = function (n) {
+        while (n && n.parentNode !== root) n = n.parentNode;
+        return n;
+      };
+      var first = top(range.startContainer);
+      var last = top(range.endContainer);
+      if (!first || !last) return false;
+      // A selection ending at the very start of a block does not take it,
+      // nor one starting at the very end of one (Shift+Down from the end of
+      // the line above): it came along as an empty first line of code.
+      if (first !== last && this._textOffsetWithin(last, range.endContainer, range.endOffset) === 0) {
+        last = last.previousElementSibling || last;
+      }
+      if (first !== last) {
+        var firstText = (first.textContent || "").replace(/[\u200B\uFEFF]/g, "");
+        var startAt = this._textOffsetWithin(first, range.startContainer, range.startOffset);
+        if (firstText.length && startAt >= firstText.length) {
+          first = first.nextElementSibling || first;
+          if (first === last) {
+            // One block left: the button's own path makes it code, from a
+            // selection that no longer reaches into the line above.
+            var only = document.createRange();
+            only.setStart(first, 0);
+            only.setEnd(range.endContainer, range.endOffset);
+            sel.removeAllRanges();
+            sel.addRange(only);
+            range = only;
+          }
+        }
+      }
+      var several = first !== last;
+      if (!several && /^(UL|OL)$/.test(first.tagName)) {
+        var touched = 0;
+        var items = first.querySelectorAll("li");
+        for (var t = 0; t < items.length; t++) {
+          try { if (range.intersectsNode(items[t])) touched++; } catch (_e) { /* not in range */ }
+        }
+        several = touched > 1;
+      }
+      if (!several) return false;
+      if (first.compareDocumentPosition(last) & Node.DOCUMENT_POSITION_PRECEDING) {
+        var swap = first; first = last; last = swap;
+      }
+
+      // Rendered first: a hybrid line open as source would be read as its
+      // own source text. By position, as the render replaces elements.
+      var kids = Array.prototype.slice.call(root.children);
+      var from = kids.indexOf(first);
+      var to = kids.indexOf(last);
+      this._historyCaptureNow("code-block");
+      this._exitAllSourceMode();
+      kids = Array.prototype.slice.call(root.children);
+      var blocks = kids.slice(from, to + 1);
+      if (!blocks.length) return false;
+
+      // A line each, as they are on the page: markdown's blank line between
+      // two paragraphs is not one the writer typed (an empty line they did
+      // type is an empty paragraph, and stays an empty line).
+      var body = blocks.map(function (bl) {
+        if (bl.tagName === "P" && !(bl.textContent || "").replace(/[\s\u200B\uFEFF]/g, "") &&
+            !bl.querySelector("img, video, iframe")) {
+          return "";
+        }
+        return htmlToMarkdown(bl.outerHTML).replace(/^\n+|\n+$/g, "");
+      }).join("\n");
+      // Empty lines at its edges are no part of the code (an empty line
+      // above a list came along as an empty first line).
+      body = body.replace(/^(\s*\n)+/, "").replace(/(\n\s*)+$/, "");
+      var pre = document.createElement("pre");
+      var code = document.createElement("code");
+      code.textContent = body.replace(/\n+$/, "") + "\n";
+      pre.appendChild(code);
+      this._syntaxMutating = true;
+      try {
+        root.insertBefore(pre, blocks[0]);
+        for (var i = 0; i < blocks.length; i++) root.removeChild(blocks[i]);
+      } finally {
+        this._syntaxMutating = false;
+      }
+      var end = this._pointAtTextOffset(code, code.textContent.length - 1);
+      this._caretAt(end[0], end[1]);
+      this._debouncedPushVisualChange();
+      return true;
+    },
+
+    // -- Code blocks --------------------------------------------------------
+
+    _codeOf: function (pre) {
+      for (var c = pre.firstElementChild; c; c = c.nextElementSibling) {
+        if (c.tagName === "CODE") return c;
+      }
+      return pre;
+    },
+
+    _codeLang: function (pre) {
+      var lang = pre.getAttribute("data-language") || "";
+      if (lang) return lang;
+      var m = (this._codeOf(pre).className || "").match(/language-(\S+)/);
+      return m ? m[1] : "";
+    },
+
+    // The code's lines, without the newline that closes it (and without the
+    // fences while they are shown).
+    _codeBlockLines: function (pre) {
+      var text = this._codeOf(pre).textContent || "";
+      if (pre.hasAttribute("data-leaf-fence")) text = codeFenceParts(text).body;
+      return text.replace(/\n$/, "").split("\n");
+    },
+
+    // Characters into `el` up to (node, offset).
+    _textOffsetWithin: function (el, node, offset) {
+      var r = document.createRange();
+      r.selectNodeContents(el);
+      try {
+        r.setEnd(node, offset);
+      } catch (_e) {
+        return 0;
+      }
+      return r.toString().length;
+    },
+
+    // The (node, offset) `n` characters into `el`. Where two text nodes
+    // meet, the later one: in a code block whose fences are shown, the end
+    // of the opening fence is the same offset as the start of the code, and
+    // text typed there belongs to the code.
+    _pointAtTextOffset: function (el, n) {
+      var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      var last = null;
+      for (var t = walker.nextNode(); t; t = walker.nextNode()) {
+        var len = t.nodeValue.length;
+        if (n < len) return [t, n];
+        if (n === len) {
+          var next = walker.nextNode();
+          if (next) return [next, 0];
+          return [t, n];
+        }
+        n -= len;
+        last = t;
+      }
+      if (last) return [last, last.nodeValue.length];
+      return [el, el.childNodes.length];
+    },
+
+    _caretAt: function (node, offset) {
+      var r = document.createRange();
+      r.setStart(node, offset);
+      r.collapse(true);
+      var sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(r);
+    },
+
+    // Lines `from`..`to` of code block `pre` become paragraphs, one per line;
+    // the lines around them stay code, in a block of their own on each side.
+    // Returns the paragraphs. This is how a code block is undone: by the
+    // Remove Formatting button, by Backspace at its start, by its button.
+    _codeLinesToParagraphs: function (pre, from, to, left) {
+      if (!pre || !pre.parentNode) return [];
+      var lines = this._codeBlockLines(pre);
+      from = Math.max(0, from);
+      to = Math.min(lines.length - 1, to);
+      if (to < from) return [];
+      var lang = this._codeLang(pre);
+      var self = this;
+      var codeBlock = function (part) {
+        var b = document.createElement("pre");
+        if (pre.getAttribute("data-language")) b.setAttribute("data-language", lang);
+        var c = document.createElement("code");
+        if (lang) c.className = "language-" + lang;
+        c.textContent = part.join("\n") + "\n";
+        b.appendChild(c);
+        return b;
+      };
+      var parent = pre.parentNode;
+      var paras = [];
+      var group = [];
+      var textLine = function (line) {
+        var para = document.createElement("p");
+        if (line === "") para.appendChild(document.createElement("br"));
+        else para.textContent = line;
+        parent.insertBefore(para, pre);
+        group.push(para);
+        return para;
+      };
+      var openLeft = left && left.open && left.open.trim() ? left.open : "";
+      var closeLeft = left && left.close && left.close.trim() ? left.close : "";
+      this._syntaxMutating = true;
+      try {
+        if (from > 0) parent.insertBefore(codeBlock(lines.slice(0, from)), pre);
+        if (openLeft) textLine(openLeft);
+        for (var i = from; i <= to; i++) paras.push(textLine(lines[i]));
+        if (closeLeft) textLine(closeLeft);
+        if (to < lines.length - 1) parent.insertBefore(codeBlock(lines.slice(to + 1)), pre);
+        parent.removeChild(pre);
+      } finally {
+        this._syntaxMutating = false;
+      }
+      if (this._fencePre === pre) this._fencePre = null;
+      this._forgetSourceBlock(pre);
+      self._hideCodeTools && self._hideCodeTools();
+
+      // The lines are put in as they are, then read as markdown once the
+      // server has rendered them: code that was a list is a list again, not
+      // text that looks like one and saves as `1\. one`.
+      // What is left of the fences is text and stays as it is (the caret
+      // may well be on it): only the code's lines are rendered.
+      this._renderAsMarkdown(paras.slice(), lines.slice(from, to + 1).join("\n"));
+      this._fenceLeftovers = {
+        open: openLeft ? group[0] : null,
+        close: closeLeft ? group[group.length - 1] : null,
+        lines: paras.slice(),
+      };
+      return paras;
+    },
+
+    // Blocks `group` (in a row) replaced by `markdown` rendered, once the
+    // server's html comes. Not if they were changed or moved meanwhile.
+    _renderAsMarkdown: function (group, markdown) {
+      if (!group.length || !markdown.trim() || !this.pushEventTo) return;
+      var self = this;
+      var texts = group.map(function (b) { return b.textContent; });
+      this.pushEventTo(this.el, "render_paste", { text: markdown }, function (reply) {
+        var html = reply && reply.html;
+        if (!html || !self._visualEl) return;
+        for (var g = 0; g < group.length; g++) {
+          if (!group[g].isConnected || group[g].textContent !== texts[g]) return;
+          if (g && group[g].previousElementSibling !== group[g - 1]) return;
+        }
+        var container = document.createElement("div");
+        container.innerHTML = html;
+        self._normalizeRenderedHtml(container);
+        var nodes = Array.prototype.slice.call(container.childNodes).filter(function (n) {
+          return n.nodeType === 1;
+        });
+        if (!nodes.length) return;
+        var sel = window.getSelection();
+        var caretIn = false;
+        var atStart = false;
+        if (sel && sel.rangeCount) {
+          for (g = 0; g < group.length; g++) {
+            if (group[g].contains(sel.anchorNode)) caretIn = true;
+          }
+          if (caretIn && sel.isCollapsed && group[0].contains(sel.anchorNode)) {
+            atStart = self._textOffsetWithin(group[0], sel.anchorNode, sel.anchorOffset) === 0;
+          }
+        }
+        var parent = group[0].parentNode;
+        self._syntaxMutating = true;
+        try {
+          for (var n = 0; n < nodes.length; n++) parent.insertBefore(nodes[n], group[0]);
+          for (g = 0; g < group.length; g++) parent.removeChild(group[g]);
+        } finally {
+          self._syntaxMutating = false;
+        }
+        if (self._sourceBlock && !self._sourceBlock.isConnected) {
+          self._sourceBlock = null;
+          self._lastSourceStateKey = null;
+        }
+        self._ensureListItemPlaceholders(self._visualEl);
+        if (caretIn) {
+          if (atStart) self._placeCaretAtEdge(nodes[0], false);
+          else self._placeCaretAtEdge(nodes[nodes.length - 1], true);
+        }
+        self._debouncedPushVisualChange();
+      });
+    },
+
+    // Hybrid, as it is typed: a fence taken apart ends the code block at
+    // once, and a fence line that pairs up again makes it, the caret staying
+    // where it is on the fence line. (Both waited for the caret to leave,
+    // so nothing seemed to happen.) Returns true if the blocks changed.
+    _liveCodeFence: function () {
+      var root = this._visualEl;
+      var sel = window.getSelection();
+      if (!root || !sel || !sel.rangeCount || !sel.isCollapsed) return false;
+      var node = sel.anchorNode;
+      var el = node && (node.nodeType === 1 ? node : node.parentElement);
+      if (!el || !root.contains(el)) return false;
+
+      // Broken while the caret is in it.
+      var pre = el.closest("pre[data-leaf-fence]");
+      if (pre) {
+        var code = this._codeOf(pre);
+        var text = code.textContent || "";
+        var parts = codeFenceParts(text);
+        if (parts.ok) return false;
+        var o = this._textOffsetWithin(code, node, sel.anchorOffset);
+        var lineNo = text.slice(0, o).split("\n").length - 1;
+        var col = o - (text.lastIndexOf("\n", o - 1) + 1);
+        var lastNo = text.split("\n").length - 1;
+        this._historyCaptureNow("code-fence");
+        this._concealCodeFence(pre);
+        var left = this._fenceLeftovers || {};
+        this._fenceLeftovers = null;
+        // On what is left of the fence it was on; a fence line deleted
+        // whole leaves the caret at the code's start (or end) instead.
+        var lines = left.lines || [];
+        var target = lineNo === 0 ? left.open : lineNo === lastNo ? left.close : lines[lineNo - 1];
+        if (!target) {
+          target = lineNo === 0 ? lines[0] : lines[lines.length - 1];
+          col = lineNo === 0 ? 0 : Infinity;
+        }
+        if (target && target.isConnected) {
+          var t = target.firstChild;
+          if (t && t.nodeType === 3) this._caretAt(t, Math.min(col, t.nodeValue.length));
+          else this._caretAt(target, 0);
+        }
+        this._updateSourceBlock();
+        return true;
+      }
+
+      // A fence line (open as source) that pairs up again.
+      var p = el.closest("p");
+      if (!p || p.parentNode !== root) return false;
+      var raw = (p.textContent || "").replace(/[\u200B\uFEFF]/g, "");
+      var m = raw.match(FENCE_LINE_RE);
+      if (!m || m[1].length < 3) return false;
+      var pcol = this._textOffsetWithin(p, node, sel.anchorOffset);
+      var made = this._joinCodeFence(p, true);
+      if (!made) return false;
+      if (this._sourceBlock && !this._sourceBlock.isConnected) {
+        this._sourceBlock = null;
+        this._lastSourceStateKey = null;
+        this._activeMatchKey = null;
+      }
+      var wasOpen = made.side === "open";
+      this._caretAt(made.pre, 0);
+      this._revealCodeFence(made.pre);
+      var fences = made.pre.querySelectorAll(".leaf-code-fence");
+      var fence = wasOpen ? fences[0] : fences[fences.length - 1];
+      if (fence && fence.firstChild) {
+        var ft = fence.firstChild;
+        var lead = wasOpen ? 0 : (ft.nodeValue.charAt(0) === "\n" ? 1 : 0);
+        this._caretAt(ft, Math.min(lead + pcol, ft.nodeValue.length - (wasOpen ? 1 : 0)));
+      }
+      return true;
+    },
+
+    // A paragraph that is a fence line, left when its caret goes, with its
+    // partner (an opening one above a closing one): the blocks between them
+    // are code again, the markdown they are written as. This is how a
+    // fence taken apart is put back: type the backtick back and move on.
+    _joinCodeFence: function (p, live) {
+      var root = this._visualEl;
+      if (!root || !p || !p.isConnected || p.parentNode !== root || p.tagName !== "P") return false;
+      var fenceOf = function (el) {
+        if (!el || el.tagName !== "P") return null;
+        var m = (el.textContent || "").replace(/[\u200B\uFEFF]/g, "").match(FENCE_LINE_RE);
+        if (!m || m[1].length < 3 || !/^(`+|~+)$/.test(m[1])) return null;
+        return { ch: m[1].charAt(0), len: m[1].length, info: m[2] };
+      };
+      var me = fenceOf(p);
+      if (!me) return false;
+      var open = null;
+      var close = null;
+      var sib;
+      if (!me.info) {
+        // A bare fence closes the nearest opening one above it.
+        for (sib = p.previousElementSibling; sib; sib = sib.previousElementSibling) {
+          var f = fenceOf(sib);
+          if (f && f.ch === me.ch && f.len <= me.len) { open = sib; close = p; break; }
+        }
+      }
+      if (!open) {
+        for (sib = p.nextElementSibling; sib; sib = sib.nextElementSibling) {
+          var g = fenceOf(sib);
+          if (g && !g.info && g.ch === me.ch && g.len >= me.len) { open = p; close = sib; break; }
+        }
+      }
+      if (!open || !close) return false;
+      var sel = window.getSelection();
+      var between = [];
+      for (sib = open.nextElementSibling; sib && sib !== close; sib = sib.nextElementSibling) between.push(sib);
+      var span = [open].concat(between, [close]);
+      // Live (typed on `p`): the caret is on `p` itself, which is taken in.
+      // Otherwise the caret must be outside all of it.
+      var k;
+      if (sel && sel.rangeCount) {
+        for (k = 0; k < span.length; k++) {
+          if (live && span[k] === p) continue;
+          if (span[k].contains(sel.anchorNode) || span[k].contains(sel.focusNode)) return false;
+          if (span[k].hasAttribute && span[k].hasAttribute("data-leaf-source")) return false;
+        }
+      }
+      var html = between.map(function (b) { return b.outerHTML; }).join("");
+      var body = between.length ? htmlToMarkdown(html) : "";
+      var info = fenceOf(open).info;
+      var pre = document.createElement("pre");
+      if (info) pre.setAttribute("data-language", info);
+      var code = document.createElement("code");
+      if (info) code.className = "language-" + info;
+      code.textContent = body.replace(/\n+$/, "") + "\n";
+      pre.appendChild(code);
+      this._syntaxMutating = true;
+      try {
+        root.insertBefore(pre, open);
+        for (k = 0; k < span.length; k++) root.removeChild(span[k]);
+      } finally {
+        this._syntaxMutating = false;
+      }
+      this._debouncedPushVisualChange();
+      return { pre: pre, side: p === open ? "open" : "close" };
+    },
+
+    // Code blocks the selection touches become paragraphs: every line of
+    // one the caret is in, the selected lines of one the selection crosses.
+    // The selection is kept on the same text. Returns true if any changed.
+    _clearCodeBlocks: function () {
+      var root = this._visualEl;
+      var sel = window.getSelection();
+      if (!root || !sel.rangeCount) return false;
+      var range = sel.getRangeAt(0);
+      var pres = root.querySelectorAll("pre");
+      var hits = [];
+      for (var i = 0; i < pres.length; i++) {
+        var touched = false;
+        try { touched = range.intersectsNode(pres[i]); } catch (_e) { touched = false; }
+        if (touched) hits.push(pres[i]);
+      }
+      if (!hits.length) return false;
+
+      var ends = [
+        { node: range.startContainer, offset: range.startOffset },
+        { node: range.endContainer, offset: range.endOffset },
+      ];
+      var collapsed = range.collapsed;
+      for (var h = 0; h < hits.length; h++) {
+        var pre = hits[h];
+        var code = this._codeOf(pre);
+        var lineCount = this._codeBlockLines(pre).length;
+        var from = 0;
+        var to = lineCount - 1;
+        var at = [];
+        // Shown fences are not code: offsets are counted from after the
+        // opening one, and only for a fence that is still whole.
+        var skip = 0;
+        var bodyText = code.textContent || "";
+        if (pre.hasAttribute("data-leaf-fence")) {
+          var fparts = codeFenceParts(bodyText);
+          var openEl = code.querySelector(".leaf-code-fence");
+          if (!fparts.ok || !openEl) skip = -1;
+          else {
+            skip = openEl.textContent.length;
+            bodyText = fparts.body;
+          }
+        }
+        for (var k = 0; k < 2; k++) {
+          var e = ends[k];
+          if (!pre.contains(e.node) || skip < 0) continue;
+          var o = this._textOffsetWithin(code, e.node, e.offset) - skip;
+          o = Math.max(0, Math.min(o, bodyText.replace(/\n$/, "").length));
+          var line = bodyText.slice(0, o).split("\n").length - 1;
+          at[k] = { line: Math.min(line, lineCount - 1), col: o - (bodyText.lastIndexOf("\n", o - 1) + 1) };
+        }
+        if (!collapsed) {
+          if (at[0]) from = at[0].line;
+          if (at[1]) to = Math.min(to, at[1].line);
+        }
+        var paras = this._codeLinesToParagraphs(pre, from, to);
+        for (k = 0; k < 2; k++) {
+          var p = at[k] && paras[at[k].line - from];
+          if (!p) {
+            if (pre.contains(ends[k].node) && paras.length) {
+              p = k === 0 ? paras[0] : paras[paras.length - 1];
+              ends[k] = p.firstChild && p.firstChild.nodeType === 3
+                ? { node: p.firstChild, offset: k === 0 ? 0 : p.firstChild.nodeValue.length }
+                : { node: p, offset: 0 };
+            }
+            continue;
+          }
+          ends[k] = p.firstChild && p.firstChild.nodeType === 3
+            ? { node: p.firstChild, offset: Math.min(at[k].col, p.firstChild.nodeValue.length) }
+            : { node: p, offset: 0 };
+        }
+      }
+      var r = document.createRange();
+      try {
+        r.setStart(ends[0].node, ends[0].offset);
+        if (collapsed) r.collapse(true);
+        else r.setEnd(ends[1].node, ends[1].offset);
+        sel.removeAllRanges();
+        sel.addRange(r);
+      } catch (_e) { /* the caret stays where the browser put it */ }
+      this._debouncedPushVisualChange();
+      return true;
+    },
+
+    // Hybrid mode shows a code block's fences while the caret is in it,
+    // as it shows `# ` on a heading: ```` ```js ```` above the code, ```` ``` ````
+    // below. Without them a block had nothing to delete, and nothing short
+    // of the markdown view could make its code plain text again. Changing
+    // the opening line changes the language; taking a fence apart makes the
+    // code paragraphs once the caret leaves.
+    _revealCodeFence: function (pre) {
+      if (!pre || pre.hasAttribute("data-leaf-fence")) return;
+      var code = this._codeOf(pre);
+      var sel = window.getSelection();
+      var caret = null;
+      if (sel.rangeCount && sel.isCollapsed && code.contains(sel.anchorNode)) {
+        caret = this._textOffsetWithin(code, sel.anchorNode, sel.anchorOffset);
+      }
+      var text = code.textContent || "";
+      var lang = this._codeLang(pre);
+      var body = text.replace(/\n$/, "");
+      var fence = codeFenceFor(body);
+      var open = document.createElement("span");
+      open.className = "leaf-source-marker leaf-code-fence";
+      open.textContent = fence + lang + "\n";
+      var close = document.createElement("span");
+      close.className = "leaf-source-marker leaf-code-fence";
+      close.textContent = (/\n$/.test(text) || text === "" ? "" : "\n") + fence;
+      this._syntaxMutating = true;
+      try {
+        code.insertBefore(open, code.firstChild);
+        code.appendChild(close);
+        pre.setAttribute("data-leaf-fence", "");
+      } finally {
+        this._syntaxMutating = false;
+      }
+      this._fencePre = pre;
+      // Arrived by an arrow key: at the fence on the side it came from, as
+      // with any other marker. ArrowDown used to land the caret on the code
+      // (or at its far end), past the fence it had just crossed.
+      var arrow = this._lastArrow;
+      this._lastArrow = null;
+      if (caret !== null && arrow && Date.now() - arrow.at < 600) {
+        if (arrow.key === "ArrowDown" || arrow.key === "ArrowRight") {
+          this._caretAt(open.firstChild, 0);
+        } else {
+          this._caretAt(close.firstChild, close.firstChild.nodeValue.length);
+        }
+        return;
+      }
+      if (caret !== null) {
+        var at = this._pointAtTextOffset(code, caret + open.textContent.length);
+        // Not inside the opening fence's text: the caret was in the code.
+        if (open.contains(at[0])) {
+          var after = open.nextSibling;
+          at = after && after.nodeType === 3
+            ? [after, 0]
+            : [code, Array.prototype.indexOf.call(code.childNodes, open) + 1];
+        }
+        this._caretAt(at[0], at[1]);
+      }
+    },
+
+    _concealCodeFence: function (pre) {
+      if (this._fencePre === pre) this._fencePre = null;
+      if (!pre || !pre.isConnected || !pre.hasAttribute("data-leaf-fence")) return;
+      var code = this._codeOf(pre);
+      var parts = codeFenceParts(code.textContent || "");
+      if (!parts.ok) {
+        // A fence taken apart: the block stops being code. What is left of
+        // the fences stays as text; the code is read as markdown.
+        var lines = parts.body.split("\n");
+        this._syntaxMutating = true;
+        try {
+          code.textContent = lines.join("\n") + "\n";
+          pre.removeAttribute("data-leaf-fence");
+        } finally {
+          this._syntaxMutating = false;
+        }
+        this._codeLinesToParagraphs(pre, 0, lines.length - 1, { open: parts.open, close: parts.close });
+        this._debouncedPushVisualChange();
+        return;
+      }
+      // The whole line after the fence is kept (it is written back as it
+      // is): only its first word names the language, but a line of code
+      // joined onto the fence must not lose what followed that word.
+      var info = parts.lang;
+      var lang = info.split(/\s+/)[0] || "";
+      this._syntaxMutating = true;
+      try {
+        code.textContent = parts.body.replace(/\n$/, "") + "\n";
+        if (code !== pre) {
+          code.className = (code.className || "").replace(/\blanguage-\S+/g, "").trim();
+          if (lang) code.className = (code.className + " language-" + lang).trim();
+          if (!code.className) code.removeAttribute("class");
+        }
+        if (info) pre.setAttribute("data-language", info);
+        else pre.removeAttribute("data-language");
+        pre.removeAttribute("data-leaf-fence");
+      } finally {
+        this._syntaxMutating = false;
+      }
+    },
+
+    // Called on every caret move in hybrid mode: fences follow the caret.
+    _syncCodeFences: function () {
+      var root = this._visualEl;
+      if (!root) return;
+      var pre = null;
+      if (this._mode === "hybrid") {
+        var sel = window.getSelection();
+        if (sel.rangeCount && root.contains(sel.anchorNode)) {
+          var el = sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement;
+          pre = el && el.closest("pre");
+          if (pre && !root.contains(pre)) pre = null;
+          // A selection is left alone: revealing would move what it covers.
+          if (pre && !sel.isCollapsed && !pre.hasAttribute("data-leaf-fence")) pre = null;
+        }
+      }
+      var shown = root.querySelectorAll("pre[data-leaf-fence]");
+      for (var i = 0; i < shown.length; i++) {
+        if (shown[i] !== pre) this._concealCodeFence(shown[i]);
+      }
+      if (pre && pre.isConnected) this._revealCodeFence(pre);
+    },
+
+    // ArrowUp / ArrowDown from the line next to a code block, into it. Chrome
+    // jumps over a block that scrolls sideways (a code block does), so
+    // ArrowUp from the line below one went on to the line above it.
+    _arrowIntoCodeBlock: function (e) {
+      if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return false;
+      if (e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return false;
+      if (this._mode !== "visual" && this._mode !== "hybrid") return false;
+      var root = this._visualEl;
+      var sel = window.getSelection();
+      if (!root || !sel || !sel.rangeCount || !sel.isCollapsed) return false;
+      var node = sel.anchorNode;
+      var el = node && (node.nodeType === 1 ? node : node.parentElement);
+      if (!el || !root.contains(el) || el.closest("pre")) return false;
+      var block = el;
+      while (block && block.parentNode !== root) block = block.parentNode;
+      if (!block) return false;
+      var up = e.key === "ArrowUp";
+      var pre = up ? block.previousElementSibling : block.nextElementSibling;
+      if (!pre || pre.tagName !== "PRE") return false;
+      // Only from the block's first line (up) or last line (down).
+      var caretRange = sel.getRangeAt(0);
+      var caret = caretRange.getClientRects ? caretRange.getClientRects() : [];
+      var box = block.getBoundingClientRect();
+      if (caret.length && box.height) {
+        var line = parseFloat(window.getComputedStyle(block).lineHeight) || 20;
+        var r = caret[0];
+        if (up && r.top - box.top > line * 0.8) return false;
+        if (!up && box.bottom - r.bottom > line * 0.8) return false;
+      }
+      e.preventDefault();
+      var code = this._codeOf(pre);
+      var text = code.textContent || "";
+      var at = up ? text.replace(/\n$/, "").length : 0;
+      var pt = this._pointAtTextOffset(code, at);
+      this._caretAt(pt[0], pt[1]);
+      return true;
+    },
+
+    // Keys inside a code block. Code is text: Enter is a new line in it (it
+    // used to leave the block, taken for inline code), Tab indents. The
+    // block is left by Enter on an empty last line, or by the arrows at its
+    // ends when nothing is beyond it; Backspace at its very start makes the
+    // code paragraphs.
+    _codeBlockKeydown: function (e) {
+      if (this._mode !== "visual" && this._mode !== "hybrid") return false;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return false;
+      var key = e.key;
+      if (!/^(Enter|Backspace|Tab|ArrowDown|ArrowRight|ArrowUp|ArrowLeft)$/.test(key)) return false;
+      var sel = window.getSelection();
+      if (!sel || !sel.rangeCount || !this._visualEl) return false;
+      var anchor = sel.anchorNode;
+      var el = anchor && (anchor.nodeType === 1 ? anchor : anchor.parentElement);
+      var pre = el && el.closest("pre");
+      if (!pre || !this._visualEl.contains(pre)) return false;
+      var range = sel.getRangeAt(0);
+      if (!pre.contains(range.endContainer) || !pre.contains(range.startContainer)) return false;
+      var code = this._codeOf(pre);
+      var fenced = pre.hasAttribute("data-leaf-fence");
+      var self = this;
+      var text = code.textContent || "";
+      var o = this._textOffsetWithin(code, range.startContainer, range.startOffset);
+      var oEnd = this._textOffsetWithin(code, range.endContainer, range.endOffset);
+      var lineStart = text.lastIndexOf("\n", o - 1) + 1;
+      var lineEnd = text.indexOf("\n", o);
+      if (lineEnd < 0) lineEnd = text.length;
+      var rest = text.slice(lineEnd);
+      var onLastLine = fenced ? rest === "" : /^\n?$/.test(rest);
+      var empty = !this._codeBlockLines(pre).join("").trim();
+      var changed = function (reason) {
+        self._historyCaptureNow(reason);
+        self._debouncedPushVisualChange();
+      };
+      var paragraphBeside = function (after) {
+        var p = document.createElement("p");
+        p.appendChild(document.createElement("br"));
+        pre.parentNode.insertBefore(p, after ? pre.nextSibling : pre);
+        self._caretAt(p, 0);
+        return p;
+      };
+      var deleteText = function (a, b) {
+        if (b <= a) return;
+        var r = document.createRange();
+        var s0 = self._pointAtTextOffset(code, a);
+        var s1 = self._pointAtTextOffset(code, b);
+        r.setStart(s0[0], s0[1]);
+        r.setEnd(s1[0], s1[1]);
+        r.deleteContents();
+      };
+      var insertText = function (at, str) {
+        var pt = self._pointAtTextOffset(code, at);
+        if (pt[0].nodeType === 3) {
+          pt[0].insertData(pt[1], str);
+        } else {
+          var t = document.createTextNode(str);
+          pt[0].insertBefore(t, pt[0].childNodes[pt[1]] || null);
+        }
+      };
+      var caretTo = function (at) {
+        var pt = self._pointAtTextOffset(code, at);
+        self._caretAt(pt[0], pt[1]);
+      };
+
+      if (key === "Enter") {
+        e.preventDefault();
+        self._historyCaptureNow("code-enter");
+        if (empty && !fenced) {
+          var made = this._codeLinesToParagraphs(pre, 0, 0);
+          if (made[0]) this._caretAt(made[0], 0);
+          changed("code-enter");
+          return true;
+        }
+        var lineIsEmpty = range.collapsed && lineStart === lineEnd;
+        var lastBodyLine = fenced ? /^\n[`~]{3,}[ \t]*$/.test(rest) : onLastLine;
+        if (lineIsEmpty && lastBodyLine && lineStart > 0 && !e.shiftKey) {
+          deleteText(lineStart - 1, lineEnd);
+          if (!fenced && !/\n$/.test(code.textContent)) insertText(code.textContent.length, "\n");
+          paragraphBeside(true);
+          changed("code-enter");
+          return true;
+        }
+        deleteText(o, oEnd);
+        var atEnd = !fenced && o >= code.textContent.replace(/\n$/, "").length && !/\n$/.test(code.textContent.slice(o));
+        insertText(o, atEnd ? "\n\n" : "\n");
+        caretTo(o + 1);
+        changed("code-enter");
+        return true;
+      }
+
+      if (key === "Backspace") {
+        if (!range.collapsed) return false;
+        // At the code's start: before everything, or (fences shown) right
+        // after the opening one, where it used to join the first line of
+        // code onto the fence.
+        var openFence = fenced ? code.querySelector(".leaf-code-fence") : null;
+        var codeStart = openFence && codeFenceParts(text).ok ? openFence.textContent.length : 0;
+        if (o !== 0 && o !== codeStart) return false;
+        e.preventDefault();
+        // An empty first line goes, and only it: the whole block was made
+        // text, where the line was all that was meant.
+        var bodyLines = this._codeBlockLines(pre);
+        if (bodyLines.length > 1 && bodyLines[0] === "" && (o === codeStart || !fenced)) {
+          self._historyCaptureNow("code-line");
+          deleteText(o, o + 1);
+          caretTo(o);
+          changed("code-line");
+          return true;
+        }
+        self._historyCaptureNow("code-unformat");
+        var paras = this._codeLinesToParagraphs(pre, 0, this._codeBlockLines(pre).length - 1);
+        if (paras[0]) this._caretAt(paras[0].firstChild && paras[0].firstChild.nodeType === 3 ? paras[0].firstChild : paras[0], 0);
+        changed("code-unformat");
+        return true;
+      }
+
+      if (key === "Tab") {
+        e.preventDefault();
+        self._historyCaptureNow("code-indent");
+        var firstLine = text.slice(0, o).split("\n").length - 1;
+        var lastLine = text.slice(0, oEnd).split("\n").length - 1;
+        if (!e.shiftKey && range.collapsed) {
+          insertText(o, "  ");
+          caretTo(o + 2);
+          changed("code-indent");
+          return true;
+        }
+        var starts = [];
+        var pos = 0;
+        var all = text.split("\n");
+        for (var li = 0; li < all.length; li++) {
+          if (li >= firstLine && li <= lastLine) starts.push(pos);
+          pos += all[li].length + 1;
+        }
+        var shiftA = 0;
+        var shiftB = 0;
+        for (var si = starts.length - 1; si >= 0; si--) {
+          var st = starts[si];
+          if (e.shiftKey) {
+            var lead = (code.textContent.slice(st).match(/^ {1,2}/) || [""])[0].length;
+            deleteText(st, st + lead);
+            if (si === 0) shiftA = -Math.min(lead, o - st);
+            shiftB -= lead;
+          } else {
+            insertText(st, "  ");
+            if (si === 0) shiftA = 2;
+            shiftB += 2;
+          }
+        }
+        var r2 = document.createRange();
+        var a0 = this._pointAtTextOffset(code, Math.max(0, o + shiftA));
+        var a1 = this._pointAtTextOffset(code, Math.max(0, oEnd + shiftB));
+        r2.setStart(a0[0], a0[1]);
+        r2.setEnd(a1[0], a1[1]);
+        sel.removeAllRanges();
+        sel.addRange(r2);
+        changed("code-indent");
+        return true;
+      }
+
+      if (!range.collapsed || e.shiftKey) return false;
+      var bodyEnd = fenced ? text.length : text.replace(/\n$/, "").length;
+      if ((key === "ArrowDown" && onLastLine) || (key === "ArrowRight" && o >= bodyEnd)) {
+        if (pre.nextElementSibling || pre.parentNode !== this._visualEl) return false;
+        e.preventDefault();
+        paragraphBeside(true);
+        changed("code-leave");
+        return true;
+      }
+      if ((key === "ArrowUp" && lineStart === 0) || (key === "ArrowLeft" && o === 0)) {
+        if (pre.previousElementSibling || pre.parentNode !== this._visualEl) return false;
+        e.preventDefault();
+        paragraphBeside(false);
+        changed("code-leave");
+        return true;
+      }
+      return false;
+    },
+
     _insertCodeBlock: function () {
+      if (this._codeBlockFromSelection()) return;
       // formatBlock inside a list item converts only the item's text and
       // strands the item chrome (e.g. a task checkbox) in the list.
       // Convert the whole item instead: move its text into a <pre> placed
@@ -20609,18 +21601,8 @@
       // per line.
       var inPre = block && block.closest ? block.closest("pre") : null;
       if (inPre && this._visualEl.contains(inPre) && inPre.parentNode) {
-        var lines = (inPre.textContent || "").replace(/\n$/, "").split("\n");
-        var firstP = null;
-        for (var li = 0; li < lines.length; li++) {
-          var para = document.createElement("p");
-          if (lines[li] === "") para.appendChild(document.createElement("br"));
-          else para.textContent = lines[li];
-          inPre.parentNode.insertBefore(para, inPre);
-          if (!firstP) firstP = para;
-        }
-        inPre.parentNode.removeChild(inPre);
-        this._forgetSourceBlock(inPre);
-        if (firstP) this._placeCaretIn(firstP);
+        var paras = this._codeLinesToParagraphs(inPre, 0, this._codeBlockLines(inPre).length - 1);
+        if (paras[0]) this._placeCaretIn(paras[0]);
         this._debouncedPushVisualChange();
         return;
       }
@@ -27612,17 +28594,28 @@
         // _codeToolsPre is cleared when the pointer leaves the block —
         // capture the target <pre> now, before the popover opens.
         var pre = self._codeToolsPre;
-        var cur = pre.getAttribute("data-language") || "";
+        // Shown fences hold the language as text: the block is closed first.
+        self._concealCodeFence(pre);
+        if (!pre.isConnected) return;
+        var cur = self._codeLang(pre);
         self._openTextPrompt({
           label: tr("Code language"),
           value: cur,
           placeholder: "e.g. javascript",
           anchor: label,
           onSubmit: function (lang) {
-            lang = lang.trim();
+            lang = lang.trim().split(/\s+/)[0] || "";
+            if (!pre.isConnected) return;
+            self._concealCodeFence(pre);
             if (!pre.isConnected) return;
             if (lang) pre.setAttribute("data-language", lang);
             else pre.removeAttribute("data-language");
+            var langCode = self._codeOf(pre);
+            if (langCode !== pre) {
+              langCode.className = (langCode.className || "").replace(/\blanguage-\S+/g, "").trim();
+              if (lang) langCode.className = (langCode.className + " language-" + lang).trim();
+              if (!langCode.className) langCode.removeAttribute("class");
+            }
             label.textContent = lang || "code";
             self._debouncedPushVisualChange();
           },
@@ -27642,7 +28635,7 @@
         e.preventDefault();
         e.stopPropagation();
         if (self._codeToolsPre) {
-          self._copyText(self._codeToolsPre.textContent || "");
+          self._copyText(self._codeBlockLines(self._codeToolsPre).join("\n"));
           copy.textContent = tr("Copied");
           setTimeout(function () {
             copy.textContent = tr("Copy");

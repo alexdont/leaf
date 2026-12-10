@@ -159,8 +159,10 @@ test("#24: a heading or a quote still goes back to a paragraph", { skip: dom.ski
   ed.cleanup();
 });
 
-test("#24: a table or a code block keeps its structure too", { skip: dom.skip }, () => {
-  for (const html of ["<table><tbody><tr><td><em>cell</em></td></tr></tbody></table>", "<pre><code>let x</code></pre>"]) {
+// A code block is the exception, since: Remove Formatting is how its code
+// becomes plain text again (see code_blocks_dom.test.cjs).
+test("#24: a table keeps its structure too", { skip: dom.skip }, () => {
+  for (const html of ["<table><tbody><tr><td><em>cell</em></td></tr></tbody></table>"]) {
     const ed = dom.editor(html);
     const leaf = ed._visualEl.querySelector("em, code");
     selectAcross(leaf.firstChild, leaf.firstChild);
