@@ -216,7 +216,7 @@ const TABLE_HTML =
 test("table bar appears when caret enters a table cell and supports row/col/align/delete", { skip: dom.skip }, () => {
   const e = dom.editor(TABLE_HTML, "visual");
   e._debouncedPushVisualChange = () => {};
-  withLab({ table_bar: true }, () => {
+  withLab({ table_bar: true, table_quiet: false }, () => {
     const cell = e._visualEl.querySelectorAll("tr")[1].children[0];
     caretAtEnd(cell);
     e._tableBarSync();
@@ -250,7 +250,7 @@ test("table bar appears when caret enters a table cell and supports row/col/alig
 test("table keyboard navigation: Tab, Shift+Tab, Enter, Shift+Enter, ArrowUp/Down", { skip: dom.skip }, () => {
   const e = dom.editor("<p>Above</p>" + TABLE_HTML + "<p>Below</p>", "visual");
   e._debouncedPushVisualChange = () => {};
-  withLab({ table_bar: true }, () => {
+  withLab({ table_bar: true, table_quiet: false }, () => {
     const key = (k, opts) => new window.KeyboardEvent("keydown", Object.assign({ key: k, cancelable: true }, opts));
     const table = e._visualEl.querySelector("table");
 
@@ -290,7 +290,7 @@ test("table keyboard navigation: Tab, Shift+Tab, Enter, Shift+Enter, ArrowUp/Dow
 test("table move/duplicate row & col, active highlights, and edge + strips", { skip: dom.skip }, () => {
   const e = dom.editor(TABLE_HTML, "visual");
   e._debouncedPushVisualChange = () => {};
-  withLab({ table_bar: true }, () => {
+  withLab({ table_bar: true, table_quiet: false }, () => {
     const table = e._visualEl.querySelector("table");
     caretAtEnd(table.querySelectorAll("tr")[1].children[0]); // "a"
     e._tableBarSync();
@@ -329,7 +329,7 @@ test("table move/duplicate row & col, active highlights, and edge + strips", { s
 test("visual table size picker inserts chosen C x R table and Esc restores caret", { skip: dom.skip }, () => {
   const e = dom.editor("<p><br></p>", "visual");
   e._debouncedPushVisualChange = () => {};
-  withLab({ table_bar: true }, () => {
+  withLab({ table_bar: true, table_quiet: false }, () => {
     const p = e._visualEl.querySelector("p");
     const r = document.createRange();
     r.setStart(p, 0);
@@ -366,7 +366,7 @@ test("multi-cell table selection: drag-select, Shift+Click, Select All, align, b
   e._debouncedPushVisualChange = () => {};
   e._setupTableBar();
 
-  withLab({ table_bar: true }, () => {
+  withLab({ table_bar: true, table_quiet: false }, () => {
     const table = e._visualEl.querySelector("table");
     const rows = table.querySelectorAll("tr");
 
@@ -424,7 +424,7 @@ test("clicking a column header highlights & formats the whole column, while a si
   e._debouncedPushVisualChange = () => {};
   e._setupTableBar();
 
-  withLab({ table_bar: true }, () => {
+  withLab({ table_bar: true, table_quiet: false }, () => {
     const table = e._visualEl.querySelector("table");
     const rows = table.querySelectorAll("tr");
 
@@ -480,7 +480,7 @@ test("hovering table edges reveals + strips whenever editor textbox is active, e
   e._debouncedPushVisualChange = () => {};
   e._setupTableBar();
 
-  withLab({ table_bar: true }, () => {
+  withLab({ table_bar: true, table_quiet: false }, () => {
     const pAbove = e._visualEl.querySelector("p");
     const table = e._visualEl.querySelector("table");
 
@@ -549,7 +549,7 @@ test("slash menu inside table cells offers inline formats, inserts, and table ac
   e._debouncedPushVisualChange = () => {};
   e._setupTableBar();
 
-  withLab({ slash_menu: true, table_bar: true }, () => {
+  withLab({ slash_menu: true, table_bar: true, table_quiet: false }, () => {
     const table = e._visualEl.querySelector("table");
     const cellA = table.querySelectorAll("tr")[1].children[0];
     const cellB = table.querySelectorAll("tr")[1].children[1];
@@ -625,7 +625,7 @@ test("hybrid mode inside table cells reveals **bold** markers on focus, renders 
   e._debouncedPushVisualChange = () => {};
   e._setupTableBar();
 
-  withLab({ slash_menu: true, table_bar: true }, () => {
+  withLab({ slash_menu: true, table_bar: true, table_quiet: false }, () => {
     const table = e._visualEl.querySelector("table");
     const tdBold = table.querySelectorAll("tr")[1].children[0];
     const tdPlain = table.querySelectorAll("tr")[1].children[1];
@@ -708,7 +708,7 @@ test("live collaboration: remote edits rebind table bar & slash menu, clear serv
 
   const peerB = dom.editor(INITIAL, "visual");
 
-  withLab({ slash_menu: true, table_bar: true }, () => {
+  withLab({ slash_menu: true, table_bar: true, table_quiet: false }, () => {
     // 1. Peer A enters Hybrid source mode in `<strong>bold</strong>` cell (`**bold**`),
     // while Peer B views it rendered (`bold`): both MUST agree on visible text & offsets!
     const tdA = peerA._visualEl.querySelectorAll("tr")[1].children[0];
@@ -1104,7 +1104,7 @@ test("table toolbar buttons preview with a tint or an edge line, never changing 
   e._debouncedPushVisualChange = () => {};
   e._setupTableBar();
 
-  withLab({ table_bar: true }, () => {
+  withLab({ table_bar: true, table_quiet: false }, () => {
     const table = e._visualEl.querySelector("table");
     const rows = table.querySelectorAll("tr");
     caretAtEnd(rows[1].children[0]); // body row 1, col 0 ("a")
@@ -1275,7 +1275,7 @@ test("text width presets update data-leaf-measure, work in reading mode, and sur
 });
 
 // --------------------------------------------------------------------------
-// Quiet table controls (lab: table_quiet): grips + menus instead of the bar.
+// Quiet table controls: the default; `table_quiet: false` gives the icon bar.
 
 function quietTable() {
   const e = dom.editor(TABLE_HTML, "visual");
@@ -1285,7 +1285,8 @@ function quietTable() {
   return { e, table, rows: () => table.querySelectorAll("tr") };
 }
 
-const QUIET = { table_bar: true, table_quiet: true };
+// The quiet controls are the default: `table_bar` alone gives them.
+const QUIET = { table_bar: true };
 
 test("quiet controls: no toolbar over the table, a quiet marker on the page", { skip: dom.skip }, () => {
   const { e, rows } = quietTable();
@@ -1296,7 +1297,7 @@ test("quiet controls: no toolbar over the table, a quiet marker on the page", { 
     assert.equal(document.documentElement.getAttribute("data-leaf-table-ui"), "quiet");
     assert.ok(rows()[1].children[0].classList.contains("leaf-table-active-cell"), "caret cell still marked");
   });
-  withLab({ table_bar: true }, () => {
+  withLab({ table_bar: true, table_quiet: false }, () => {
     e._tableBarSync();
     assert.ok(document.querySelector("[data-leaf-table-bar]"), "flag off: the bar is back");
     assert.equal(document.documentElement.hasAttribute("data-leaf-table-ui"), false);
@@ -1506,7 +1507,7 @@ test("quiet controls: right-click in a cell opens the row's and the column's act
     assert.equal(shift.defaultPrevented, false, "Shift+right-click: the browser's menu");
     assert.equal(document.querySelector("[data-leaf-table-menu]"), null);
   });
-  withLab({ table_bar: true }, () => {
+  withLab({ table_bar: true, table_quiet: false }, () => {
     const plain = new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true });
     rows()[1].children[0].dispatchEvent(plain);
     assert.equal(plain.defaultPrevented, false, "without the quiet controls nothing changes");
