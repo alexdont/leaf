@@ -25,7 +25,7 @@ Add `leaf` to your dependencies in `mix.exs`:
 ```elixir
 def deps do
   [
-    {:leaf, "~> 0.14"}
+    {:leaf, "~> 0.15"}
   ]
 end
 ```
@@ -52,7 +52,7 @@ If you prefer not to use the `deps/` import path (e.g., non-standard project str
 ```javascript
 // Load Leaf from CDN
 const script = document.createElement("script");
-script.src = "https://cdn.jsdelivr.net/gh/alexdont/leaf@v0.14.2/priv/static/assets/leaf.js";
+script.src = "https://cdn.jsdelivr.net/gh/alexdont/leaf@v0.15.0/priv/static/assets/leaf.js";
 script.onload = () => {
   // Leaf is now available at window.LeafHooks
 };
@@ -130,6 +130,8 @@ Then use it in your templates:
 | `badge` | string | `nil` | Small text in the bottom-right corner of a minimal editor saying what the input is (`"task"`); none by default |
 | `inset` | boolean | `true` | Minimal chrome only: `false` drops the surface padding and makes the editor one line tall |
 | `submit_on_enter` | boolean | `nil` | Enter sends `{:leaf_submit, …}` instead of a new paragraph; Shift+Enter breaks the line. `nil` means on with `chrome={:minimal}`, off otherwise |
+| `slash_menu` | boolean | `nil` | Typing `/` at the start of a line (or after a space) opens a menu of blocks and formats to insert. `nil` means on, and off with `chrome={:minimal}` |
+| `table_controls` | boolean | `true` | Hovering a table cell shows a small button whose menu inserts, moves, duplicates, aligns and deletes rows and columns (also on right-click; Shift+right-click keeps the browser's menu), and a `+` on the line between two rows or columns inserts one there. `false` leaves tables with the toolbar's table menu |
 | `toolbar_layout` | `:fixed` \| `:floating` \| `:both` | `:fixed` | The toolbar above the editor, a bubble over the selection, or both |
 | `maxlength` | integer | `nil` | Character cap, enforced while typing and pasting |
 | `toolbar_extra` | list | `[]` | Host-defined toolbar buttons — see [Host toolbar buttons](#host-toolbar-buttons) |

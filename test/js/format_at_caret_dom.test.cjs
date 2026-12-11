@@ -475,3 +475,92 @@ test("Task List, not Bullet, lights on a task item", { skip: dom.skip }, () => {
   document.queryCommandState = hadQuery;
   ed.cleanup();
 });
+
+// --------------------------------------------------------------------------
+// Found in the release review.
+
+function selectText(node, from, to) {
+  const r = document.createRange();
+  r.setStart(node, from);
+  r.setEnd(node, to);
+  window.getSelection().removeAllRanges();
+  window.getSelection().addRange(r);
+}
+
+test("a selection in a nested item converts that item, not its parent", { skip: dom.skip }, () => {
+  const ed = dom.editor("<ul><li>parent<ul><li>child word</li></ul></li><li>other</li></ul>", "visual");
+  const child = ed._visualEl.querySelector("li li");
+  selectText(child.firstChild, 6, 10); // "word"
+  ed._getCurrentBlock = () => child;
+  ed._visualEl.focus = () => {};
+  ed._insertTaskList();
+  assert.equal(ed._currentMarkdown(), "- parent\n  - [ ] child word\n- other");
+  ed.cleanup();
+
+  // A checked parent keeps its checkbox when its child goes back to a bullet.
+  const ed2 = dom.editor(
+    '<ul><li class="leaf-task" data-checked="true"><span class="leaf-task-box" contenteditable="false"></span>parent' +
+      '<ul><li class="leaf-task" data-checked="false"><span class="leaf-task-box" contenteditable="false"></span>child word</li></ul></li></ul>',
+    "visual"
+  );
+  const child2 = ed2._visualEl.querySelector("li li");
+  selectText(child2.lastChild, 6, 10);
+  ed2._getCurrentBlock = () => child2;
+  assert.equal(ed2._tasksToListItems("ul"), true);
+  assert.equal(ed2._currentMarkdown(), "- [x] parent\n  - child word");
+  ed2.cleanup();
+});
+
+test("a selection over two items converts both", { skip: dom.skip }, () => {
+  const ed = dom.editor("<ul><li>one</li><li>two</li><li>three</li></ul>", "visual");
+  const [one, two] = ed._visualEl.querySelectorAll("li");
+  const r = document.createRange();
+  r.setStart(one.firstChild, 1);
+  r.setEnd(two.firstChild, 2);
+  window.getSelection().removeAllRanges();
+  window.getSelection().addRange(r);
+  ed._getCurrentBlock = () => one;
+  ed._visualEl.focus = () => {};
+  ed._insertTaskList();
+  assert.equal(ed._currentMarkdown(), "- [ ] one\n- [ ] two\n- three");
+  ed.cleanup();
+});
+
+test("an empty pair dropped with the caret between its markers leaves the caret where it began", { skip: dom.skip }, () => {
+  const { ed, p } = hybrid("Hello ****world", 7); // `*|***`: one ArrowLeft from `**|**`
+  ed._emptyPair = { block: p, at: 6, open: "**", shut: "**" };
+  ed._dropEmptyPair();
+  assert.equal(p.textContent, "Hello world");
+  assert.equal(caretOffset(p), 6);
+  ed.cleanup();
+});
+
+test("Backspace joining a line whose run ends in a typed space keeps it bold", { skip: dom.skip }, () => {
+  const ed = dom.editor("<p>above</p><p>x</p><p>below</p>", "hybrid");
+  const p = ed._visualEl.children[1];
+  p.textContent = "";
+  p.appendChild(document.createTextNode("**test **"));
+  p.setAttribute("data-leaf-source", "p");
+  ed._sourceBlock = p;
+  delete ed._refreshSourceBlock;
+  delete ed._maybeHandleSourceDelete;
+  ed._debouncedPushVisualChange = () => {};
+  ed._updateCounts = () => {};
+  ed._pendingSpace = { block: p }; // the space was typed at the run's end
+  caret(p.firstChild, 0);
+  assert.equal(ed._maybeHandleSourceDelete(true, false), true);
+  assert.equal(ed._sourceBlock.textContent.replace(/\u00a0/g, " "), "above**test** ");
+  assert.ok(!ed._currentMarkdown().includes("\\*"), ed._currentMarkdown());
+  ed.cleanup();
+});
+
+// Clear formatting in hybrid: inside inline code, stars are the code's own.
+test("clear formatting leaves the characters in inline code", { skip: dom.skip }, () => {
+  const e = dom.editor("<p>x</p>", "hybrid");
+  const clear = (t) => e._clearMarkersInSource(t, 0, t.length).body;
+  assert.equal(clear("`2**3**4`"), "2\\*\\*3\\*\\*4");
+  assert.equal(clear("`a*b*c` d"), "a\\*b\\*c d");
+  assert.equal(clear("`x` **`y`**"), "x y");
+  assert.equal(clear("**bold** and *it*"), "bold and it");
+  e.cleanup();
+});

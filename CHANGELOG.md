@@ -1,5 +1,96 @@
 # Changelog
 
+## 0.15.0 — 2026-12-11
+
+A slash menu, controls on tables, a View menu with reading, typewriter and
+paragraph-focus modes, and a round of editing fixes for lists, code blocks
+and formatting.
+
+### Added
+
+- **Slash menu.** Typing `/` at the start of a line (or after a space)
+  opens a menu of headings, formats, lists, blocks and inserts; typing
+  filters it. On by default; `slash_menu={false}` turns it off, and a
+  `chrome={:minimal}` editor has none unless it sets `slash_menu={true}`.
+- **Table controls.** Hovering a cell shows a small ⋯ button; it and a
+  right-click in any cell open one menu: insert a row above or below or a
+  column left or right, move and duplicate rows and columns, align a
+  column, delete a row, a column or the table. Shift+right-click keeps the
+  browser's menu. A `+` on the line between two rows or columns, in the
+  margin, inserts one right there. Hovering a menu item previews it
+  quietly: a tint on what it takes, a blue line with a `+` where a new row
+  or column goes, one small arrow for a move. Nothing moves until you
+  click. The table's block handle has Header row and Select all cells.
+  On by default; `table_controls={false}` turns them off.
+- **View menu.** The "⋮" menu holds the editing modes as tiles, View
+  switches (Reading mode, Typewriter mode, Paragraph focus, Fullscreen) and
+  a Text width picker (Narrow, Medium, Wide, Full). Reading mode is
+  read-only with an Edit pill; Typewriter mode keeps the caret's line in
+  the middle of the editor.
+- **Editable list numbers.** Retype an item's number in hybrid mode, or
+  double-click it in visual mode. The first item sets where the list
+  starts; any other item starts a new list there.
+- **Code block fences in hybrid mode.** With the caret in a code block its
+  ```` ```lang ```` and ```` ``` ```` lines show and can be edited: change the
+  language, or delete a backtick to turn the block back into text.
+- **Format buttons with no selection** put an empty pair at the caret with
+  the caret inside (`**|**`), for every inline format in the toolbar and
+  its overflow, as the slash menu does. A pair left empty goes away.
+- `update(%{action: :insert_video, url: …})`.
+- New labels (table controls, slash menu, table size picker) are in
+  `leaf.pot`.
+
+### Changed
+
+- **The HTML tab is opt-in.** An editor shows it only with
+  `html_mode={true}` (or `mode={:html}`); before, every editor had one.
+  Without it, `:set_mode` to `:html` is refused, as for a denied mode.
+- The inline mode buttons and the toolbar's fullscreen button moved into
+  the "⋮" menu. Narrow toolbars fold their tools into "•••" strictly from
+  the right.
+- Toolbar icons are one stroke style, and the toolbar sits seamlessly on
+  the editor.
+- Bullet and Numbered convert only the selected items, and keep the empty
+  lines between lists. Task List on a bullet or numbered item makes it a
+  task item where it is (it added an empty task list under the line);
+  Bullet or Numbered on a task item make it a plain item again. Task List
+  lights up on a task item, not Bullet.
+- Plain text with blank lines pastes as separate paragraphs (it was one
+  paragraph joined by line breaks), as written: `<word>` and `2*3*4` are
+  kept as text.
+
+### Fixed
+
+- Clear formatting (Tx) did nothing in hybrid mode; it now takes the
+  markers off the selected text, and unwraps strikethrough, highlight,
+  keyboard, inline code and spoiler in visual mode. Stars inside inline
+  code stay.
+- A space typed at the end of a bold, italic or strikethrough run
+  (`**test |**`) no longer ends the run: it stays bold while the line is
+  edited, and the space is saved after the closer (`**test** `). Backspace
+  at a run's end keeps the caret inside it.
+- Backspace at the start of a line joins it to the paragraph or heading
+  above as markdown: its `**` were saved escaped (`\*\*bold\*\*`).
+- Lists: the indent button and Tab do the same thing; Enter then Tab
+  indents the new item, not the next one, and no longer turns the end of a
+  list into a blockquote. The caret is no longer left in a hidden list
+  marker (Firefox jumped to the end of the document on the next arrow).
+- Code blocks: Enter is a new line (it left the block), Enter on an empty
+  last line leaves it, Tab and Shift+Tab indent, arrow keys leave at either
+  end of the document and enter at the fence they came from, and Backspace
+  on an empty first line removes only that line. The code-block button
+  over several lines makes one block. Code saved keeps its first line's
+  indentation and a fence longer than any fence inside it. Remove
+  Formatting turns code back into text rendered as markdown. A double click
+  in a code block selects the word under the pointer (the fences appeared
+  between the two clicks and moved the text), and the caret or selection
+  stays where it was when code is turned back into text.
+- Paragraph focus no longer drops when LiveView patches the editor, and an
+  open menu no longer fades with the toolbar.
+- Firefox: deleting a selection to the end of the document left the caret
+  outside any paragraph.
+- Pasting paragraphs into a table cell no longer splits the table.
+
 ## 0.14.2 — 2026-12-06
 
 Nine issues (#31 to #39) found on 0.14.1 in PhoenixKit Publishing.

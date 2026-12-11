@@ -572,6 +572,27 @@ defmodule Leaf do
     """
   )
 
+  attr(:slash_menu, :boolean,
+    default: nil,
+    doc: """
+    Typing `/` at the start of a line (or after a space) opens a menu of
+    blocks and formats to insert. Defaults to `true`, and to `false` with
+    `chrome={:minimal}`.
+    """
+  )
+
+  attr(:table_controls, :boolean,
+    default: true,
+    doc: """
+    Controls on tables in visual and hybrid mode: hovering a cell shows a
+    small button with a menu to insert, move, duplicate, align and delete
+    rows and columns (also on right-click in a cell; Shift+right-click
+    keeps the browser's menu), and a `+` on the line between two rows or
+    columns inserts one there. `false` leaves tables with the toolbar's
+    table menu only.
+    """
+  )
+
   attr(:height, :string,
     default: nil,
     doc: ~s|Surface height. `nil` means `"480px"`, or `"auto"` with `chrome={:minimal}`.|
@@ -818,6 +839,8 @@ defmodule Leaf do
      |> assign_new(:chrome, fn -> :full end)
      |> assign_new(:badge, fn -> nil end)
      |> assign_new(:submit_on_enter, fn -> nil end)
+     |> assign_new(:slash_menu, fn -> nil end)
+     |> assign_new(:table_controls, fn -> true end)
      |> assign_new(:inset, fn -> true end)
      |> assign_new(:min_height, fn -> nil end)
      |> assign_new(:max_height, fn -> nil end)
@@ -1264,6 +1287,8 @@ defmodule Leaf do
       data-leaf-inset={to_string(@inset != false)}
       data-leaf-badge-shown={to_string(@badge_shown)}
       data-submit-on-enter={to_string(@submit_on_enter?)}
+      data-leaf-slash-menu={to_string(slash_menu?(assigns))}
+      data-leaf-table-controls={to_string(@table_controls != false)}
       data-readonly={@readonly}
       data-height={@height}
       data-min-height={@min_height}
@@ -3744,7 +3769,68 @@ defmodule Leaf do
       "{count} words" => t("{count} words"),
       "{count} char" => t("{count} char"),
       "{count} chars" => t("{count} chars"),
-      "{count} min read" => t("{count} min read")
+      "{count} min read" => t("{count} min read"),
+      # Table controls and the slash menu.
+      "Add column left" => t("Add column left"),
+      "Add column on right" => t("Add column on right"),
+      "Add column right" => t("Add column right"),
+      "Add row above" => t("Add row above"),
+      "Add row at bottom" => t("Add row at bottom"),
+      "Add row below" => t("Add row below"),
+      "Blockquote" => t("Blockquote"),
+      "Blocks" => t("Blocks"),
+      "Bold" => t("Bold"),
+      "Bullet list" => t("Bullet list"),
+      "Callout" => t("Callout"),
+      "Choose table size" => t("Choose table size"),
+      "Click or Enter" => t("Click or Enter"),
+      "Delete column" => t("Delete column"),
+      "Delete row" => t("Delete row"),
+      "Delete table" => t("Delete table"),
+      "Divider" => t("Divider"),
+      "Duplicate column" => t("Duplicate column"),
+      "Duplicate row" => t("Duplicate row"),
+      "Emoji" => t("Emoji"),
+      "Format" => t("Format"),
+      "Header row" => t("Header row"),
+      "Heading 4" => t("Heading 4"),
+      "Heading 5" => t("Heading 5"),
+      "Heading 6" => t("Heading 6"),
+      "Headings" => t("Headings"),
+      "Image" => t("Image"),
+      "Image from URL" => t("Image from URL"),
+      "Inline code" => t("Inline code"),
+      "Insert column here" => t("Insert column here"),
+      "Insert column left" => t("Insert column left"),
+      "Insert column right" => t("Insert column right"),
+      "Insert row above" => t("Insert row above"),
+      "Insert row below" => t("Insert row below"),
+      "Insert row here" => t("Insert row here"),
+      "Italic" => t("Italic"),
+      "Link" => t("Link"),
+      "Lists" => t("Lists"),
+      "Move column left" => t("Move column left"),
+      "Move column right" => t("Move column right"),
+      "Move row down" => t("Move row down"),
+      "Move row up" => t("Move row up"),
+      "Numbered list" => t("Numbered list"),
+      "Row and column options" => t("Row and column options"),
+      "Select all cells" => t("Select all cells"),
+      "Spoiler" => t("Spoiler"),
+      "Strikethrough" => t("Strikethrough"),
+      "Subscript" => t("Subscript"),
+      "Superscript" => t("Superscript"),
+      "Symbol" => t("Symbol"),
+      "Table" => t("Table"),
+      "Table controls" => t("Table controls"),
+      "Task list" => t("Task list"),
+      "Toggle / Details" => t("Toggle / Details"),
+      "Video" => t("Video"),
+      "Video from URL" => t("Video from URL"),
+      "Type to filter…" => t("Type to filter…"),
+      "No commands matching \"{query}\"" => t("No commands matching \"{query}\""),
+      "{columns} × {rows} table" => t("{columns} × {rows} table"),
+      "{columns} by {rows} table" => t("{columns} by {rows} table")
     }
   end
 
@@ -4145,6 +4231,13 @@ defmodule Leaf do
 
   defp default_height(:minimal), do: "auto"
   defp default_height(_), do: "480px"
+
+  defp slash_menu?(assigns) do
+    case assigns[:slash_menu] do
+      nil -> assigns[:chrome] != :minimal
+      value -> value != false
+    end
+  end
 
   defp submit_on_enter?(assigns) do
     case assigns[:submit_on_enter] do

@@ -58,7 +58,7 @@
   // its own asset pipeline gets a copy that silently stays behind after
   // `mix deps.update leaf`, and a stale bundle looks exactly like a
   // current one until something it doesn't implement quietly no-ops.
-  window.LeafHooks.version = "0.14.2";
+  window.LeafHooks.version = "0.15.0";
 
   // =========================================================================
   // Reveal hidden spoilers on click (works for any .leaf-spoiler on the page,
@@ -1142,6 +1142,8 @@
     "  border: 1px solid color-mix(in oklab, var(--color-base-content, #1f2937) 12%, transparent);",
     "  border-radius: 0.5rem; box-shadow: 0 8px 24px -6px rgba(0, 0, 0, 0.16), 0 2px 6px -2px rgba(0, 0, 0, 0.08);",
     "  font-family: inherit; font-size: 0.8rem; user-select: none;",
+    // A window shorter than the menu scrolls the menu, so Delete stays in reach.
+    "  max-height: calc(100vh - 16px); overflow-y: auto; overscroll-behavior: contain;",
     "}",
     ".leaf-table-menu-item {",
     "  display: flex; align-items: center; gap: 0.55rem; width: 100%; padding: 0.32rem 0.5rem;",
@@ -1526,7 +1528,9 @@
 
   // Rendered text: marker decorations (hybrid) and atomic chips are not
   // places a caret goes, and are left out.
-  var CARET_SKIP_SELECTOR = ".leaf-syntax-decoration, [contenteditable='false']";
+  // A code block's fences, shown in hybrid, are not counted: caretMarkdownUnits
+  // skips fence lines too, and they go when the block stops being code.
+  var CARET_SKIP_SELECTOR = ".leaf-syntax-decoration, .leaf-code-fence, [contenteditable='false']";
 
   function caretWalker(root, whatToShow) {
     return document.createTreeWalker(root, whatToShow, {
@@ -1670,6 +1674,16 @@
   // anywhere in it opened the whole essay as source.
   function looksLikeParagraphs(text) {
     return !!text && /\S[^\n]*\n[ \t]*\n[ \t]*\S/.test(text.replace(/\r/g, ""));
+  }
+
+  // Plain text as markdown that renders as exactly that text: every line
+  // escaped as the serializer escapes typed text, its indentation dropped
+  // (four spaces would make it code), and `|` escaped so no line pair reads
+  // as a table.
+  function escapeProse(text) {
+    return text.replace(/\r/g, "").split("\n").map(function (line) {
+      return escapeLineStart(escapeInlineMarkdown(line.replace(/^[ \t]+/, ""))).replace(/\|/g, "\\|");
+    }).join("\n");
   }
 
   // Runs of spaces between words are one space, the way the page shows them.
@@ -5667,14 +5681,22 @@
       //     (step 2) pastes plain text anywhere.
       //     Prose in paragraphs (a blank line between them) goes the same
       //     way, so each paragraph is its own block (`looksLikeParagraphs`).
+      //     Not in a table cell either: the blocks went in beside the table,
+      //     splitting it in two around the cell.
+      //     Prose is text, not markdown: escaped first, so `<word>` and
+      //     `2*3*4` stay as written, as the browser's paste kept them.
+      var blocks = text && looksLikeMarkdownBlocks(text);
       if (
         text &&
         (this._mode === "visual" || this._mode === "hybrid") &&
-        (looksLikeMarkdownBlocks(text) || looksLikeParagraphs(text)) &&
-        !this._caretInCode()
+        (blocks || looksLikeParagraphs(text)) &&
+        !this._caretInCode() &&
+        !this._getTableContext()
       ) {
         e.preventDefault();
-        this._pasteMarkdown(collapseProseSpaces(text));
+        var pasteMd = collapseProseSpaces(text);
+        if (!blocks) pasteMd = escapeProse(pasteMd);
+        this._pasteMarkdown(pasteMd);
         return;
       }
 
@@ -9994,6 +10016,23 @@
           if (self._startWordDrag(e.clientX, e.clientY)) e.preventDefault();
         });
 
+        // A click into a code block whose fences are hidden: they show a
+        // moment later, not under the pointer. Shown at once, the ``` line
+        // pushed the code down a line between the clicks of a double click,
+        // and the second click landed on the line above (a space, or the
+        // wrong word). Each press in the window starts it again.
+        this._visualEl.addEventListener("mousedown", function (e) {
+          if (self._mode !== "hybrid" || e.button !== 0) return;
+          var pre = e.target && e.target.closest ? e.target.closest("pre") : null;
+          if (!pre || pre.hasAttribute("data-leaf-fence")) return;
+          self._fenceHoldUntil = Date.now() + self._FENCE_CLICK_HOLD_MS;
+          clearTimeout(self._fenceHoldTimer);
+          self._fenceHoldTimer = setTimeout(function () {
+            self._fenceHoldTimer = null;
+            if (self._visualEl) self._syncCodeFences();
+          }, self._FENCE_CLICK_HOLD_MS + 20);
+        });
+
         // One click more than that selects everything, as text editors do
         // (word, paragraph, all). The browser would start over with a caret;
         // stopping that on the way down keeps the paragraph selected until
@@ -10629,7 +10668,12 @@
         block.appendChild(node);
         if (caretAt >= 0) {
           var r = document.createRange();
-          r.setStart(node, Math.max(0, Math.min(out.length, caretAt > pair.at ? caretAt - empty.length : caretAt)));
+          // Past the pair: back by its length. Inside its markers (one
+          // ArrowLeft from `**|**` is `*|***`): where the pair began.
+          var kept = caretAt >= pair.at + empty.length
+            ? caretAt - empty.length
+            : Math.min(caretAt, pair.at);
+          r.setStart(node, Math.max(0, Math.min(out.length, kept)));
           r.collapse(true);
           sel.removeAllRanges();
           sel.addRange(r);
@@ -10734,10 +10778,20 @@
       var changed = false;
       for (var guard = 0; guard < 64; guard++) {
         var matches = this._nestedInlineMatches(body, 0);
+        // Inside inline code, `*` and `~` are the code's own characters: a
+        // run found there is no run (clearing took `2**3**4` to `234`).
+        var codeSpans = matches.filter(function (k) { return k.delim === "`"; });
+        var inCode = function (c) {
+          for (var k = 0; k < codeSpans.length; k++) {
+            var cs = codeSpans[k];
+            if (cs !== c && c.start >= cs.start + cs.openLen && c.end <= cs.end - cs.closeLen) return true;
+          }
+          return false;
+        };
         var m = null;
         for (var i = 0; i < matches.length; i++) {
           var c = matches[i];
-          if (!clearable[c.delim]) continue;
+          if (!clearable[c.delim] || inCode(c)) continue;
           var cbs = c.start + c.openLen;
           var cbe = c.end - c.closeLen;
           // Reached by the selection: its text (not just a marker) is in it.
@@ -10753,6 +10807,9 @@
         var close = body.slice(be, m.end);
         var left = wrap(body.slice(bs, ss), open, close);
         var mid = body.slice(ss, ee);
+        // Code made text: what it held is escaped, so it still reads as
+        // written (`a*b*c`, not italic b).
+        if (m.delim === "`") mid = escapeInlineMarkdown(mid);
         var right = wrap(body.slice(ee, be), open, close);
         var seg = left + mid + right;
         var delta = seg.length - (m.end - m.start);
@@ -15721,6 +15778,11 @@
       ) {
         return false;
       }
+      // A run of this line still ending in a typed space (`**test **`) has
+      // it moved out first, as leaving the line would: joined as it is, the
+      // run was no run, and was saved escaped.
+      var settledSpace = this._settlePendingSpace(block, sourceText);
+      if (settledSpace) sourceText = settledSpace.text;
       var body = sourceText
         .slice(this._sourceBlockPrefixLen(block, sourceText))
         .replace(/[\u200B\uFEFF]/g, "");
@@ -18737,11 +18799,13 @@
       if (this._dragHandleBlock && this._dragHandle && this._dragHandle.style.display !== "none" && this._positionDragHandle) {
         this._positionDragHandle(this._dragHandleBlock);
       }
-      if (this._tableBarPosition && this._tableBarActiveTable) {
+      // The table's controls follow it to its new place (it moved, and
+      // moves again as the width eases in).
+      if (this._onTableBarReposition) {
         var self = this;
-        this._tableBarPosition();
+        this._tableRepositionControls();
         setTimeout(function () {
-          if (self._tableBarPosition && self._tableBarActiveTable) self._tableBarPosition();
+          if (self._onTableBarReposition) self._tableRepositionControls();
         }, 220);
       }
     },
@@ -21397,6 +21461,29 @@
             atStart = self._textOffsetWithin(group[0], sel.anchorNode, sel.anchorOffset) === 0;
           }
         }
+        // Where the caret (or both ends of a selection) is, in the group's
+        // text, so it stays on the same characters in the rendered blocks
+        // (it went to the end of them).
+        var oldUnits = [];
+        var ends = null;
+        if (caretIn) {
+          var rg = sel.getRangeAt(0);
+          var posOf = function (node, offset) {
+            var count = 0;
+            for (var q = 0; q < group.length; q++) {
+              if (group[q].contains(node)) {
+                var at = caretVisualPos(group[q], node, offset);
+                return { k: count + at.k, fwd: at.fwd };
+              }
+              count += caretVisualUnits(group[q]).length;
+            }
+            return null;
+          };
+          for (g = 0; g < group.length; g++) oldUnits = oldUnits.concat(caretVisualUnits(group[g]));
+          var ps = posOf(rg.startContainer, rg.startOffset);
+          var pe = rg.collapsed ? ps : posOf(rg.endContainer, rg.endOffset);
+          if (ps && pe) ends = { s: ps, e: pe };
+        }
         var parent = group[0].parentNode;
         self._syntaxMutating = true;
         try {
@@ -21410,12 +21497,47 @@
           self._lastSourceStateKey = null;
         }
         self._ensureListItemPlaceholders(self._visualEl);
-        if (caretIn) {
+        if (caretIn && !(ends && self._placeCaretByUnits(nodes, oldUnits, ends))) {
           if (atStart) self._placeCaretAtEdge(nodes[0], false);
           else self._placeCaretAtEdge(nodes[nodes.length - 1], true);
         }
         self._debouncedPushVisualChange();
       });
+    },
+
+    // A caret or selection in text that was replaced by `nodes`, put on the
+    // same characters in them. `ends.s` / `ends.e` are `{ k, fwd }` in
+    // `oldUnits`, the replaced text's characters: markup the rendering took
+    // away (a list's `1. `, `**`) is skipped. False when it cannot be placed.
+    _placeCaretByUnits: function (nodes, oldUnits, ends) {
+      var units = [];
+      for (var i = 0; i < nodes.length; i++) units = units.concat(caretVisualUnits(nodes[i]));
+      if (!units.length) return false;
+      var map = caretAlign(oldUnits, units);
+      var point = function (pos) {
+        var last = -1;
+        for (var u = 0; u < pos.k && u < map.length; u++) {
+          if (map[u] >= 0) last = map[u];
+        }
+        if (last < 0) return pos.k === 0 ? { node: units[0].node, offset: units[0].o } : null;
+        var next = units[last + 1];
+        if (pos.fwd && next) return { node: next.node, offset: next.o };
+        return { node: units[last].node, offset: units[last].o + 1 };
+      };
+      var a = point(ends.s);
+      var b = ends.e === ends.s ? a : point(ends.e);
+      if (!a || !b) return false;
+      try {
+        var range = document.createRange();
+        range.setStart(a.node, a.offset);
+        range.setEnd(b.node, b.offset);
+        var sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+        return true;
+      } catch (_e) {
+        return false;
+      }
     },
 
     // Hybrid, as it is typed: a fence taken apart ends the code block at
@@ -21757,8 +21879,15 @@
       for (var i = 0; i < shown.length; i++) {
         if (shown[i] !== pre) this._concealCodeFence(shown[i]);
       }
+      // Clicked into: shown once a double click would be over (see the
+      // mousedown listener), which calls this again.
+      if (pre && !pre.hasAttribute("data-leaf-fence") && this._fenceHoldUntil && Date.now() < this._fenceHoldUntil) return;
       if (pre && pre.isConnected) this._revealCodeFence(pre);
     },
+
+    // How long a click into a code block waits to show its fences: a
+    // double click's second press comes within it.
+    _FENCE_CLICK_HOLD_MS: 450,
 
     // ArrowUp / ArrowDown from the line next to a code block, into it. Chrome
     // jumps over a block that scrolls sideways (a code block does), so
@@ -21940,7 +22069,9 @@
             var lead = (code.textContent.slice(st).match(/^ {1,2}/) || [""])[0].length;
             deleteText(st, st + lead);
             if (si === 0) shiftA = -Math.min(lead, o - st);
-            shiftB -= lead;
+            // The selection's end moves back only by the spaces before it on
+            // its own line: a caret inside the indent went up a line.
+            shiftB -= si === starts.length - 1 ? Math.min(lead, Math.max(0, oEnd - st)) : lead;
           } else {
             insertText(st, "  ");
             if (si === 0) shiftA = 2;
@@ -23270,9 +23401,12 @@
       var items = [first];
       if (!range.collapsed) {
         root.querySelectorAll("li").forEach(function (li) {
-          if (li !== first && range.intersectsNode(li) && li.closest("[data-editor-visual]") === root) {
-            items.push(li);
-          }
+          // An item holding the selection's start is `first` or one of its
+          // parents. A parent's own line comes before its nested list, so a
+          // selection starting in a nested item does not take it (it used
+          // to be converted with the child, losing its checkbox state).
+          if (li === first || !range.intersectsNode(li) || li.contains(range.startContainer)) return;
+          items.push(li);
         });
       }
       // Moving an item to another list drops the selection inside it.
@@ -24643,13 +24777,21 @@
     // Lab feature flags + Slash Command Menu + Floating Table Controls
     // =========================================================================
 
+    // Features that started in the lab and are now on for everyone. The
+    // host switches one off with the component attribute (its data
+    // attribute here, "false"); a lab page's `window.LeafHooks.lab` value,
+    // when set, wins either way.
+    _FEATURE_ATTRS: {
+      slash_menu: "data-leaf-slash-menu",
+      table_bar: "data-leaf-table-controls"
+    },
+
     _labFlag: function (name) {
-      return !!(
-        typeof window !== "undefined" &&
-        window.LeafHooks &&
-        window.LeafHooks.lab &&
-        window.LeafHooks.lab[name]
-      );
+      var lab = typeof window !== "undefined" && window.LeafHooks && window.LeafHooks.lab;
+      if (lab && Object.prototype.hasOwnProperty.call(lab, name)) return !!lab[name];
+      var attr = this._FEATURE_ATTRS[name];
+      if (!attr) return false;
+      return !(this.el && this.el.getAttribute && this.el.getAttribute(attr) === "false");
     },
 
     _tablePlaceCaretInCell: function (cell) {
@@ -24865,7 +25007,17 @@
         { action: "detailsBlock", group: "Blocks", badge: "▸", label: "Toggle / Details", hint: "details", keywords: "details toggle toggles collapsible accordion summary fold" },
         { action: "horizontalRule", group: "Blocks", badge: "—", label: "Divider", hint: "---", keywords: "divider dividers hr horizontal rule line separator" }
       ];
-      return headings.concat(formatItems, listsAndBlocks, insertItems);
+      var all = headings.concat(formatItems, listsAndBlocks, insertItems);
+      // Link is offered only where links are allowed (the toolbar's does
+      // nothing under `deny: [:links]`).
+      if (this._denyLinks) all = all.filter(function (it) { return it.action !== "link"; });
+      // Shown in the host's language; the English name stays searchable.
+      all.forEach(function (it) {
+        it.keywords = (it.keywords + " " + it.label.toLowerCase()).trim();
+        it.label = tr(it.label);
+        if (it.group) it.group = tr(it.group);
+      });
+      return all;
     },
 
     _slashContext: function () {
@@ -25066,7 +25218,7 @@
       var qSpan = document.createElement("span");
       qSpan.className = "leaf-slash-search-query" + (q ? "" : " is-empty");
       qSpan.setAttribute("data-leaf-slash-query", "");
-      qSpan.textContent = q ? (this._slashRawQuery || q) : "Type to filter…";
+      qSpan.textContent = q ? (this._slashRawQuery || q) : tr("Type to filter…");
       searchBar.appendChild(qSpan);
 
       if (q) {
@@ -25080,7 +25232,7 @@
       if (!this._slashItems.length) {
         var empty = document.createElement("div");
         empty.className = "leaf-slash-empty";
-        empty.textContent = 'No commands matching "' + q + '"';
+        empty.textContent = tr("No commands matching \"{query}\"", { query: q });
         menu.appendChild(empty);
       } else {
         var lastGroup = null;
@@ -25798,7 +25950,7 @@
       var picker = document.createElement("div");
       picker.className = "leaf-table-picker";
       picker.setAttribute("role", "dialog");
-      picker.setAttribute("aria-label", "Choose table size");
+      picker.setAttribute("aria-label", tr("Choose table size"));
       picker.setAttribute("data-leaf-table-picker", "");
       picker.addEventListener("mousedown", function (e) {
         e.preventDefault();
@@ -25810,7 +25962,7 @@
       label.setAttribute("data-leaf-table-picker-label", "");
       var hint = document.createElement("span");
       hint.className = "leaf-table-picker-hint";
-      hint.textContent = "Click or Enter";
+      hint.textContent = tr("Click or Enter");
       head.appendChild(label);
       head.appendChild(hint);
       picker.appendChild(head);
@@ -25820,7 +25972,7 @@
       var cells = [];
 
       function updateHighlight() {
-        label.textContent = selCols + " × " + selRows + " table";
+        label.textContent = tr("{columns} × {rows} table", { columns: selCols, rows: selRows });
         for (var i = 0; i < cells.length; i++) {
           var c = cells[i];
           c.el.classList.toggle("is-selected", c.col <= selCols && c.row <= selRows);
@@ -25835,7 +25987,7 @@
             btn.className = "leaf-table-picker-cell";
             btn.dataset.cols = String(col);
             btn.dataset.rows = String(row);
-            btn.setAttribute("aria-label", col + " by " + row + " table");
+            btn.setAttribute("aria-label", tr("{columns} by {rows} table", { columns: col, rows: row }));
             btn.addEventListener("mouseenter", function () {
               selCols = col;
               selRows = row;
@@ -26207,16 +26359,14 @@
         }
         self._tableBarSync();
       };
-      this._onTableBarReposition = function () {
+      this._onTableBarReposition = function (e) {
         // A right-click menu stands where the pointer was: scrolling leaves
-        // it behind, so it goes.
-        if (self._tqMenu && self._tqMenu.at) self._tableQuietCloseMenu(false);
-        if (self._tqHover || self._tqMenu) self._tableQuietPosition();
-        if (self._tableBarEl) {
-          self._tableBarPosition();
-        } else if (self._tableEdgeTable && (self._tableEdgeBottomEl || self._tableEdgeRightEl)) {
-          self._tablePositionEdges(self._tableEdgeTable);
-        }
+        // it behind, so it goes. Not for a scroll inside the menu itself (a
+        // short window scrolls the menu).
+        var inMenu = e && e.target && self._tqMenu && self._tqMenu.el &&
+          self._tqMenu.el.contains && self._tqMenu.el.contains(e.target);
+        if (self._tqMenu && self._tqMenu.at && !inMenu) self._tableQuietCloseMenu(false);
+        self._tableRepositionControls();
       };
       this._onTableMouseDown = function (e) {
         if (!self._labFlag("table_bar") || self._readonly || e.button !== 0) return;
@@ -26792,8 +26942,8 @@
         bottom.type = "button";
         bottom.className = "leaf-table-edge-add leaf-table-edge-bottom";
         bottom.setAttribute("data-leaf-table-edge", "bottom");
-        bottom.title = "Add row at bottom";
-        bottom.setAttribute("aria-label", "Add row at bottom");
+        bottom.title = tr("Add row at bottom");
+        bottom.setAttribute("aria-label", tr("Add row at bottom"));
         bottom.innerHTML = plusDot;
         bottom.addEventListener("mousedown", function (e) { e.preventDefault(); });
         bottom.addEventListener("click", function (e) {
@@ -26817,8 +26967,8 @@
         right.type = "button";
         right.className = "leaf-table-edge-add leaf-table-edge-right";
         right.setAttribute("data-leaf-table-edge", "right");
-        right.title = "Add column on right";
-        right.setAttribute("aria-label", "Add column on right");
+        right.title = tr("Add column on right");
+        right.setAttribute("aria-label", tr("Add column on right"));
         right.innerHTML = plusDot;
         right.addEventListener("mousedown", function (e) { e.preventDefault(); });
         right.addEventListener("click", function (e) {
@@ -26845,7 +26995,7 @@
         var bar = document.createElement("div");
         bar.className = "leaf-table-bar";
         bar.setAttribute("role", "toolbar");
-        bar.setAttribute("aria-label", "Table controls");
+        bar.setAttribute("aria-label", tr("Table controls"));
         bar.setAttribute("data-leaf-table-bar", "");
         bar.addEventListener("mousedown", function (e) {
           e.preventDefault();
@@ -27232,6 +27382,16 @@
       this._tableEdgeBottomEl = null;
       this._tableEdgeRightEl = null;
       this._tableEdgeTable = null;
+    },
+
+    // Every table control drawn over the page, put back over its table.
+    _tableRepositionControls: function () {
+      if (this._tqHover || this._tqMenu) this._tableQuietPosition();
+      if (this._tableBarEl) {
+        this._tableBarPosition();
+      } else if (this._tableEdgeTable && (this._tableEdgeBottomEl || this._tableEdgeRightEl)) {
+        this._tablePositionEdges(this._tableEdgeTable);
+      }
     },
 
     _tableBarPosition: function () {

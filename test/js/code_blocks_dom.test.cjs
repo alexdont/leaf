@@ -412,3 +412,112 @@ test("a selection from the end of the line above, or over an empty line, adds no
     e.cleanup();
   }
 });
+
+// Found in the release review: Shift+Tab with the caret inside a line's
+// indent sent the caret up to the end of the line above.
+test("Shift+Tab with the caret in the indent keeps it on its line", { skip: dom.skip }, () => {
+  const e = dom.editor("<pre><code>one\n  two\n</code></pre>", "visual");
+  const code = e._visualEl.querySelector("code");
+  const r = document.createRange();
+  r.setStart(code.firstChild, 5); // "one\n |  two"
+  r.collapse(true);
+  window.getSelection().removeAllRanges();
+  window.getSelection().addRange(r);
+  let prevented = false;
+  e._codeBlockKeydown({ key: "Tab", shiftKey: true, ctrlKey: false, metaKey: false, altKey: false, preventDefault() { prevented = true; }, stopPropagation() {} });
+  assert.ok(prevented);
+  assert.equal(code.textContent, "one\ntwo\n");
+  const s = window.getSelection();
+  const pre = document.createRange();
+  pre.setStart(code, 0);
+  pre.setEnd(s.anchorNode, s.anchorOffset);
+  assert.equal(pre.toString().length, 4, "at the start of its own line");
+  e.cleanup();
+});
+
+// A click into a code block shows its fences only after a double click's
+// time: shown at once, the ``` line pushed the code down a line between the
+// two clicks, and the second landed on the line above (a space, or another
+// word).
+test("hybrid: a click into a code block shows its fences after a moment, not under the pointer", { skip: dom.skip }, () => {
+  const e = dom.editor(PRE, "hybrid");
+  const pre = e._visualEl.querySelector("pre");
+  e._fenceHoldUntil = Date.now() + 10000; // as a mousedown in the block sets it
+  caretIn(e._visualEl.querySelector("code").firstChild, 1);
+  e._syncCodeFences();
+  assert.equal(pre.hasAttribute("data-leaf-fence"), false, "not yet");
+  e._fenceHoldUntil = Date.now() - 1; // the hold is over
+  e._syncCodeFences();
+  assert.equal(pre.hasAttribute("data-leaf-fence"), true, "then shown");
+  e.cleanup();
+});
+
+// The rendered blocks come back after the caret was put where it was: it
+// stays on the same character (it went to the end of the block).
+test("code made text: the caret stays on its character when the rendered blocks come", { skip: dom.skip }, () => {
+  const e = dom.editor("<p>Intro</p><pre><code>say **big** words\n</code></pre>", "visual");
+  let reply = null;
+  e.pushEventTo = (_el, _event, _payload, cb) => { reply = cb; };
+  const pre = e._visualEl.querySelector("pre");
+  const paras = e._codeLinesToParagraphs(pre, 0, 0);
+  const t = paras[0].firstChild;
+  const sel = window.getSelection();
+  const at = (node, o) => { const r = document.createRange(); r.setStart(node, o); r.collapse(true); sel.removeAllRanges(); sel.addRange(r); };
+  at(t, t.nodeValue.indexOf("ords")); // say **big** w|ords
+  reply({ html: "<p>say <strong>big</strong> words</p>" });
+  const r = sel.getRangeAt(0);
+  const p = e._visualEl.querySelectorAll("p")[1];
+  const before = document.createRange(); before.setStart(p, 0); before.setEnd(r.startContainer, r.startOffset);
+  assert.equal(before.toString(), "say big w", "caret before \"ords\"");
+  e.cleanup();
+});
+
+test("code made text: a caret after a space stays after it", { skip: dom.skip }, () => {
+  const e = dom.editor("<p>Intro</p><pre><code>say **big** words\n</code></pre>", "visual");
+  let reply = null;
+  e.pushEventTo = (_el, _event, _payload, cb) => { reply = cb; };
+  const paras = e._codeLinesToParagraphs(e._visualEl.querySelector("pre"), 0, 0);
+  const t = paras[0].firstChild;
+  const sel = window.getSelection();
+  const r0 = document.createRange(); r0.setStart(t, t.nodeValue.indexOf("words")); r0.collapse(true); sel.removeAllRanges(); sel.addRange(r0);
+  reply({ html: "<p>say <strong>big</strong> words</p>" });
+  const r = sel.getRangeAt(0);
+  const p = e._visualEl.querySelectorAll("p")[1];
+  const before = document.createRange(); before.setStart(p, 0); before.setEnd(r.startContainer, r.startOffset);
+  assert.equal(before.toString(), "say big ", "caret before \"words\"");
+  e.cleanup();
+});
+
+test("code made text: a selection stays over the same words when the rendered blocks come", { skip: dom.skip }, () => {
+  const e = dom.editor("<p>Intro</p><pre><code>say **big** words\n</code></pre>", "visual");
+  let reply = null;
+  e.pushEventTo = (_el, _event, _payload, cb) => { reply = cb; };
+  const paras = e._codeLinesToParagraphs(e._visualEl.querySelector("pre"), 0, 0);
+  const t = paras[0].firstChild;
+  const sel = window.getSelection();
+  const r0 = document.createRange();
+  r0.setStart(t, t.nodeValue.indexOf("words")); r0.setEnd(t, t.nodeValue.length);
+  sel.removeAllRanges(); sel.addRange(r0);
+  reply({ html: "<p>say <strong>big</strong> words</p>" });
+  assert.equal(String(window.getSelection()), "words");
+  e.cleanup();
+});
+
+// The fences hybrid shows around a code block are not text the caret is
+// counted in: they go when the block is made text again, and the caret came
+// back three characters (the ```) too far.
+test("hybrid: the caret in a code block is read the same with its fences shown", { skip: dom.skip }, () => {
+  const e = dom.editor(PRE, "hybrid");
+  const pre = e._visualEl.querySelector("pre");
+  const code = () => e._visualEl.querySelector("code");
+  const firstCodeText = () => [...code().childNodes].find((n) => n.nodeType === 3);
+  caretIn(firstCodeText(), 2);
+  const hidden = e._captureBlockCaret();
+  e._fenceHoldUntil = 0;
+  e._syncCodeFences();
+  assert.equal(pre.hasAttribute("data-leaf-fence"), true);
+  caretIn(firstCodeText(), 2);
+  assert.equal(firstCodeText().nodeValue.slice(0, 2), "on", "caret is after \"on\" both times");
+  assert.deepEqual(e._captureBlockCaret(), hidden);
+  e.cleanup();
+});
