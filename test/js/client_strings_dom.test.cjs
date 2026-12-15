@@ -118,3 +118,31 @@ test("slash menu and table controls are on unless switched off", { skip: dom.ski
     e.cleanup();
   }
 });
+
+// Issue #41: the menu typed mid-line ("Hello /bold") and the one in a table
+// cell are translated like the one at the start of a paragraph, and keep
+// the English name searchable.
+test("slash menus are translated in every scope", { skip: dom.skip }, () => {
+  const e = mountWith(JSON.stringify({ Bold: "Fett", Format: "Formatieren" }));
+  for (const scope of ["block", "inline", "table"]) {
+    const bold = e._slashCommands(scope).find((c) => c.action === "bold");
+    assert.equal(bold.label, "Fett", scope + " label");
+    assert.equal(bold.group, "Formatieren", scope + " group");
+    assert.ok(bold.keywords.includes("bold"), scope + " keeps the English searchable");
+  }
+  e.cleanup();
+  mountWith("{}").cleanup();
+});
+
+// Issue #41: under `deny: [:links]` no menu offers Link.
+test("slash menus leave Link out wherever links are denied", { skip: dom.skip }, () => {
+  const e = dom.editor("<p>x</p>", "visual");
+  for (const scope of ["block", "inline", "table"]) {
+    assert.ok(e._slashCommands(scope).some((c) => c.action === "link"), scope + " offers Link normally");
+  }
+  e._denyLinks = true;
+  for (const scope of ["block", "inline", "table"]) {
+    assert.ok(!e._slashCommands(scope).some((c) => c.action === "link"), scope + " hides Link");
+  }
+  e.cleanup();
+});

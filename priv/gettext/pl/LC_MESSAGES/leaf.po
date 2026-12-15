@@ -1,0 +1,571 @@
+## "msgid"s in this file come from POT (.pot) files.
+###
+### Do not add, change, or remove "msgid"s manually here as
+### they're tied to the ones in the corresponding POT file
+### (with the same domain).
+###
+### Use "mix gettext.extract --merge" or "mix gettext.merge"
+### to merge POT files into PO files.
+msgid ""
+msgstr ""
+"Language: pl\n"
+"Plural-Forms: nplurals=3; plural=(n==1 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "Add Column Right"
+msgstr "Dodaj kolumnę z prawej"
+
+msgid "Add Row Below"
+msgstr "Dodaj wiersz poniżej"
+
+msgid "Add column left"
+msgstr "Dodaj kolumnę z lewej"
+
+msgid "Add column on right"
+msgstr "Dodaj kolumnę z prawej"
+
+msgid "Add column right"
+msgstr "Dodaj kolumnę z prawej"
+
+msgid "Add row above"
+msgstr "Dodaj wiersz powyżej"
+
+msgid "Add row at bottom"
+msgstr "Dodaj wiersz poniżej"
+
+msgid "Add row below"
+msgstr "Dodaj wiersz poniżej"
+
+msgid "Align Center"
+msgstr "Wyrównaj do środka"
+
+msgid "Align Left"
+msgstr "Wyrównaj do lewej"
+
+msgid "Align Right"
+msgstr "Wyrównaj do prawej"
+
+msgid "Align center"
+msgstr "Wyrównaj do środka"
+
+msgid "Align left"
+msgstr "Wyrównaj do lewej"
+
+msgid "Align right"
+msgstr "Wyrównaj do prawej"
+
+msgid "Alt text (optional)"
+msgstr "Tekst alternatywny (opcjonalnie)"
+
+msgid "Alt text..."
+msgstr "Tekst alternatywny..."
+
+msgid "Audio"
+msgstr "Audio"
+
+msgid "Blockquote"
+msgstr "Cytat blokowy"
+
+msgid "Blocks"
+msgstr "Bloki"
+
+msgid "Bold"
+msgstr "Pogrubienie"
+
+msgid "Bullet List"
+msgstr "Lista wypunktowana"
+
+msgid "Bullet list"
+msgstr "Lista wypunktowana"
+
+msgid "Button"
+msgstr "Przycisk"
+
+msgid "By URL"
+msgstr "Z adresu URL"
+
+msgid "Callout"
+msgstr "Wyróżnienie"
+
+msgid "Cancel"
+msgstr "Anuluj"
+
+msgid "Caption..."
+msgstr "Podpis..."
+
+msgid "Choose table size"
+msgstr "Wybierz rozmiar tabeli"
+
+msgid "Clean up"
+msgstr "Porządkowanie"
+
+msgid "Click or Enter"
+msgstr "Kliknij lub naciśnij Enter"
+
+msgid "Code Block"
+msgstr "Blok kodu"
+
+msgid "Code block"
+msgstr "Blok kodu"
+
+msgid "Code language"
+msgstr "Język kodu"
+
+msgid "Column align"
+msgstr "Wyrównanie kolumny"
+
+msgid "Columns"
+msgstr "Kolumny"
+
+msgid "Components"
+msgstr "Komponenty"
+
+msgid "Copied"
+msgstr "Skopiowano"
+
+msgid "Copy"
+msgstr "Kopiuj"
+
+msgid "Copy as HTML"
+msgstr "Kopiuj jako HTML"
+
+msgid "Copy as Markdown"
+msgstr "Kopiuj jako Markdown"
+
+msgid "Create"
+msgstr "Utwórz"
+
+msgid "Decrease Indent"
+msgstr "Zmniejsz wcięcie"
+
+msgid "Delete"
+msgstr "Usuń"
+
+msgid "Delete column"
+msgstr "Usuń kolumnę"
+
+msgid "Delete row"
+msgstr "Usuń wiersz"
+
+msgid "Delete table"
+msgstr "Usuń tabelę"
+
+msgid "Describe the image"
+msgstr "Opis obrazu"
+
+msgid "Details / Accordion"
+msgstr "Szczegóły / Akordeon"
+
+msgid "Divider"
+msgstr "Separator"
+
+msgid "Double-click to edit"
+msgstr "Kliknij dwukrotnie, aby edytować"
+
+msgid "Download .md"
+msgstr "Pobierz .md"
+
+msgid "Drag to resize · Double-click to fit content"
+msgstr "Przeciągnij, aby zmienić rozmiar · Kliknij dwukrotnie, aby dopasować do zawartości"
+
+msgid "Duplicate"
+msgstr "Duplikuj"
+
+msgid "Duplicate column"
+msgstr "Powiel kolumnę"
+
+msgid "Duplicate row"
+msgstr "Powiel wiersz"
+
+msgid "Edit"
+msgstr "Edytuj"
+
+msgid "Edit <{tag}> source"
+msgstr "Edytuj kod źródłowy <{tag}>"
+
+msgid "Edit image URL"
+msgstr "Edytuj adres URL obrazu"
+
+msgid "Edit link"
+msgstr "Edytuj link"
+
+msgid "Edit link URL"
+msgstr "Edytuj adres URL linku"
+
+msgid "Embedded page"
+msgstr "Osadzona strona"
+
+msgid "Emoji"
+msgstr "Emoji"
+
+msgid "Exit focus mode"
+msgstr "Wyjdź z trybu skupienia"
+
+msgid "Exit fullscreen"
+msgstr "Zamknij pełny ekran"
+
+msgid "Exit reading mode"
+msgstr "Wyjdź z trybu czytania"
+
+msgid "Export"
+msgstr "Eksport"
+
+msgid "Focus paragraph"
+msgstr "Wyróżnij akapit"
+
+msgid "Format"
+msgstr "Format"
+
+msgid "Full"
+msgstr "Pełna"
+
+msgid "Fullscreen"
+msgstr "Pełny ekran"
+
+msgid "HTML"
+msgstr "HTML"
+
+msgid "Header row"
+msgstr "Wiersz nagłówka"
+
+msgid "Heading"
+msgstr "Nagłówek"
+
+msgid "Heading 1"
+msgstr "Nagłówek 1"
+
+msgid "Heading 2"
+msgstr "Nagłówek 2"
+
+msgid "Heading 3"
+msgstr "Nagłówek 3"
+
+msgid "Heading 4"
+msgstr "Nagłówek 4"
+
+msgid "Heading 5"
+msgstr "Nagłówek 5"
+
+msgid "Heading 6"
+msgstr "Nagłówek 6"
+
+msgid "Headings"
+msgstr "Nagłówki"
+
+msgid "Headline text"
+msgstr "Tekst nagłówka"
+
+msgid "Horizontal Rule"
+msgstr "Linia pozioma"
+
+msgid "Hybrid"
+msgstr "Hybrydowy"
+
+msgid "Image"
+msgstr "Obraz"
+
+msgid "Image URL"
+msgstr "Adres URL obrazu"
+
+msgid "Image alt text"
+msgstr "Tekst alternatywny obrazu"
+
+msgid "Image caption"
+msgstr "Podpis obrazu"
+
+msgid "Image from URL"
+msgstr "Obraz z adresu URL"
+
+msgid "Increase Indent"
+msgstr "Zwiększ wcięcie"
+
+msgid "Inline Code"
+msgstr "Kod w treści"
+
+msgid "Inline code"
+msgstr "Kod w treści"
+
+msgid "Insert"
+msgstr "Wstaw"
+
+msgid "Insert Emoji"
+msgstr "Wstaw emoji"
+
+msgid "Insert Image"
+msgstr "Wstaw obraz"
+
+msgid "Insert Link"
+msgstr "Wstaw link"
+
+msgid "Insert Table"
+msgstr "Wstaw tabelę"
+
+msgid "Insert Video"
+msgstr "Wstaw wideo"
+
+msgid "Insert column here"
+msgstr "Wstaw kolumnę tutaj"
+
+msgid "Insert column left"
+msgstr "Dodaj kolumnę z lewej"
+
+msgid "Insert column right"
+msgstr "Dodaj kolumnę z prawej"
+
+msgid "Insert date"
+msgstr "Wstaw datę"
+
+msgid "Insert row above"
+msgstr "Dodaj wiersz powyżej"
+
+msgid "Insert row below"
+msgstr "Dodaj wiersz poniżej"
+
+msgid "Insert row here"
+msgstr "Wstaw wiersz tutaj"
+
+msgid "Insert time"
+msgstr "Wstaw godzinę"
+
+msgid "Italic"
+msgstr "Kursywa"
+
+msgid "Link"
+msgstr "Link"
+
+msgid "Link URL"
+msgstr "Adres URL linku"
+
+msgid "List number"
+msgstr "Numer na liście"
+
+msgid "Lists"
+msgstr "Listy"
+
+msgid "Markdown"
+msgstr "Markdown"
+
+msgid "Medium"
+msgstr "Średnia"
+
+msgid "Mode"
+msgstr "Tryb"
+
+msgid "More editor options"
+msgstr "Więcej opcji edytora"
+
+msgid "More formatting"
+msgstr "Więcej formatowania"
+
+msgid "More inserts"
+msgstr "Więcej elementów do wstawienia"
+
+msgid "More tools"
+msgstr "Więcej narzędzi"
+
+msgid "Move column left"
+msgstr "Przesuń kolumnę w lewo"
+
+msgid "Move column right"
+msgstr "Przesuń kolumnę w prawo"
+
+msgid "Move row down"
+msgstr "Przesuń wiersz w dół"
+
+msgid "Move row up"
+msgstr "Przesuń wiersz w górę"
+
+msgid "Narrow"
+msgstr "Wąska"
+
+msgid "No address yet"
+msgstr "Brak adresu"
+
+msgid "No commands matching \"{query}\""
+msgstr "Brak poleceń pasujących do „{query}”"
+
+msgid "No matches"
+msgstr "Brak dopasowań"
+
+msgid "Normal text"
+msgstr "Zwykły tekst"
+
+msgid "Numbered List"
+msgstr "Lista numerowana"
+
+msgid "Numbered list"
+msgstr "Lista numerowana"
+
+msgid "Open image"
+msgstr "Otwórz obraz"
+
+msgid "Paragraph focus"
+msgstr "Skupienie na akapicie"
+
+msgid "Picture"
+msgstr "Obraz"
+
+msgid "Poster URL (optional)"
+msgstr "Adres URL plakatu (opcjonalnie)"
+
+msgid "Quote"
+msgstr "Cytat"
+
+msgid "Reading mode"
+msgstr "Tryb czytania"
+
+msgid "Redo"
+msgstr "Ponów"
+
+msgid "Remove Column"
+msgstr "Usuń kolumnę"
+
+msgid "Remove Formatting"
+msgstr "Usuń formatowanie"
+
+msgid "Remove Row"
+msgstr "Usuń wiersz"
+
+msgid "Remove image"
+msgstr "Usuń obraz"
+
+msgid "Remove link"
+msgstr "Usuń link"
+
+msgid "Row and column options"
+msgstr "Opcje wierszy i kolumn"
+
+msgid "Rows"
+msgstr "Wiersze"
+
+msgid "Saved"
+msgstr "Zapisano"
+
+msgid "Saving…"
+msgstr "Zapisywanie…"
+
+msgid "Search emoji..."
+msgstr "Szukaj emoji..."
+
+msgid "Searching…"
+msgstr "Wyszukiwanie…"
+
+msgid "Select all cells"
+msgstr "Zaznacz wszystkie komórki"
+
+msgid "Set"
+msgstr "Ustaw"
+
+msgid "Set language"
+msgstr "Ustaw język"
+
+msgid "Spoiler"
+msgstr "Spoiler"
+
+msgid "Strikethrough"
+msgstr "Przekreślenie"
+
+msgid "Subscript"
+msgstr "Indeks dolny"
+
+msgid "Summary"
+msgstr "Podsumowanie"
+
+msgid "Superscript"
+msgstr "Indeks górny"
+
+msgid "Symbol"
+msgstr "Symbol"
+
+msgid "Symbols / Date"
+msgstr "Symbole / Data"
+
+msgid "Table"
+msgstr "Tabela"
+
+msgid "Table controls"
+msgstr "Narzędzia tabeli"
+
+msgid "Task List"
+msgstr "Lista zadań"
+
+msgid "Task list"
+msgstr "Lista zadań"
+
+msgid "Text"
+msgstr "Tekst"
+
+msgid "Text width"
+msgstr "Szerokość tekstu"
+
+msgid "Toggle / Details"
+msgstr "Sekcja rozwijana / Szczegóły"
+
+msgid "Toggle Header Row"
+msgstr "Włącz/wyłącz wiersz nagłówka"
+
+msgid "Toggle fullscreen"
+msgstr "Włącz/wyłącz pełny ekran"
+
+msgid "Type to filter…"
+msgstr "Pisz, aby filtrować…"
+
+msgid "Typewriter mode"
+msgstr "Tryb maszyny do pisania"
+
+msgid "Undo"
+msgstr "Cofnij"
+
+msgid "Unsaved changes"
+msgstr "Niezapisane zmiany"
+
+msgid "Upload"
+msgstr "Prześlij"
+
+msgid "Video"
+msgstr "Wideo"
+
+msgid "Video URL"
+msgstr "Adres URL filmu"
+
+msgid "Video from URL"
+msgstr "Film z adresu URL"
+
+msgid "View"
+msgstr "Widok"
+
+msgid "Visual"
+msgstr "Wizualny"
+
+msgid "Wide"
+msgstr "Szeroka"
+
+msgid "height"
+msgstr "wysokość"
+
+msgid "results"
+msgstr "wyników"
+
+msgid "stretch"
+msgstr "rozciągnięcie"
+
+msgid "{columns} by {rows} table"
+msgstr "Tabela {columns} × {rows}"
+
+msgid "{columns} × {rows} table"
+msgstr "Tabela {columns} × {rows}"
+
+msgid "{count} char"
+msgstr "{count} znak"
+
+msgid "{count} chars"
+msgstr "{count} znaków"
+
+msgid "{count} min read"
+msgstr "{count} min czytania"
+
+msgid "{count} word"
+msgstr "{count} słowo"
+
+msgid "{count} words"
+msgstr "{count} słów"

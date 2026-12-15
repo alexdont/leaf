@@ -1,5 +1,38 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Leaf ships its translations** (#42): German, Spanish, Estonian, French,
+  Italian, Polish, Russian, Ukrainian and Chinese, in
+  `priv/gettext/<locale>/LC_MESSAGES/leaf.po`, read by a Gettext backend of
+  Leaf's own (`Leaf.Gettext.Backend`, compiled only when `:gettext` is
+  present). A host no longer copies and translates the catalog: with
+  `:gettext` in the app, the editor is translated. A host's own backend is
+  still asked first and can override any string; Leaf's catalog fills in
+  what it does not translate, then English. Catalogs from
+  `phoenix_kit_publishing`, with thanks.
+- **`locale` attr**: the language of Leaf's own strings for one editor.
+  Without it, the locale of the host's gettext backend, else Gettext's
+  global one. `"pt-BR"` tries `pt_BR`, then `pt`.
+
+### Changed
+
+- A host backend with no translation for a string now shows Leaf's
+  translation instead of English. A host that wants English everywhere
+  uses `locale="en"`.
+
+### Fixed
+
+- **Enter after a code block's closing fence** (```` ```| ````, hybrid
+  mode) makes a new line below the block, and Enter before the opening fence
+  one above it. It was taken for a new line of code past the fence, and
+  nothing happened.
+- **The slash menu typed mid-line or in a table cell** (#41) offered Link
+  under `deny={[:links]}` and showed English labels in a translated editor.
+  Only the menu at the start of a paragraph did both right.
+
 ## 0.15.0 — 2026-12-11
 
 A slash menu, controls on tables, a View menu with reading, typewriter and

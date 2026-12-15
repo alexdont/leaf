@@ -521,3 +521,49 @@ test("hybrid: the caret in a code block is read the same with its fences shown",
   assert.deepEqual(e._captureBlockCaret(), hidden);
   e.cleanup();
 });
+
+// Enter right after the closing fence (```|) opens a new line below the
+// block, as after any other block. It was taken for a new code line, past
+// the fence, so nothing happened. Right before the opening fence (|```js)
+// it opens one above. Either way the block and its code stay as they were.
+test("hybrid: Enter after the closing fence makes a new line below the block; before the opening fence, above it", { skip: dom.skip }, () => {
+  for (const [where, want] of [
+    ["end", 'p:"Intro" pre:"one\\n  two\\nthree\\n" p:"" p:"End"'],
+    ["start", 'p:"Intro" p:"" pre:"one\\n  two\\nthree\\n" p:"End"']
+  ]) {
+    const e = dom.editor(PRE, "hybrid");
+    caretIn(e._visualEl.querySelector("code").firstChild, 1);
+    e._syncCodeFences();
+    const fences = e._visualEl.querySelectorAll(".leaf-code-fence");
+    assert.equal(fences.length, 2, "fences shown");
+    if (where === "end") caretIn(fences[1].firstChild, fences[1].textContent.length);
+    else caretIn(fences[0].firstChild, 0);
+    assert.equal(key(e, "Enter"), true, where + ": handled");
+    const s = window.getSelection();
+    const p = s.anchorNode.nodeType === 1 ? s.anchorNode : s.anchorNode.parentElement;
+    assert.equal(p.tagName, "P", where + ": caret in a paragraph");
+    assert.equal(p.textContent, "", where + ": an empty one");
+    e._syncCodeFences();
+    assert.equal(blocks(e), want, where);
+    assert.equal(e._currentMarkdown().includes("```js\none\n  two\nthree\n```"), true, where + ": code unchanged");
+    e.cleanup();
+  }
+});
+
+// The cases next to it keep their meaning: Enter in the middle of the
+// closing fence, or before it, is still a line in the code.
+test("hybrid: Enter just before the closing fence is still a new code line", { skip: dom.skip }, () => {
+  const e = dom.editor(PRE, "hybrid");
+  caretIn(e._visualEl.querySelector("code").firstChild, 1);
+  e._syncCodeFences();
+  const close = e._visualEl.querySelectorAll(".leaf-code-fence")[1];
+  const code = e._visualEl.querySelector("code");
+  const before = code.textContent;
+  // The closing span starts with its own "\n" when the code has none.
+  const at = close.textContent.indexOf("`");
+  caretIn(close.firstChild, at);
+  key(e, "Enter");
+  assert.equal(e._visualEl.querySelectorAll("pre").length, 1);
+  assert.equal(code.textContent.length, before.length + 1, "one newline added inside the block");
+  e.cleanup();
+});

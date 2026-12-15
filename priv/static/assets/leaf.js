@@ -22000,6 +22000,16 @@
           changed("code-enter");
           return true;
         }
+        // Shown fences, caret past the closing one (```|) or before the
+        // opening one (|```js): a new line beside the block, as after any
+        // other block. Taken for a code line, the newline went past the
+        // fence, and nothing happened.
+        if (fenced && range.collapsed && !e.shiftKey && (o === 0 || o === text.length) &&
+            codeFenceParts(text).ok) {
+          paragraphBeside(o !== 0);
+          changed("code-leave");
+          return true;
+        }
         var lineIsEmpty = range.collapsed && lineStart === lineEnd;
         var lastBodyLine = fenced ? /^\n[`~]{3,}[ \t]*$/.test(rest) : onLastLine;
         if (lineIsEmpty && lastBodyLine && lineStart > 0 && !e.shiftKey) {
@@ -24973,7 +24983,7 @@
       insertItems.push({ action: "symbols", group: "Insert", badge: "Ω", label: "Symbol", hint: "picker", keywords: "symbol symbols arrow math special character" });
 
       if (scope === "table" || scope === true) {
-        return formatItems.concat(insertItems, [
+        return this._slashFinish(formatItems.concat(insertItems, [
           { action: "table:rowBelow", group: "Table", badge: "+R", label: "Add row below", hint: "row", keywords: "row rows below add insert table" },
           { action: "table:rowAbove", group: "Table", badge: "↑R", label: "Add row above", hint: "row", keywords: "row rows above add insert table", searchOnly: true },
           { action: "table:colRight", group: "Table", badge: "+C", label: "Add column right", hint: "col", keywords: "column columns col right add insert table" },
@@ -24981,11 +24991,11 @@
           { action: "table:alignLeft", group: "Table", badge: "⇤", label: "Align left", hint: "left", keywords: "align alignment left column table", searchOnly: true },
           { action: "table:alignCenter", group: "Table", badge: "↔", label: "Align center", hint: "center", keywords: "align alignment center middle column table", searchOnly: true },
           { action: "table:alignRight", group: "Table", badge: "⇥", label: "Align right", hint: "right", keywords: "align alignment right column table", searchOnly: true }
-        ]);
+        ]));
       }
 
       if (scope === "inline") {
-        return formatItems.concat(insertItems);
+        return this._slashFinish(formatItems.concat(insertItems));
       }
 
       var headings = [
@@ -25007,11 +25017,15 @@
         { action: "detailsBlock", group: "Blocks", badge: "▸", label: "Toggle / Details", hint: "details", keywords: "details toggle toggles collapsible accordion summary fold" },
         { action: "horizontalRule", group: "Blocks", badge: "—", label: "Divider", hint: "---", keywords: "divider dividers hr horizontal rule line separator" }
       ];
-      var all = headings.concat(formatItems, listsAndBlocks, insertItems);
-      // Link is offered only where links are allowed (the toolbar's does
-      // nothing under `deny: [:links]`).
+      return this._slashFinish(headings.concat(formatItems, listsAndBlocks, insertItems));
+    },
+
+    // What every slash menu gets, whatever its scope (start of a paragraph,
+    // mid-line, a table cell): Link only where links are allowed (the
+    // toolbar's does nothing under `deny: [:links]`), and labels in the
+    // host's language with the English name still searchable.
+    _slashFinish: function (all) {
       if (this._denyLinks) all = all.filter(function (it) { return it.action !== "link"; });
-      // Shown in the host's language; the English name stays searchable.
       all.forEach(function (it) {
         it.keywords = (it.keywords + " " + it.label.toLowerCase()).trim();
         it.label = tr(it.label);

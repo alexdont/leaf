@@ -418,23 +418,31 @@ defmodule Leaf do
 
   ## Gettext (optional)
 
-  To enable translations, configure a gettext backend:
+  Leaf ships translations of its own strings: German, Spanish, Estonian,
+  French, Italian, Polish, Russian, Ukrainian and Chinese
+  (`priv/gettext/<locale>/LC_MESSAGES/leaf.po`). With `:gettext` in your
+  app, the editor shows them in the current locale; nothing to copy.
+
+  The locale is, first that is set: the editor's `locale` attr, the locale
+  of your gettext backend (below), or Gettext's global one
+  (`Gettext.put_locale/1`). `"pt-BR"` tries `pt_BR`, then `pt`. A language
+  Leaf has no catalog for shows English.
+
+  To use your own translations, configure your backend, globally or per
+  editor with the `gettext_backend` attr:
 
       config :leaf, :gettext_backend, MyApp.Gettext
 
-  Otherwise, English strings are used as-is.
-
-  Leaf ships its own catalog template at `priv/gettext/leaf.pot` — a
-  host's `mix gettext.extract` cannot see msgids living in a dependency's
-  source, so copy it in and merge instead of extracting:
+  Your backend is asked first (the `"leaf"` domain, then `"default"`), so it
+  can override any string, and a string it has no translation for comes
+  from Leaf's catalog. Leaf's template is `priv/gettext/leaf.pot` (a host's
+  `mix gettext.extract` cannot see msgids in a dependency's source, so copy
+  it in and merge):
 
       cp deps/leaf/priv/gettext/leaf.pot priv/gettext/leaf.pot
       mix gettext.merge priv/gettext
 
-  Then translate `priv/gettext/<locale>/LC_MESSAGES/leaf.po`. Lookups try
-  the `"leaf"` domain first and fall back to the `"default"` domain, so
-  hosts that would rather keep every string in `default.po` can append the
-  msgids there and skip the extra domain.
+  Without `:gettext`, English strings are used as-is.
 
   The strings leaf.js draws itself (popovers, dialogs, the block menu) are in
   the catalog too, and reach the browser translated as `data-leaf-i18n`.
@@ -753,6 +761,9 @@ defmodule Leaf do
   # opening a console. A debugging aid, not a shipping switch.
   attr(:debug_typing, :boolean, default: false)
   attr(:gettext_backend, :any, default: nil)
+  # The language of Leaf's own strings ("et", "pt-BR"): see "Gettext" in the
+  # moduledoc. nil: the host backend's locale, else Gettext's global one.
+  attr(:locale, :string, default: nil)
   attr(:upload_handler, :any, default: nil)
   attr(:sync_input_name, :string, default: nil)
   attr(:class, :string, default: nil)
@@ -865,6 +876,7 @@ defmodule Leaf do
      |> assign_new(:collaboration, fn -> nil end)
      |> assign_new(:debug_typing, fn -> false end)
      |> assign_new(:gettext_backend, fn -> nil end)
+     |> assign_new(:locale, fn -> nil end)
      |> assign_new(:readonly, fn -> false end)
      |> assign_new(:upload_handler, fn -> nil end)
      |> assign_new(:sync_input_name, fn -> nil end)
@@ -1236,6 +1248,7 @@ defmodule Leaf do
   @impl true
   def render(assigns) do
     Process.put(:leaf_gettext_backend, assigns[:gettext_backend])
+    Process.put(:leaf_locale, assigns[:locale])
 
     deny = effective_deny(assigns)
     validate_deny!(deny)

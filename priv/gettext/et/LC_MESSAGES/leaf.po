@@ -1,0 +1,571 @@
+## "msgid"s in this file come from POT (.pot) files.
+###
+### Do not add, change, or remove "msgid"s manually here as
+### they're tied to the ones in the corresponding POT file
+### (with the same domain).
+###
+### Use "mix gettext.extract --merge" or "mix gettext.merge"
+### to merge POT files into PO files.
+msgid ""
+msgstr ""
+"Language: et\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "Add Column Right"
+msgstr "Lisa veerg paremale"
+
+msgid "Add Row Below"
+msgstr "Lisa rida alla"
+
+msgid "Add column left"
+msgstr "Lisa veerg vasakule"
+
+msgid "Add column on right"
+msgstr "Lisa veerg paremale"
+
+msgid "Add column right"
+msgstr "Lisa veerg paremale"
+
+msgid "Add row above"
+msgstr "Lisa rida üles"
+
+msgid "Add row at bottom"
+msgstr "Lisa rida alla"
+
+msgid "Add row below"
+msgstr "Lisa rida alla"
+
+msgid "Align Center"
+msgstr "Joonda keskele"
+
+msgid "Align Left"
+msgstr "Joonda vasakule"
+
+msgid "Align Right"
+msgstr "Joonda paremale"
+
+msgid "Align center"
+msgstr "Joonda keskele"
+
+msgid "Align left"
+msgstr "Joonda vasakule"
+
+msgid "Align right"
+msgstr "Joonda paremale"
+
+msgid "Alt text (optional)"
+msgstr "Alternatiivtekst (valikuline)"
+
+msgid "Alt text..."
+msgstr "Alternatiivtekst..."
+
+msgid "Audio"
+msgstr "Heli"
+
+msgid "Blockquote"
+msgstr "Tsitaadiplokk"
+
+msgid "Blocks"
+msgstr "Plokid"
+
+msgid "Bold"
+msgstr "Paks"
+
+msgid "Bullet List"
+msgstr "Punktloend"
+
+msgid "Bullet list"
+msgstr "Punktloend"
+
+msgid "Button"
+msgstr "Nupp"
+
+msgid "By URL"
+msgstr "URL-i kaudu"
+
+msgid "Callout"
+msgstr "Esiletõstetud plokk"
+
+msgid "Cancel"
+msgstr "Tühista"
+
+msgid "Caption..."
+msgstr "Pealdis..."
+
+msgid "Choose table size"
+msgstr "Vali tabeli suurus"
+
+msgid "Clean up"
+msgstr "Puhastamine"
+
+msgid "Click or Enter"
+msgstr "Klõpsa või vajuta Enter"
+
+msgid "Code Block"
+msgstr "Koodiplokk"
+
+msgid "Code block"
+msgstr "Koodiplokk"
+
+msgid "Code language"
+msgstr "Koodi keel"
+
+msgid "Column align"
+msgstr "Veeru joondus"
+
+msgid "Columns"
+msgstr "Veerud"
+
+msgid "Components"
+msgstr "Komponendid"
+
+msgid "Copied"
+msgstr "Kopeeritud"
+
+msgid "Copy"
+msgstr "Kopeeri"
+
+msgid "Copy as HTML"
+msgstr "Kopeeri HTML-ina"
+
+msgid "Copy as Markdown"
+msgstr "Kopeeri Markdownina"
+
+msgid "Create"
+msgstr "Loo"
+
+msgid "Decrease Indent"
+msgstr "Vähenda taanet"
+
+msgid "Delete"
+msgstr "Kustuta"
+
+msgid "Delete column"
+msgstr "Eemalda veerg"
+
+msgid "Delete row"
+msgstr "Eemalda rida"
+
+msgid "Delete table"
+msgstr "Kustuta tabel"
+
+msgid "Describe the image"
+msgstr "Kirjeldage pilti"
+
+msgid "Details / Accordion"
+msgstr "Üksikasjad / Akordion"
+
+msgid "Divider"
+msgstr "Eraldusjoon"
+
+msgid "Double-click to edit"
+msgstr "Muutmiseks topeltklõpsake"
+
+msgid "Download .md"
+msgstr "Laadi alla .md"
+
+msgid "Drag to resize · Double-click to fit content"
+msgstr "Lohistage suuruse muutmiseks · Topeltklõpsake sisu järgi sobitamiseks"
+
+msgid "Duplicate"
+msgstr "Dubleeri"
+
+msgid "Duplicate column"
+msgstr "Tee veerust koopia"
+
+msgid "Duplicate row"
+msgstr "Tee reast koopia"
+
+msgid "Edit"
+msgstr "Muuda"
+
+msgid "Edit <{tag}> source"
+msgstr "Muuda <{tag}> lähtekoodi"
+
+msgid "Edit image URL"
+msgstr "Muuda pildi URL-i"
+
+msgid "Edit link"
+msgstr "Muuda linki"
+
+msgid "Edit link URL"
+msgstr "Muuda lingi URL-i"
+
+msgid "Embedded page"
+msgstr "Manustatud leht"
+
+msgid "Emoji"
+msgstr "Emoji"
+
+msgid "Exit focus mode"
+msgstr "Välju fookusrežiimist"
+
+msgid "Exit fullscreen"
+msgstr "Välju täisekraanist"
+
+msgid "Exit reading mode"
+msgstr "Välju lugemisrežiimist"
+
+msgid "Export"
+msgstr "Eksport"
+
+msgid "Focus paragraph"
+msgstr "Tõsta lõik esile"
+
+msgid "Format"
+msgstr "Vorming"
+
+msgid "Full"
+msgstr "Täislaius"
+
+msgid "Fullscreen"
+msgstr "Täisekraan"
+
+msgid "HTML"
+msgstr "HTML"
+
+msgid "Header row"
+msgstr "Päiserida"
+
+msgid "Heading"
+msgstr "Pealkiri"
+
+msgid "Heading 1"
+msgstr "Pealkiri 1"
+
+msgid "Heading 2"
+msgstr "Pealkiri 2"
+
+msgid "Heading 3"
+msgstr "Pealkiri 3"
+
+msgid "Heading 4"
+msgstr "Pealkiri 4"
+
+msgid "Heading 5"
+msgstr "Pealkiri 5"
+
+msgid "Heading 6"
+msgstr "Pealkiri 6"
+
+msgid "Headings"
+msgstr "Pealkirjad"
+
+msgid "Headline text"
+msgstr "Pealkirja tekst"
+
+msgid "Horizontal Rule"
+msgstr "Horisontaalne joon"
+
+msgid "Hybrid"
+msgstr "Hübriid"
+
+msgid "Image"
+msgstr "Pilt"
+
+msgid "Image URL"
+msgstr "Pildi URL"
+
+msgid "Image alt text"
+msgstr "Pildi alternatiivtekst"
+
+msgid "Image caption"
+msgstr "Pildi pealdis"
+
+msgid "Image from URL"
+msgstr "Pilt URL-ilt"
+
+msgid "Increase Indent"
+msgstr "Suurenda taanet"
+
+msgid "Inline Code"
+msgstr "Reasisene kood"
+
+msgid "Inline code"
+msgstr "Reasisene kood"
+
+msgid "Insert"
+msgstr "Lisa"
+
+msgid "Insert Emoji"
+msgstr "Lisa emoji"
+
+msgid "Insert Image"
+msgstr "Lisa pilt"
+
+msgid "Insert Link"
+msgstr "Lisa link"
+
+msgid "Insert Table"
+msgstr "Lisa tabel"
+
+msgid "Insert Video"
+msgstr "Lisa video"
+
+msgid "Insert column here"
+msgstr "Lisa veerg siia"
+
+msgid "Insert column left"
+msgstr "Lisa veerg vasakule"
+
+msgid "Insert column right"
+msgstr "Lisa veerg paremale"
+
+msgid "Insert date"
+msgstr "Lisa kuupäev"
+
+msgid "Insert row above"
+msgstr "Lisa rida üles"
+
+msgid "Insert row below"
+msgstr "Lisa rida alla"
+
+msgid "Insert row here"
+msgstr "Lisa rida siia"
+
+msgid "Insert time"
+msgstr "Lisa kellaaeg"
+
+msgid "Italic"
+msgstr "Kaldkiri"
+
+msgid "Link"
+msgstr "Link"
+
+msgid "Link URL"
+msgstr "Lingi URL"
+
+msgid "List number"
+msgstr "Loendi number"
+
+msgid "Lists"
+msgstr "Loendid"
+
+msgid "Markdown"
+msgstr "Markdown"
+
+msgid "Medium"
+msgstr "Keskmine"
+
+msgid "Mode"
+msgstr "Režiim"
+
+msgid "More editor options"
+msgstr "Rohkem redaktori valikuid"
+
+msgid "More formatting"
+msgstr "Rohkem vormindust"
+
+msgid "More inserts"
+msgstr "Rohkem lisamisvalikuid"
+
+msgid "More tools"
+msgstr "Rohkem tööriistu"
+
+msgid "Move column left"
+msgstr "Liiguta veerg vasakule"
+
+msgid "Move column right"
+msgstr "Liiguta veerg paremale"
+
+msgid "Move row down"
+msgstr "Liiguta rida alla"
+
+msgid "Move row up"
+msgstr "Liiguta rida üles"
+
+msgid "Narrow"
+msgstr "Kitsas"
+
+msgid "No address yet"
+msgstr "Aadress puudub"
+
+msgid "No commands matching \"{query}\""
+msgstr "Otsingule „{query}“ vastavaid käske ei leitud"
+
+msgid "No matches"
+msgstr "Vasteid pole"
+
+msgid "Normal text"
+msgstr "Tavaline tekst"
+
+msgid "Numbered List"
+msgstr "Nummerdatud loend"
+
+msgid "Numbered list"
+msgstr "Nummerdatud loend"
+
+msgid "Open image"
+msgstr "Ava pilt"
+
+msgid "Paragraph focus"
+msgstr "Lõigu esiletõstmine"
+
+msgid "Picture"
+msgstr "Pilt"
+
+msgid "Poster URL (optional)"
+msgstr "Kaanepildi URL (valikuline)"
+
+msgid "Quote"
+msgstr "Tsitaat"
+
+msgid "Reading mode"
+msgstr "Lugemisrežiim"
+
+msgid "Redo"
+msgstr "Tee uuesti"
+
+msgid "Remove Column"
+msgstr "Eemalda veerg"
+
+msgid "Remove Formatting"
+msgstr "Eemalda vorming"
+
+msgid "Remove Row"
+msgstr "Eemalda rida"
+
+msgid "Remove image"
+msgstr "Eemalda pilt"
+
+msgid "Remove link"
+msgstr "Eemalda link"
+
+msgid "Row and column options"
+msgstr "Rea ja veeru valikud"
+
+msgid "Rows"
+msgstr "Read"
+
+msgid "Saved"
+msgstr "Salvestatud"
+
+msgid "Saving…"
+msgstr "Salvestamine…"
+
+msgid "Search emoji..."
+msgstr "Otsi emojit..."
+
+msgid "Searching…"
+msgstr "Otsin…"
+
+msgid "Select all cells"
+msgstr "Vali kõik lahtrid"
+
+msgid "Set"
+msgstr "Määra"
+
+msgid "Set language"
+msgstr "Määra keel"
+
+msgid "Spoiler"
+msgstr "Spoiler"
+
+msgid "Strikethrough"
+msgstr "Läbikriipsutus"
+
+msgid "Subscript"
+msgstr "Alaindeks"
+
+msgid "Summary"
+msgstr "Kokkuvõte"
+
+msgid "Superscript"
+msgstr "Ülaindeks"
+
+msgid "Symbol"
+msgstr "Sümbol"
+
+msgid "Symbols / Date"
+msgstr "Sümbolid / Kuupäev"
+
+msgid "Table"
+msgstr "Tabel"
+
+msgid "Table controls"
+msgstr "Tabeli tööriistad"
+
+msgid "Task List"
+msgstr "Ülesannete loend"
+
+msgid "Task list"
+msgstr "Ülesannete loend"
+
+msgid "Text"
+msgstr "Tekst"
+
+msgid "Text width"
+msgstr "Teksti laius"
+
+msgid "Toggle / Details"
+msgstr "Ahendatav plokk / üksikasjad"
+
+msgid "Toggle Header Row"
+msgstr "Lülita päiserida sisse/välja"
+
+msgid "Toggle fullscreen"
+msgstr "Lülita täisekraan sisse/välja"
+
+msgid "Type to filter…"
+msgstr "Filtreerimiseks kirjuta…"
+
+msgid "Typewriter mode"
+msgstr "Kirjutusmasinarežiim"
+
+msgid "Undo"
+msgstr "Võta tagasi"
+
+msgid "Unsaved changes"
+msgstr "Salvestamata muudatused"
+
+msgid "Upload"
+msgstr "Laadi üles"
+
+msgid "Video"
+msgstr "Video"
+
+msgid "Video URL"
+msgstr "Video URL"
+
+msgid "Video from URL"
+msgstr "Video URL-ilt"
+
+msgid "View"
+msgstr "Vaade"
+
+msgid "Visual"
+msgstr "Visuaalne"
+
+msgid "Wide"
+msgstr "Lai"
+
+msgid "height"
+msgstr "kõrgus"
+
+msgid "results"
+msgstr "tulemust"
+
+msgid "stretch"
+msgstr "venitus"
+
+msgid "{columns} by {rows} table"
+msgstr "Tabel {columns} × {rows}"
+
+msgid "{columns} × {rows} table"
+msgstr "Tabel {columns} × {rows}"
+
+msgid "{count} char"
+msgstr "{count} märk"
+
+msgid "{count} chars"
+msgstr "{count} märki"
+
+msgid "{count} min read"
+msgstr "{count} min lugemist"
+
+msgid "{count} word"
+msgstr "{count} sõna"
+
+msgid "{count} words"
+msgstr "{count} sõna"

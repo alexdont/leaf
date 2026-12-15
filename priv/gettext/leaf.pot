@@ -1,15 +1,15 @@
 ## Leaf editor UI strings.
 ##
-## Leaf's msgids live in a dependency's source, which a host's
-## `mix gettext.extract` cannot see. Copy this file into your own
-## `priv/gettext/` and run `mix gettext.merge priv/gettext` to get
-## `<locale>/LC_MESSAGES/leaf.po` files to translate.
+## Leaf ships its translations next to this file
+## (`<locale>/LC_MESSAGES/leaf.po`): a host needs none of its own.
 ##
-## Leaf looks up the "leaf" domain first and falls back to "default", so
-## you can also paste these msgids into `default.pot` instead if you would
-## rather keep one catalog.
+## To override some strings, copy this file into your own `priv/gettext/`,
+## run `mix gettext.merge priv/gettext` and translate what you want
+## different; your backend is asked first (the "leaf" domain, then
+## "default"), Leaf's catalog fills in the rest.
 ##
-## Regenerate with `mix leaf.gettext.extract`.
+## Regenerate with `mix leaf.gettext.extract`, then
+## `mix gettext.merge priv/gettext` to bring the catalogs up to date.
 msgid ""
 msgstr ""
 "Language: \n"

@@ -1,0 +1,571 @@
+## "msgid"s in this file come from POT (.pot) files.
+###
+### Do not add, change, or remove "msgid"s manually here as
+### they're tied to the ones in the corresponding POT file
+### (with the same domain).
+###
+### Use "mix gettext.extract --merge" or "mix gettext.merge"
+### to merge POT files into PO files.
+msgid ""
+msgstr ""
+"Language: zh\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "Add Column Right"
+msgstr "在右侧添加列"
+
+msgid "Add Row Below"
+msgstr "在下方添加行"
+
+msgid "Add column left"
+msgstr "在左侧添加列"
+
+msgid "Add column on right"
+msgstr "在右侧添加列"
+
+msgid "Add column right"
+msgstr "在右侧添加列"
+
+msgid "Add row above"
+msgstr "在上方添加行"
+
+msgid "Add row at bottom"
+msgstr "在下方添加行"
+
+msgid "Add row below"
+msgstr "在下方添加行"
+
+msgid "Align Center"
+msgstr "居中对齐"
+
+msgid "Align Left"
+msgstr "左对齐"
+
+msgid "Align Right"
+msgstr "右对齐"
+
+msgid "Align center"
+msgstr "居中对齐"
+
+msgid "Align left"
+msgstr "左对齐"
+
+msgid "Align right"
+msgstr "右对齐"
+
+msgid "Alt text (optional)"
+msgstr "替代文本（可选）"
+
+msgid "Alt text..."
+msgstr "替代文本..."
+
+msgid "Audio"
+msgstr "音频"
+
+msgid "Blockquote"
+msgstr "块引用"
+
+msgid "Blocks"
+msgstr "区块"
+
+msgid "Bold"
+msgstr "粗体"
+
+msgid "Bullet List"
+msgstr "项目符号列表"
+
+msgid "Bullet list"
+msgstr "项目符号列表"
+
+msgid "Button"
+msgstr "按钮"
+
+msgid "By URL"
+msgstr "通过 URL"
+
+msgid "Callout"
+msgstr "标注框"
+
+msgid "Cancel"
+msgstr "取消"
+
+msgid "Caption..."
+msgstr "说明文字..."
+
+msgid "Choose table size"
+msgstr "选择表格大小"
+
+msgid "Clean up"
+msgstr "清理"
+
+msgid "Click or Enter"
+msgstr "点击或按回车键"
+
+msgid "Code Block"
+msgstr "代码块"
+
+msgid "Code block"
+msgstr "代码块"
+
+msgid "Code language"
+msgstr "代码语言"
+
+msgid "Column align"
+msgstr "列对齐"
+
+msgid "Columns"
+msgstr "列"
+
+msgid "Components"
+msgstr "组件"
+
+msgid "Copied"
+msgstr "已复制"
+
+msgid "Copy"
+msgstr "复制"
+
+msgid "Copy as HTML"
+msgstr "复制为 HTML"
+
+msgid "Copy as Markdown"
+msgstr "复制为 Markdown"
+
+msgid "Create"
+msgstr "创建"
+
+msgid "Decrease Indent"
+msgstr "减少缩进"
+
+msgid "Delete"
+msgstr "删除"
+
+msgid "Delete column"
+msgstr "删除列"
+
+msgid "Delete row"
+msgstr "删除行"
+
+msgid "Delete table"
+msgstr "删除表格"
+
+msgid "Describe the image"
+msgstr "描述图片"
+
+msgid "Details / Accordion"
+msgstr "详情 / 折叠面板"
+
+msgid "Divider"
+msgstr "分隔线"
+
+msgid "Double-click to edit"
+msgstr "双击编辑"
+
+msgid "Download .md"
+msgstr "下载 .md"
+
+msgid "Drag to resize · Double-click to fit content"
+msgstr "拖动以调整大小 · 双击以适应内容"
+
+msgid "Duplicate"
+msgstr "创建副本"
+
+msgid "Duplicate column"
+msgstr "复制列"
+
+msgid "Duplicate row"
+msgstr "复制行"
+
+msgid "Edit"
+msgstr "编辑"
+
+msgid "Edit <{tag}> source"
+msgstr "编辑 <{tag}> 源代码"
+
+msgid "Edit image URL"
+msgstr "编辑图片 URL"
+
+msgid "Edit link"
+msgstr "编辑链接"
+
+msgid "Edit link URL"
+msgstr "编辑链接 URL"
+
+msgid "Embedded page"
+msgstr "嵌入页面"
+
+msgid "Emoji"
+msgstr "表情符号"
+
+msgid "Exit focus mode"
+msgstr "退出专注模式"
+
+msgid "Exit fullscreen"
+msgstr "退出全屏"
+
+msgid "Exit reading mode"
+msgstr "退出阅读模式"
+
+msgid "Export"
+msgstr "导出"
+
+msgid "Focus paragraph"
+msgstr "聚焦当前段落"
+
+msgid "Format"
+msgstr "格式"
+
+msgid "Full"
+msgstr "全宽"
+
+msgid "Fullscreen"
+msgstr "全屏"
+
+msgid "HTML"
+msgstr "HTML"
+
+msgid "Header row"
+msgstr "标题行"
+
+msgid "Heading"
+msgstr "标题"
+
+msgid "Heading 1"
+msgstr "标题 1"
+
+msgid "Heading 2"
+msgstr "标题 2"
+
+msgid "Heading 3"
+msgstr "标题 3"
+
+msgid "Heading 4"
+msgstr "标题 4"
+
+msgid "Heading 5"
+msgstr "标题 5"
+
+msgid "Heading 6"
+msgstr "标题 6"
+
+msgid "Headings"
+msgstr "标题"
+
+msgid "Headline text"
+msgstr "大标题文本"
+
+msgid "Horizontal Rule"
+msgstr "水平线"
+
+msgid "Hybrid"
+msgstr "混合"
+
+msgid "Image"
+msgstr "图片"
+
+msgid "Image URL"
+msgstr "图片 URL"
+
+msgid "Image alt text"
+msgstr "图片替代文本"
+
+msgid "Image caption"
+msgstr "图片说明"
+
+msgid "Image from URL"
+msgstr "通过网址插入图片"
+
+msgid "Increase Indent"
+msgstr "增加缩进"
+
+msgid "Inline Code"
+msgstr "行内代码"
+
+msgid "Inline code"
+msgstr "行内代码"
+
+msgid "Insert"
+msgstr "插入"
+
+msgid "Insert Emoji"
+msgstr "插入表情符号"
+
+msgid "Insert Image"
+msgstr "插入图片"
+
+msgid "Insert Link"
+msgstr "插入链接"
+
+msgid "Insert Table"
+msgstr "插入表格"
+
+msgid "Insert Video"
+msgstr "插入视频"
+
+msgid "Insert column here"
+msgstr "在此处插入列"
+
+msgid "Insert column left"
+msgstr "在左侧添加列"
+
+msgid "Insert column right"
+msgstr "在右侧添加列"
+
+msgid "Insert date"
+msgstr "插入日期"
+
+msgid "Insert row above"
+msgstr "在上方添加行"
+
+msgid "Insert row below"
+msgstr "在下方添加行"
+
+msgid "Insert row here"
+msgstr "在此处插入行"
+
+msgid "Insert time"
+msgstr "插入时间"
+
+msgid "Italic"
+msgstr "斜体"
+
+msgid "Link"
+msgstr "链接"
+
+msgid "Link URL"
+msgstr "链接 URL"
+
+msgid "List number"
+msgstr "列表编号"
+
+msgid "Lists"
+msgstr "列表"
+
+msgid "Markdown"
+msgstr "Markdown"
+
+msgid "Medium"
+msgstr "适中"
+
+msgid "Mode"
+msgstr "模式"
+
+msgid "More editor options"
+msgstr "更多编辑器选项"
+
+msgid "More formatting"
+msgstr "更多格式"
+
+msgid "More inserts"
+msgstr "更多插入项"
+
+msgid "More tools"
+msgstr "更多工具"
+
+msgid "Move column left"
+msgstr "左移列"
+
+msgid "Move column right"
+msgstr "右移列"
+
+msgid "Move row down"
+msgstr "下移行"
+
+msgid "Move row up"
+msgstr "上移行"
+
+msgid "Narrow"
+msgstr "窄"
+
+msgid "No address yet"
+msgstr "尚无地址"
+
+msgid "No commands matching \"{query}\""
+msgstr "没有与“{query}”匹配的命令"
+
+msgid "No matches"
+msgstr "无匹配项"
+
+msgid "Normal text"
+msgstr "正文"
+
+msgid "Numbered List"
+msgstr "编号列表"
+
+msgid "Numbered list"
+msgstr "编号列表"
+
+msgid "Open image"
+msgstr "打开图片"
+
+msgid "Paragraph focus"
+msgstr "段落聚焦"
+
+msgid "Picture"
+msgstr "图片"
+
+msgid "Poster URL (optional)"
+msgstr "封面图片网址（可选）"
+
+msgid "Quote"
+msgstr "引用"
+
+msgid "Reading mode"
+msgstr "阅读模式"
+
+msgid "Redo"
+msgstr "重做"
+
+msgid "Remove Column"
+msgstr "删除列"
+
+msgid "Remove Formatting"
+msgstr "清除格式"
+
+msgid "Remove Row"
+msgstr "删除行"
+
+msgid "Remove image"
+msgstr "移除图片"
+
+msgid "Remove link"
+msgstr "移除链接"
+
+msgid "Row and column options"
+msgstr "行和列选项"
+
+msgid "Rows"
+msgstr "行"
+
+msgid "Saved"
+msgstr "已保存"
+
+msgid "Saving…"
+msgstr "正在保存…"
+
+msgid "Search emoji..."
+msgstr "搜索表情符号..."
+
+msgid "Searching…"
+msgstr "正在搜索…"
+
+msgid "Select all cells"
+msgstr "选择所有单元格"
+
+msgid "Set"
+msgstr "设置"
+
+msgid "Set language"
+msgstr "设置语言"
+
+msgid "Spoiler"
+msgstr "剧透"
+
+msgid "Strikethrough"
+msgstr "删除线"
+
+msgid "Subscript"
+msgstr "下标"
+
+msgid "Summary"
+msgstr "摘要"
+
+msgid "Superscript"
+msgstr "上标"
+
+msgid "Symbol"
+msgstr "符号"
+
+msgid "Symbols / Date"
+msgstr "符号 / 日期"
+
+msgid "Table"
+msgstr "表格"
+
+msgid "Table controls"
+msgstr "表格控件"
+
+msgid "Task List"
+msgstr "任务列表"
+
+msgid "Task list"
+msgstr "任务列表"
+
+msgid "Text"
+msgstr "文本"
+
+msgid "Text width"
+msgstr "文本宽度"
+
+msgid "Toggle / Details"
+msgstr "折叠区块 / 详情"
+
+msgid "Toggle Header Row"
+msgstr "切换标题行"
+
+msgid "Toggle fullscreen"
+msgstr "切换全屏"
+
+msgid "Type to filter…"
+msgstr "输入以筛选…"
+
+msgid "Typewriter mode"
+msgstr "打字机模式"
+
+msgid "Undo"
+msgstr "撤销"
+
+msgid "Unsaved changes"
+msgstr "未保存的更改"
+
+msgid "Upload"
+msgstr "上传"
+
+msgid "Video"
+msgstr "视频"
+
+msgid "Video URL"
+msgstr "视频网址"
+
+msgid "Video from URL"
+msgstr "通过网址插入视频"
+
+msgid "View"
+msgstr "视图"
+
+msgid "Visual"
+msgstr "可视化"
+
+msgid "Wide"
+msgstr "宽"
+
+msgid "height"
+msgstr "高度"
+
+msgid "results"
+msgstr "条结果"
+
+msgid "stretch"
+msgstr "拉伸"
+
+msgid "{columns} by {rows} table"
+msgstr "{columns} 列 × {rows} 行的表格"
+
+msgid "{columns} × {rows} table"
+msgstr "{columns} 列 × {rows} 行的表格"
+
+msgid "{count} char"
+msgstr "{count} 个字符"
+
+msgid "{count} chars"
+msgstr "{count} 个字符"
+
+msgid "{count} min read"
+msgstr "阅读 {count} 分钟"
+
+msgid "{count} word"
+msgstr "{count} 个词"
+
+msgid "{count} words"
+msgstr "{count} 个词"

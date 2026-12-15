@@ -1,0 +1,571 @@
+## "msgid"s in this file come from POT (.pot) files.
+###
+### Do not add, change, or remove "msgid"s manually here as
+### they're tied to the ones in the corresponding POT file
+### (with the same domain).
+###
+### Use "mix gettext.extract --merge" or "mix gettext.merge"
+### to merge POT files into PO files.
+msgid ""
+msgstr ""
+"Language: ru\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100 != 11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10||n%100>=20) ? 1 : 2);\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "Add Column Right"
+msgstr "Добавить столбец справа"
+
+msgid "Add Row Below"
+msgstr "Добавить строку ниже"
+
+msgid "Add column left"
+msgstr "Добавить столбец слева"
+
+msgid "Add column on right"
+msgstr "Добавить столбец справа"
+
+msgid "Add column right"
+msgstr "Добавить столбец справа"
+
+msgid "Add row above"
+msgstr "Добавить строку выше"
+
+msgid "Add row at bottom"
+msgstr "Добавить строку ниже"
+
+msgid "Add row below"
+msgstr "Добавить строку ниже"
+
+msgid "Align Center"
+msgstr "Выровнять по центру"
+
+msgid "Align Left"
+msgstr "Выровнять по левому краю"
+
+msgid "Align Right"
+msgstr "Выровнять по правому краю"
+
+msgid "Align center"
+msgstr "Выровнять по центру"
+
+msgid "Align left"
+msgstr "Выровнять по левому краю"
+
+msgid "Align right"
+msgstr "Выровнять по правому краю"
+
+msgid "Alt text (optional)"
+msgstr "Альтернативный текст (необязательно)"
+
+msgid "Alt text..."
+msgstr "Альтернативный текст..."
+
+msgid "Audio"
+msgstr "Аудио"
+
+msgid "Blockquote"
+msgstr "Блок цитаты"
+
+msgid "Blocks"
+msgstr "Блоки"
+
+msgid "Bold"
+msgstr "Жирный"
+
+msgid "Bullet List"
+msgstr "Маркированный список"
+
+msgid "Bullet list"
+msgstr "Маркированный список"
+
+msgid "Button"
+msgstr "Кнопка"
+
+msgid "By URL"
+msgstr "По URL"
+
+msgid "Callout"
+msgstr "Выноска"
+
+msgid "Cancel"
+msgstr "Отмена"
+
+msgid "Caption..."
+msgstr "Подпись..."
+
+msgid "Choose table size"
+msgstr "Выбрать размер таблицы"
+
+msgid "Clean up"
+msgstr "Очистка"
+
+msgid "Click or Enter"
+msgstr "Щёлкните или нажмите Enter"
+
+msgid "Code Block"
+msgstr "Блок кода"
+
+msgid "Code block"
+msgstr "Блок кода"
+
+msgid "Code language"
+msgstr "Язык кода"
+
+msgid "Column align"
+msgstr "Выравнивание столбца"
+
+msgid "Columns"
+msgstr "Столбцы"
+
+msgid "Components"
+msgstr "Компоненты"
+
+msgid "Copied"
+msgstr "Скопировано"
+
+msgid "Copy"
+msgstr "Копировать"
+
+msgid "Copy as HTML"
+msgstr "Копировать как HTML"
+
+msgid "Copy as Markdown"
+msgstr "Копировать как Markdown"
+
+msgid "Create"
+msgstr "Создать"
+
+msgid "Decrease Indent"
+msgstr "Уменьшить отступ"
+
+msgid "Delete"
+msgstr "Удалить"
+
+msgid "Delete column"
+msgstr "Удалить столбец"
+
+msgid "Delete row"
+msgstr "Удалить строку"
+
+msgid "Delete table"
+msgstr "Удалить таблицу"
+
+msgid "Describe the image"
+msgstr "Опишите изображение"
+
+msgid "Details / Accordion"
+msgstr "Детали / Аккордеон"
+
+msgid "Divider"
+msgstr "Разделитель"
+
+msgid "Double-click to edit"
+msgstr "Дважды щёлкните, чтобы изменить"
+
+msgid "Download .md"
+msgstr "Скачать .md"
+
+msgid "Drag to resize · Double-click to fit content"
+msgstr "Перетащите, чтобы изменить размер · Дважды щёлкните, чтобы подогнать под содержимое"
+
+msgid "Duplicate"
+msgstr "Дублировать"
+
+msgid "Duplicate column"
+msgstr "Дублировать столбец"
+
+msgid "Duplicate row"
+msgstr "Дублировать строку"
+
+msgid "Edit"
+msgstr "Изменить"
+
+msgid "Edit <{tag}> source"
+msgstr "Изменить исходный код <{tag}>"
+
+msgid "Edit image URL"
+msgstr "Изменить URL изображения"
+
+msgid "Edit link"
+msgstr "Изменить ссылку"
+
+msgid "Edit link URL"
+msgstr "Изменить URL ссылки"
+
+msgid "Embedded page"
+msgstr "Встроенная страница"
+
+msgid "Emoji"
+msgstr "Эмодзи"
+
+msgid "Exit focus mode"
+msgstr "Выйти из режима фокусировки"
+
+msgid "Exit fullscreen"
+msgstr "Выйти из полноэкранного режима"
+
+msgid "Exit reading mode"
+msgstr "Выйти из режима чтения"
+
+msgid "Export"
+msgstr "Экспорт"
+
+msgid "Focus paragraph"
+msgstr "Выделить текущий абзац"
+
+msgid "Format"
+msgstr "Формат"
+
+msgid "Full"
+msgstr "На всю ширину"
+
+msgid "Fullscreen"
+msgstr "Полноэкранный режим"
+
+msgid "HTML"
+msgstr "HTML"
+
+msgid "Header row"
+msgstr "Строка заголовков"
+
+msgid "Heading"
+msgstr "Заголовок"
+
+msgid "Heading 1"
+msgstr "Заголовок 1"
+
+msgid "Heading 2"
+msgstr "Заголовок 2"
+
+msgid "Heading 3"
+msgstr "Заголовок 3"
+
+msgid "Heading 4"
+msgstr "Заголовок 4"
+
+msgid "Heading 5"
+msgstr "Заголовок 5"
+
+msgid "Heading 6"
+msgstr "Заголовок 6"
+
+msgid "Headings"
+msgstr "Заголовки"
+
+msgid "Headline text"
+msgstr "Текст заголовка"
+
+msgid "Horizontal Rule"
+msgstr "Горизонтальная линия"
+
+msgid "Hybrid"
+msgstr "Гибридный"
+
+msgid "Image"
+msgstr "Изображение"
+
+msgid "Image URL"
+msgstr "URL изображения"
+
+msgid "Image alt text"
+msgstr "Альтернативный текст изображения"
+
+msgid "Image caption"
+msgstr "Подпись к изображению"
+
+msgid "Image from URL"
+msgstr "Изображение по ссылке"
+
+msgid "Increase Indent"
+msgstr "Увеличить отступ"
+
+msgid "Inline Code"
+msgstr "Встроенный код"
+
+msgid "Inline code"
+msgstr "Встроенный код"
+
+msgid "Insert"
+msgstr "Вставить"
+
+msgid "Insert Emoji"
+msgstr "Вставить эмодзи"
+
+msgid "Insert Image"
+msgstr "Вставить изображение"
+
+msgid "Insert Link"
+msgstr "Вставить ссылку"
+
+msgid "Insert Table"
+msgstr "Вставить таблицу"
+
+msgid "Insert Video"
+msgstr "Вставить видео"
+
+msgid "Insert column here"
+msgstr "Вставить столбец здесь"
+
+msgid "Insert column left"
+msgstr "Добавить столбец слева"
+
+msgid "Insert column right"
+msgstr "Добавить столбец справа"
+
+msgid "Insert date"
+msgstr "Вставить дату"
+
+msgid "Insert row above"
+msgstr "Добавить строку выше"
+
+msgid "Insert row below"
+msgstr "Добавить строку ниже"
+
+msgid "Insert row here"
+msgstr "Вставить строку здесь"
+
+msgid "Insert time"
+msgstr "Вставить время"
+
+msgid "Italic"
+msgstr "Курсив"
+
+msgid "Link"
+msgstr "Ссылка"
+
+msgid "Link URL"
+msgstr "URL ссылки"
+
+msgid "List number"
+msgstr "Номер пункта списка"
+
+msgid "Lists"
+msgstr "Списки"
+
+msgid "Markdown"
+msgstr "Markdown"
+
+msgid "Medium"
+msgstr "Средняя"
+
+msgid "Mode"
+msgstr "Режим"
+
+msgid "More editor options"
+msgstr "Другие параметры редактора"
+
+msgid "More formatting"
+msgstr "Другое форматирование"
+
+msgid "More inserts"
+msgstr "Другие вставки"
+
+msgid "More tools"
+msgstr "Другие инструменты"
+
+msgid "Move column left"
+msgstr "Переместить столбец влево"
+
+msgid "Move column right"
+msgstr "Переместить столбец вправо"
+
+msgid "Move row down"
+msgstr "Переместить строку вниз"
+
+msgid "Move row up"
+msgstr "Переместить строку вверх"
+
+msgid "Narrow"
+msgstr "Узкая"
+
+msgid "No address yet"
+msgstr "Адрес не указан"
+
+msgid "No commands matching \"{query}\""
+msgstr "Нет команд по запросу «{query}»"
+
+msgid "No matches"
+msgstr "Совпадений нет"
+
+msgid "Normal text"
+msgstr "Обычный текст"
+
+msgid "Numbered List"
+msgstr "Нумерованный список"
+
+msgid "Numbered list"
+msgstr "Нумерованный список"
+
+msgid "Open image"
+msgstr "Открыть изображение"
+
+msgid "Paragraph focus"
+msgstr "Фокус на абзаце"
+
+msgid "Picture"
+msgstr "Изображение"
+
+msgid "Poster URL (optional)"
+msgstr "URL обложки (необязательно)"
+
+msgid "Quote"
+msgstr "Цитата"
+
+msgid "Reading mode"
+msgstr "Режим чтения"
+
+msgid "Redo"
+msgstr "Повторить"
+
+msgid "Remove Column"
+msgstr "Удалить столбец"
+
+msgid "Remove Formatting"
+msgstr "Очистить форматирование"
+
+msgid "Remove Row"
+msgstr "Удалить строку"
+
+msgid "Remove image"
+msgstr "Удалить изображение"
+
+msgid "Remove link"
+msgstr "Удалить ссылку"
+
+msgid "Row and column options"
+msgstr "Параметры строки и столбца"
+
+msgid "Rows"
+msgstr "Строки"
+
+msgid "Saved"
+msgstr "Сохранено"
+
+msgid "Saving…"
+msgstr "Сохранение…"
+
+msgid "Search emoji..."
+msgstr "Поиск эмодзи..."
+
+msgid "Searching…"
+msgstr "Поиск…"
+
+msgid "Select all cells"
+msgstr "Выбрать все ячейки"
+
+msgid "Set"
+msgstr "Задать"
+
+msgid "Set language"
+msgstr "Выбрать язык"
+
+msgid "Spoiler"
+msgstr "Спойлер"
+
+msgid "Strikethrough"
+msgstr "Зачёркнутый"
+
+msgid "Subscript"
+msgstr "Подстрочный"
+
+msgid "Summary"
+msgstr "Краткое содержание"
+
+msgid "Superscript"
+msgstr "Надстрочный"
+
+msgid "Symbol"
+msgstr "Символ"
+
+msgid "Symbols / Date"
+msgstr "Символы / Дата"
+
+msgid "Table"
+msgstr "Таблица"
+
+msgid "Table controls"
+msgstr "Инструменты таблицы"
+
+msgid "Task List"
+msgstr "Список задач"
+
+msgid "Task list"
+msgstr "Список задач"
+
+msgid "Text"
+msgstr "Текст"
+
+msgid "Text width"
+msgstr "Ширина текста"
+
+msgid "Toggle / Details"
+msgstr "Раскрывающийся блок / подробности"
+
+msgid "Toggle Header Row"
+msgstr "Включить/выключить строку заголовка"
+
+msgid "Toggle fullscreen"
+msgstr "Включить/выключить полноэкранный режим"
+
+msgid "Type to filter…"
+msgstr "Введите текст для фильтрации…"
+
+msgid "Typewriter mode"
+msgstr "Режим пишущей машинки"
+
+msgid "Undo"
+msgstr "Отменить"
+
+msgid "Unsaved changes"
+msgstr "Несохранённые изменения"
+
+msgid "Upload"
+msgstr "Загрузить"
+
+msgid "Video"
+msgstr "Видео"
+
+msgid "Video URL"
+msgstr "URL видео"
+
+msgid "Video from URL"
+msgstr "Видео по ссылке"
+
+msgid "View"
+msgstr "Вид"
+
+msgid "Visual"
+msgstr "Визуальный"
+
+msgid "Wide"
+msgstr "Широкая"
+
+msgid "height"
+msgstr "высота"
+
+msgid "results"
+msgstr "результатов"
+
+msgid "stretch"
+msgstr "растяжение"
+
+msgid "{columns} by {rows} table"
+msgstr "Таблица {columns} × {rows}"
+
+msgid "{columns} × {rows} table"
+msgstr "Таблица {columns} × {rows}"
+
+msgid "{count} char"
+msgstr "{count} симв."
+
+msgid "{count} chars"
+msgstr "{count} симв."
+
+msgid "{count} min read"
+msgstr "{count} мин чтения"
+
+msgid "{count} word"
+msgstr "{count} сл."
+
+msgid "{count} words"
+msgstr "{count} сл."
