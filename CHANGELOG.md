@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.16.0 — 2026-12-15
+
+An editor for email templates (`preset={:email}`) with `Leaf.Email.to_html/2`
+for what it writes, Leaf's own translations in nine languages, and fixes.
 
 ### Added
 

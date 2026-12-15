@@ -25,7 +25,7 @@ Add `leaf` to your dependencies in `mix.exs`:
 ```elixir
 def deps do
   [
-    {:leaf, "~> 0.15"}
+    {:leaf, "~> 0.16"}
   ]
 end
 ```
@@ -52,7 +52,7 @@ If you prefer not to use the `deps/` import path (e.g., non-standard project str
 ```javascript
 // Load Leaf from CDN
 const script = document.createElement("script");
-script.src = "https://cdn.jsdelivr.net/gh/alexdont/leaf@v0.15.0/priv/static/assets/leaf.js";
+script.src = "https://cdn.jsdelivr.net/gh/alexdont/leaf@v0.16.0/priv/static/assets/leaf.js";
 script.onload = () => {
   // Leaf is now available at window.LeafHooks
 };
@@ -120,7 +120,9 @@ Then use it in your templates:
 | `id` | string | required | Unique editor ID |
 | `content` | string | `""` | Markdown content |
 | `mode` | `:hybrid` \| `:visual` \| `:markdown` \| `:html` | `:hybrid` | Initial editor mode |
-| `preset` | `:advanced` \| `:simple` | `:advanced` | Toolbar preset; `:simple` is a compact subset for comments and lightweight editing |
+| `preset` | `:advanced` \| `:simple` \| `:email` | `:advanced` | Toolbar preset; `:simple` is a compact subset for comments and lightweight editing, `:email` the tools of an email template (see [Email templates](#email-templates)) |
+| `variables` | list | `[]` | With `preset={:email}`: placeholders to insert, `["first_name"]` or `[%{key: "first_name", label: "First name"}]`, written as `{{key}}` |
+| `locale` | string | `nil` | Language of Leaf's own strings (`"et"`, `"pt-BR"`); default: the gettext backend's locale, else Gettext's global one |
 | `toolbar` | list | `[]` | Extra toolbar buttons (`:image`, `:video`) |
 | `deny` | list | `[]` | Disallowed features (`:links`, `:images`, `:video`, `:visual_mode`, `:hybrid_mode`, `:markdown_mode`, `:html_mode`); denied controls are hidden from the UI — see [Denying features](#denying-features) |
 | `preserve_tags` | list | `[]` | Custom component tag names to protect from the HTML round-trip — **required** for content using them, see [Custom component tags](#custom-component-tags) |
@@ -347,6 +349,40 @@ The minimal surface's padding has zero specificity, so a rule of yours wins
 without `!important`; `--leaf-minimal-padding` sets it outright, and
 `inset={false}` drops it (one line tall) for an editor inside your own
 padded box. Without a badge there is no right gutter.
+
+### Email templates
+
+`preset={:email}` is the editor for an email: headings 1-3, bold, italic,
+lists, links, images, a divider, a **Button** and **variables**. Nothing
+else, in the toolbar, the slash menu or the phone toolbar.
+
+```heex
+<.leaf_editor
+  id="order-shipped"
+  content={@template.markdown}
+  preset={:email}
+  variables={[%{key: "first_name", label: "First name"}, %{key: "order_id", label: "Order"}]}
+/>
+```
+
+- A **Button** is a link drawn as a button. One dialog asks for its text and
+  link (a double-click on it changes them); the link may be a variable. It
+  is written as `<a href="https://…" class="leaf-button">Shop now</a>`, so it
+  is still a working link wherever the markdown is rendered.
+- A **variable** goes in as `{{first_name}}`, from the toolbar's Insert
+  Variable menu or the slash menu (type `/first`).
+
+To send it, render the markdown with `Leaf.Email.to_html/2`:
+
+```elixir
+html = Leaf.Email.to_html(markdown, button_color: "#16a34a")
+```
+
+It uses Leaf's renderer and allow-list, then adds the inline styles email
+clients keep (many drop a `<style>` block): the Button solid and rounded,
+images no wider than the email, a thin divider. `{{placeholders}}` are left
+as written, also inside link and image addresses, for your own
+substitution. The result is the body's content; put it in your layout.
 
 ### Pasting
 
@@ -886,26 +922,31 @@ document across a cluster. Leaf has no opinion about how many nodes you run.
 
 ## Gettext (optional)
 
-To enable translations for toolbar tooltips:
+Leaf ships its own translations: German, Spanish, Estonian, French, Italian,
+Polish, Russian, Ukrainian and Chinese. With `:gettext` in your app the
+editor is translated, nothing to copy. The language is the editor's `locale`
+attr, else your gettext backend's locale, else Gettext's global one
+(`Gettext.put_locale/1`); `"pt-BR"` tries `pt_BR`, then `pt`. A language Leaf
+has no catalog for shows English.
+
+To change some of the wording, or add a language, give Leaf your backend:
 
 ```elixir
-# config/config.exs
+# config/config.exs (or the gettext_backend attr, per editor)
 config :leaf, :gettext_backend, MyApp.Gettext
 ```
 
-Without this config, English strings are used as-is.
-
-Leaf's msgids live in a dependency's source, which your `mix gettext.extract`
-cannot see — so Leaf ships the catalog template instead. Copy it in and merge:
+Your backend is asked first (the `"leaf"` domain, then `"default"`), and
+Leaf's catalog fills in whatever it does not translate. Leaf's msgids live in
+a dependency's source, which your `mix gettext.extract` cannot see, so copy
+the template in and merge:
 
 ```bash
 cp deps/leaf/priv/gettext/leaf.pot priv/gettext/leaf.pot
 mix gettext.merge priv/gettext
 ```
 
-Then translate `priv/gettext/<locale>/LC_MESSAGES/leaf.po`. Lookups try the
-`"leaf"` domain first and fall back to `"default"`, so you can also paste the
-msgids into `default.po` and skip the extra domain.
+Then translate what you want in `priv/gettext/<locale>/LC_MESSAGES/leaf.po`.
 
 The catalog covers the strings the browser draws too — the link and image
 popovers, the image-URL dialog, the block menu, the emoji search. The server
