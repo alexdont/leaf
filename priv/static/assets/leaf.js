@@ -3466,6 +3466,7 @@
       this._preserveTags = (this.el.dataset.preserveTags || "")
         .split(",")
         .filter(Boolean);
+      this._readEmailOptions();
       this._savedContent = this.el.dataset.initialMarkdown || "";
       this._hasEditorFocus = false;
       this._selectionTimer = null;
@@ -3930,6 +3931,7 @@
       if (this._collabOperations && !hadOperations) this._collabBaseline();
       this._collabAwareness = this.el.dataset.collabAwareness === "true";
       this._collabDebug = this.el.dataset.collabDebug === "true";
+      this._readEmailOptions();
       // The revision, the unacknowledged edits and the send interval are not
       // re-read here: a patch can land while an edit is still in the air,
       // and forgetting it would rebase the next incoming operation against a
@@ -8378,7 +8380,7 @@
         ' data-leaf-raw="' + esc(raw) + '"' +
         ' data-leaf-tag="' + esc(name) + '"' +
         ' title="' + esc(raw.replace(/\s+/g, " ").slice(0, 200)) + '">' +
-        '<span class="leaf-atomic-name">' + esc(name) + "</span>" +
+        '<span class="leaf-atomic-name">' + esc(name.toLowerCase() === "a" ? tr("Button") : name) + "</span>" +
         '<span class="leaf-atomic-hint">' + esc(tr("Double-click to edit")) + "</span>" +
         content +
         "</span>"
@@ -8500,6 +8502,7 @@
         e.stopPropagation();
         // The host's own form for this tag, if it has asked for one.
         if (self._hostEditsTag(chip)) self._requestTagEdit(chip);
+        else if (self._isEmailButtonChip(chip)) self._openEmailButtonDialog(chip);
         else self._openAtomicEditor(chip);
       };
 
@@ -11096,7 +11099,7 @@
       chip.setAttribute("title", match.raw.replace(/\s+/g, " ").slice(0, 200));
       var nameEl = document.createElement("span");
       nameEl.className = "leaf-atomic-name";
-      nameEl.textContent = atom.name;
+      nameEl.textContent = atom.name.toLowerCase() === "a" ? tr("Button") : atom.name;
       chip.appendChild(nameEl);
       if (value) {
         var valueEl = document.createElement("span");
@@ -19863,6 +19866,20 @@
 
       if (this._readonly) return;
 
+      // The email preset's inserts: each opens its own picker or dialog.
+      if (action === "emailButton") {
+        if (!this._denyLinks) this._openEmailButtonDialog(null);
+        return;
+      }
+      if (action === "variables") {
+        this._openVariablePicker();
+        return;
+      }
+      if (action.indexOf("variable:") === 0) {
+        this._insertVariable(action.slice(9));
+        return;
+      }
+
       // Snapshot before the action so it is undoable as one step, even if
       // the typing debounce has not fired yet.
       if (action !== "undo" && action !== "redo") {
@@ -23658,8 +23675,34 @@
         "font-size:0.72rem;font-weight:600;margin-bottom:0.3rem;opacity:0.8;";
       dialog.appendChild(label);
 
+      // `fields: [{key, label, value, placeholder}]`: one line each, and
+      // `onSubmit` gets `{key: value}`.
+      var fieldInputs = null;
+      if (opts.fields) {
+        fieldInputs = {};
+        opts.fields.forEach(function (f, i) {
+          if (i > 0 || f.label) {
+            var fl = document.createElement("div");
+            fl.textContent = f.label || "";
+            fl.style.cssText = "font-size:0.68rem;opacity:0.7;margin:" + (i ? "0.4rem" : "0") + " 0 0.15rem;";
+            dialog.appendChild(fl);
+          }
+          var fi = document.createElement("input");
+          fi.type = "text";
+          fi.className = "input input-xs input-bordered w-full";
+          fi.style.cssText = "font-size:0.8rem;width:100%;";
+          fi.value = f.value || "";
+          fi.placeholder = f.placeholder || "";
+          fi.setAttribute("data-leaf-prompt-field", f.key);
+          dialog.appendChild(fi);
+          fieldInputs[f.key] = fi;
+        });
+      }
+
       var input;
-      if (multiline) {
+      if (fieldInputs) {
+        input = fieldInputs[opts.fields[0].key];
+      } else if (multiline) {
         input = document.createElement("textarea");
         input.rows = 4;
         input.className = "textarea textarea-xs textarea-bordered w-full";
@@ -23671,9 +23714,11 @@
         input.className = "input input-xs input-bordered w-full";
         input.style.cssText = "font-size:0.8rem;width:100%;";
       }
-      input.value = opts.value || "";
-      input.placeholder = opts.placeholder || "";
-      dialog.appendChild(input);
+      if (!fieldInputs) {
+        input.value = opts.value || "";
+        input.placeholder = opts.placeholder || "";
+        dialog.appendChild(input);
+      }
 
       if (multiline) {
         var hint = document.createElement("div");
@@ -23702,6 +23747,10 @@
         if (finished) return;
         finished = true;
         var value = input.value;
+        if (fieldInputs) {
+          value = {};
+          Object.keys(fieldInputs).forEach(function (k) { value[k] = fieldInputs[k].value; });
+        }
         self._closeTextPrompt();
         if (submit) {
           if (opts.onSubmit) opts.onSubmit(value);
@@ -23717,7 +23766,7 @@
         e.preventDefault();
         finish(false);
       });
-      input.addEventListener("keydown", function (e) {
+      var onPromptKey = function (e) {
         if (e.key === "Enter") {
           // In a multiline prompt a bare Enter is a newline — only the
           // modifier submits.
@@ -23730,7 +23779,12 @@
           e.stopPropagation();
           finish(false);
         }
-      });
+      };
+      if (fieldInputs) {
+        Object.keys(fieldInputs).forEach(function (k) { fieldInputs[k].addEventListener("keydown", onPromptKey); });
+      } else {
+        input.addEventListener("keydown", onPromptKey);
+      }
       dialog.addEventListener("mousedown", function (e) {
         e.stopPropagation();
       });
@@ -24928,6 +24982,7 @@
     },
 
     _slashCommands: function (scope) {
+      this._slashScopeNow = scope;
       var formatItems = [
         { action: "bold", group: "Format", badge: "B", label: "Bold", hint: "**text**", keywords: "bold strong format weight" },
         { action: "italic", group: "Format", badge: "I", label: "Italic", hint: "*text*", keywords: "italic em emphasis format" },
@@ -25024,14 +25079,231 @@
     // mid-line, a table cell): Link only where links are allowed (the
     // toolbar's does nothing under `deny: [:links]`), and labels in the
     // host's language with the English name still searchable.
-    _slashFinish: function (all) {
-      if (this._denyLinks) all = all.filter(function (it) { return it.action !== "link"; });
+    _slashFinish: function (all, scope) {
+      if (this._preset === "email") all = this._emailSlashItems(all, scope || this._slashScopeNow);
+      if (this._denyLinks) all = all.filter(function (it) { return it.action !== "link" && it.action !== "emailButton"; });
       all.forEach(function (it) {
         it.keywords = (it.keywords + " " + it.label.toLowerCase()).trim();
         it.label = tr(it.label);
         if (it.group) it.group = tr(it.group);
       });
       return all;
+    },
+
+    // -- The email preset (`preset={:email}`) --
+    //
+    // A trimmed editor for email templates: headings 1-3, bold, italic,
+    // lists, links, images, a divider, a Button and the host's variables.
+    // A Button is a link drawn as a button, written in the markdown as
+    // `<a href="…" class="leaf-button">Label</a>`: plain HTML that is still a
+    // working link wherever the markdown is rendered, and that
+    // `Leaf.Email.to_html/2` gives an email-safe look. The server keeps it
+    // whole as a chip (`a` is a preserved tag in this preset).
+
+    _readEmailOptions: function () {
+      this._preset = this.el.dataset.leafPreset || "advanced";
+      var vars = [];
+      try {
+        vars = JSON.parse(this.el.dataset.leafVariables || "[]");
+      } catch (_e) {
+        vars = [];
+      }
+      this._variables = Array.isArray(vars) ? vars.filter(function (v) { return v && v.key; }) : [];
+    },
+
+    _EMAIL_SLASH_ACTIONS: {
+      heading1: true, heading2: true, heading3: true,
+      bold: true, italic: true, link: true,
+      bulletList: true, orderedList: true,
+      "insert-image": true, "insert-image-url": true,
+      horizontalRule: true
+    },
+
+    _emailSlashItems: function (all, scope) {
+      var allowed = this._EMAIL_SLASH_ACTIONS;
+      var out = all.filter(function (it) { return allowed[it.action]; });
+      // Not promoted to the short list: Heading 3 is there to be searched.
+      out.forEach(function (it) { if (it.action === "heading3") it.searchOnly = true; });
+      if (scope === "block") {
+        out.push({ action: "emailButton", group: "Insert", badge: "▭", label: "Button", hint: "link", keywords: "button cta call action link" });
+      }
+      this._variables.forEach(function (v) {
+        out.push({
+          action: "variable:" + v.key,
+          group: "Variables",
+          badge: "{}",
+          label: v.label || v.key,
+          hint: "{{" + v.key + "}}",
+          keywords: ("variable placeholder merge " + v.key + " " + (v.label || "")).toLowerCase()
+        });
+      });
+      return out;
+    },
+
+    _isEmailButtonChip: function (chip) {
+      return this._preset === "email" && chip && (chip.getAttribute("data-leaf-tag") || "").toLowerCase() === "a";
+    },
+
+    // `<a href="…" class="leaf-button">Label</a>` from what the writer typed.
+    _emailButtonSource: function (label, url) {
+      var text = String(label || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      var href = String(url || "").replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+      return '<a href="' + href + '" class="leaf-button">' + text + "</a>";
+    },
+
+    // Text and link of a Button chip's source, for the dialog.
+    _emailButtonParts: function (raw) {
+      var box = document.createElement("div");
+      box.innerHTML = raw || "";
+      var a = box.querySelector("a");
+      return a ? { label: a.textContent, url: a.getAttribute("href") || "" } : { label: "", url: "" };
+    },
+
+    // Insert a Button (chip null) or change one: Text and Link in one box.
+    // A link that is not http(s), mailto:, tel:, a path or a {{variable}}
+    // is refused, as for an ordinary link.
+    _openEmailButtonDialog: function (chip) {
+      var self = this;
+      var parts = chip ? this._emailButtonParts(chip.getAttribute("data-leaf-raw")) : { label: "", url: "https://" };
+      var saved = this._mode !== "markdown" ? this._captureEditorSelection() : null;
+      this._openTextPrompt({
+        label: chip ? tr("Edit button") : tr("Insert Button"),
+        fields: [
+          { key: "label", label: tr("Button text"), value: parts.label, placeholder: tr("Shop now") },
+          { key: "url", label: tr("Link"), value: parts.url, placeholder: "https://" }
+        ],
+        confirmLabel: chip ? tr("Save") : tr("Insert"),
+        anchor: chip || this._toolbarAnchor("emailButton"),
+        onSubmit: function (v) {
+          var label = (v.label || "").trim();
+          var url = (v.url || "").trim();
+          if (!label || !url || url === "https://") return;
+          if (!/^\{\{\s*[\w.-]+\s*\}\}$/.test(url) && !safeUrl(url, "link")) return;
+          var raw = self._emailButtonSource(label, url);
+          self._historyCaptureNow("email-button");
+          if (chip) {
+            self._replaceAtomicChipSource(chip, raw, "a");
+          } else if (self._mode === "markdown") {
+            self._insertMarkdownBlock(raw);
+          } else {
+            self._visualEl.focus({ preventScroll: true });
+            if (saved) self._restoreEditorSelection(saved);
+            self._handleCommand({ action: "insert_markdown", text: "\n" + raw + "\n", layout: "block" });
+          }
+          self._historyCapture("email-button");
+        }
+      });
+    },
+
+    // A chip given new source: drawn at once from what the client knows,
+    // then the server's preview (as `_openAtomicEditor` does).
+    _replaceAtomicChipSource: function (chip, raw, name) {
+      var tmp = document.createElement("div");
+      tmp.innerHTML = this._buildAtomicChip(raw, name);
+      var replacement = tmp.firstElementChild;
+      if (!replacement || !chip.parentNode) return;
+      chip.parentNode.replaceChild(replacement, chip);
+      var token = "atomic-" + Date.now() + "-" + Math.floor(Math.random() * 1e6);
+      this._pendingPreserved = { token: token, el: replacement };
+      this.pushEventTo(this.el, "render_preserved", { editor_id: this._editorId, token: token, raw: raw });
+      this._debouncedPushVisualChange();
+      this._updateCounts();
+    },
+
+    // `{{key}}` at the caret, in any mode.
+    _insertVariable: function (key) {
+      if (!key || !/^[\w.-]+$/.test(key)) return;
+      var text = "{{" + key + "}}";
+      if (this._mode === "markdown") {
+        var ta = this._getMarkdownTextarea();
+        if (!ta) return;
+        this._historyCaptureNow("variable");
+        this._insertAtTextarea(ta, text);
+        this._debouncedPushMarkdownChange(ta.value);
+        this._updateCounts();
+        return;
+      }
+      if (!this._visualEl) return;
+      this._historyCaptureNow("variable");
+      this._handleCommand({ action: "insert_markdown", text: text });
+    },
+
+    // The host's variables, as a menu under the toolbar button.
+    _openVariablePicker: function () {
+      var self = this;
+      this._closeVariablePicker();
+      if (!this._variables.length) return;
+      var saved = this._mode !== "markdown" ? this._captureEditorSelection() : null;
+      var menu = document.createElement("ul");
+      menu.className = "leaf-variable-picker menu menu-sm bg-base-100 rounded-box shadow-lg border border-base-300 p-1";
+      menu.setAttribute("contenteditable", "false");
+      menu.setAttribute("role", "menu");
+      menu.style.cssText = "position:absolute;z-index:60;min-width:12rem;max-height:16rem;overflow:auto;display:block;";
+      this._variables.forEach(function (v) {
+        var li = document.createElement("li");
+        var b = document.createElement("button");
+        b.type = "button";
+        b.setAttribute("role", "menuitem");
+        b.setAttribute("data-variable", v.key);
+        b.style.cssText = "display:flex;justify-content:space-between;gap:1rem;width:100%;";
+        var name = document.createElement("span");
+        name.textContent = v.label || v.key;
+        var code = document.createElement("span");
+        code.textContent = "{{" + v.key + "}}";
+        code.style.cssText = "font:0.7rem ui-monospace,monospace;opacity:0.55;";
+        b.appendChild(name);
+        b.appendChild(code);
+        b.addEventListener("mousedown", function (e) { e.preventDefault(); });
+        b.addEventListener("click", function (e) {
+          e.preventDefault();
+          self._closeVariablePicker();
+          if (saved) {
+            self._visualEl.focus({ preventScroll: true });
+            self._restoreEditorSelection(saved);
+          }
+          self._insertVariable(v.key);
+        });
+        li.appendChild(b);
+        menu.appendChild(li);
+      });
+      var host = this.el.querySelector("[data-visual-toolbar]") || this.el;
+      this._anchorPopupHost(host);
+      var hostRect = host.getBoundingClientRect();
+      var anchor = this._toolbarAnchor("variables");
+      var left = 8;
+      var top = hostRect.height + 4;
+      if (anchor && anchor.getBoundingClientRect) {
+        var r = anchor.getBoundingClientRect();
+        if (r.width || r.height) {
+          left = Math.max(0, Math.min(r.left - hostRect.left, hostRect.width - 200));
+          top = r.bottom - hostRect.top + 4;
+        }
+      }
+      menu.style.left = left + "px";
+      menu.style.top = top + "px";
+      host.appendChild(menu);
+      this._variablePicker = menu;
+      this._variablePickerCloser = function (e) {
+        if (e.type === "keydown" && e.key !== "Escape") return;
+        if (e.type === "mousedown" && menu.contains(e.target)) return;
+        self._closeVariablePicker();
+      };
+      setTimeout(function () {
+        document.addEventListener("mousedown", self._variablePickerCloser);
+        document.addEventListener("keydown", self._variablePickerCloser);
+      }, 0);
+    },
+
+    _closeVariablePicker: function () {
+      if (this._variablePickerCloser) {
+        document.removeEventListener("mousedown", this._variablePickerCloser);
+        document.removeEventListener("keydown", this._variablePickerCloser);
+        this._variablePickerCloser = null;
+      }
+      if (this._variablePicker && this._variablePicker.parentNode) {
+        this._variablePicker.parentNode.removeChild(this._variablePicker);
+      }
+      this._variablePicker = null;
     },
 
     _slashContext: function () {

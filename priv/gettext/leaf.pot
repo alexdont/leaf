@@ -84,6 +84,9 @@ msgstr ""
 msgid "Button"
 msgstr ""
 
+msgid "Button text"
+msgstr ""
+
 msgid "By URL"
 msgstr ""
 
@@ -184,6 +187,9 @@ msgid "Edit"
 msgstr ""
 
 msgid "Edit <{tag}> source"
+msgstr ""
+
+msgid "Edit button"
 msgstr ""
 
 msgid "Edit image URL"
@@ -291,6 +297,9 @@ msgstr ""
 msgid "Insert"
 msgstr ""
 
+msgid "Insert Button"
+msgstr ""
+
 msgid "Insert Emoji"
 msgstr ""
 
@@ -301,6 +310,9 @@ msgid "Insert Link"
 msgstr ""
 
 msgid "Insert Table"
+msgstr ""
+
+msgid "Insert Variable"
 msgstr ""
 
 msgid "Insert Video"
@@ -441,6 +453,9 @@ msgstr ""
 msgid "Rows"
 msgstr ""
 
+msgid "Save"
+msgstr ""
+
 msgid "Saved"
 msgstr ""
 
@@ -460,6 +475,9 @@ msgid "Set"
 msgstr ""
 
 msgid "Set language"
+msgstr ""
+
+msgid "Shop now"
 msgstr ""
 
 msgid "Spoiler"
@@ -523,6 +541,9 @@ msgid "Unsaved changes"
 msgstr ""
 
 msgid "Upload"
+msgstr ""
+
+msgid "Variables"
 msgstr ""
 
 msgid "Video"

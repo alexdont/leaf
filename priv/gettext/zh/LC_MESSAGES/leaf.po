@@ -569,3 +569,24 @@ msgstr "{count} 个词"
 
 msgid "{count} words"
 msgstr "{count} 个词"
+
+msgid "Button text"
+msgstr "按钮文字"
+
+msgid "Edit button"
+msgstr "编辑按钮"
+
+msgid "Insert Button"
+msgstr "插入按钮"
+
+msgid "Insert Variable"
+msgstr "插入变量"
+
+msgid "Save"
+msgstr "保存"
+
+msgid "Shop now"
+msgstr "立即购买"
+
+msgid "Variables"
+msgstr "变量"

@@ -569,3 +569,24 @@ msgstr "{count} mot"
 
 msgid "{count} words"
 msgstr "{count} mots"
+
+msgid "Button text"
+msgstr "Texte du bouton"
+
+msgid "Edit button"
+msgstr "Modifier le bouton"
+
+msgid "Insert Button"
+msgstr "Insérer un bouton"
+
+msgid "Insert Variable"
+msgstr "Insérer une variable"
+
+msgid "Save"
+msgstr "Enregistrer"
+
+msgid "Shop now"
+msgstr "Acheter maintenant"
+
+msgid "Variables"
+msgstr "Variables"

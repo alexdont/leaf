@@ -569,3 +569,24 @@ msgstr "{count} sõna"
 
 msgid "{count} words"
 msgstr "{count} sõna"
+
+msgid "Button text"
+msgstr "Nupu tekst"
+
+msgid "Edit button"
+msgstr "Muuda nuppu"
+
+msgid "Insert Button"
+msgstr "Lisa nupp"
+
+msgid "Insert Variable"
+msgstr "Lisa muutuja"
+
+msgid "Save"
+msgstr "Salvesta"
+
+msgid "Shop now"
+msgstr "Osta kohe"
+
+msgid "Variables"
+msgstr "Muutujad"

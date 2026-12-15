@@ -176,6 +176,12 @@ defmodule Leaf.PreservedTags do
       body <> ~s(</span>)
   end
 
+  # The name on a chip's nameplate: the tag's, except the email preset's
+  # Button, which is an `<a>` (the only `a` that is ever a chip).
+  defp display_name(name) do
+    if String.downcase(name) == "a", do: t("Button"), else: name
+  end
+
   @tag_kinds ~w(headline split button frame audio)a
 
   @doc false
@@ -207,7 +213,7 @@ defmodule Leaf.PreservedTags do
   # content (spans) because the chip lives inside a `<p>`; the stylesheet
   # does the block layout.
   defp kind_chip_body(kind, name, attrs, roles, inner, opts) do
-    nameplate = ~s(<span class="leaf-atomic-name">#{escape_text(name)}</span>)
+    nameplate = ~s(<span class="leaf-atomic-name">#{escape_text(display_name(name))}</span>)
     hint = ~s(<span class="leaf-atomic-hint">#{escape_text(t("Double-click to edit"))}</span>)
 
     nameplate <> hint <> kind_preview(kind, attrs, roles, inner, opts)
@@ -372,7 +378,7 @@ defmodule Leaf.PreservedTags do
       ]
       |> Enum.reject(&(&1 == ""))
 
-    nameplate = ~s(<span class="leaf-atomic-name">#{escape_text(name)}</span>)
+    nameplate = ~s(<span class="leaf-atomic-name">#{escape_text(display_name(name))}</span>)
     hint = ~s(<span class="leaf-atomic-hint">#{escape_text(t("Double-click to edit"))}</span>)
     media = chip_media(roles.media)
 
@@ -444,7 +450,7 @@ defmodule Leaf.PreservedTags do
       |> Enum.find("", &(&1 not in ["", nil]))
       |> truncate(40)
 
-    ~s(<span class="leaf-atomic-name">#{escape_text(name)}</span>) <>
+    ~s(<span class="leaf-atomic-name">#{escape_text(display_name(name))}</span>) <>
       if value == "",
         do: "",
         else: ~s(<span class="leaf-atomic-value">#{escape_text(value)}</span>)

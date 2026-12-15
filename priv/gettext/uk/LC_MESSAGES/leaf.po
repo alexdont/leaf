@@ -569,3 +569,24 @@ msgstr "{count} сл."
 
 msgid "{count} words"
 msgstr "{count} сл."
+
+msgid "Button text"
+msgstr "Текст кнопки"
+
+msgid "Edit button"
+msgstr "Редагувати кнопку"
+
+msgid "Insert Button"
+msgstr "Вставити кнопку"
+
+msgid "Insert Variable"
+msgstr "Вставити змінну"
+
+msgid "Save"
+msgstr "Зберегти"
+
+msgid "Shop now"
+msgstr "Купити зараз"
+
+msgid "Variables"
+msgstr "Змінні"

@@ -4,6 +4,24 @@
 
 ### Added
 
+- **`preset={:email}`, an editor for email templates.** Headings 1-3, bold,
+  italic, bullet and numbered lists, links, images, a divider, and:
+  - **Button**: a link drawn as a button, inserted and changed in one
+    dialog (text and link; double-click to edit). Written as
+    `<a href="…" class="leaf-button">Text</a>`, so it is still a working
+    link wherever the markdown is rendered. The link may be a
+    `{{variable}}`.
+  - **Variables**: `variables={["first_name", %{key: "order_id", label:
+    "Order"}]}` puts an Insert Variable menu in the toolbar and the
+    variables in the slash menu; each goes in as `{{key}}`.
+  - The slash menu and the phone toolbar offer the same tools, nothing
+    else.
+- **`Leaf.Email.to_html/2`**: email-ready HTML from what that editor
+  writes. Leaf's renderer and allow-list, plus inline styles email clients
+  keep: the Button solid and rounded (`button_color:`,
+  `button_text_color:`), images no wider than the email, a thin divider.
+  `{{placeholders}}` stay as written, also inside link and image addresses.
+
 - **Leaf ships its translations** (#42): German, Spanish, Estonian, French,
   Italian, Polish, Russian, Ukrainian and Chinese, in
   `priv/gettext/<locale>/LC_MESSAGES/leaf.po`, read by a Gettext backend of

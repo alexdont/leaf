@@ -517,7 +517,26 @@ defmodule Leaf do
     doc: "Opt in to the raw HTML view tab. Disabled by default (Markdown-first)."
   )
 
-  attr(:preset, :atom, default: :advanced, values: [:advanced, :simple])
+  attr(:preset, :atom,
+    default: :advanced,
+    values: [:advanced, :simple, :email],
+    doc: """
+    How much editor: `:advanced` (everything), `:simple` (the basics), or
+    `:email`, for email templates: headings 1-3, bold, italic, lists, links,
+    images, a Button (a link drawn as a button), a divider and, with
+    `variables`, placeholders such as `{{first_name}}`. Render what it writes
+    with `Leaf.Email.to_html/2`.
+    """
+  )
+
+  attr(:variables, :list,
+    default: [],
+    doc: """
+    Placeholders the writer can insert, from the toolbar and the slash menu:
+    `["first_name", "order_number"]`, or `[%{key: "first_name", label: "First
+    name"}]`. Inserted as `{{key}}`. Shown with `preset={:email}`.
+    """
+  )
   attr(:toolbar, :list, default: [])
 
   attr(:deny, :list,
@@ -843,6 +862,7 @@ defmodule Leaf do
      |> assign_new(:content, fn -> "" end)
      |> assign_new(:html_mode, fn -> false end)
      |> assign_new(:preset, fn -> :advanced end)
+     |> assign_new(:variables, fn -> [] end)
      |> assign_new(:toolbar, fn -> [] end)
      |> assign_new(:deny, fn -> [] end)
      |> assign_new(:placeholder, fn -> "Write something..." end)
@@ -1293,7 +1313,11 @@ defmodule Leaf do
       data-flush-on-blur={to_string(@flush_on_blur)}
       data-autofocus={to_string(@autofocus)}
       data-emit-events={to_string(@emit_events)}
-      data-preserve-tags={Enum.map_join(@preserve_tags, ",", &String.downcase(to_string(&1)))}
+      data-preserve-tags={
+        Enum.map_join(preserve_tags_for(assigns), ",", &String.downcase(to_string(&1)))
+      }
+      data-leaf-preset={to_string(@preset)}
+      data-leaf-variables={variables_json(@variables)}
       data-tag-edit={tag_edit_attr(@tag_edit)}
       data-toolbar-layout={if @minimal, do: "fixed", else: to_string(@toolbar_layout)}
       data-leaf-chrome={if @minimal, do: "minimal", else: "full"}
@@ -1422,7 +1446,7 @@ defmodule Leaf do
             <%!-- Inline Formatting --%>
             <div class="flex items-center gap-0.5 mr-2">
               <%!-- Headings dropdown --%>
-              <%= if @preset == :advanced do %><div class="relative" data-heading-dropdown>
+              <%= if @preset in [:advanced, :email] do %><div class="relative" data-heading-dropdown>
                 <button
                   type="button"
                   class="btn btn-xs btn-ghost px-1.5"
@@ -1475,7 +1499,7 @@ defmodule Leaf do
                       H3
                     </button>
                   </li>
-                  <li>
+                  <li :if={@preset != :email}>
                     <button
                       type="button"
                       data-toolbar-action="heading4"
@@ -1484,7 +1508,7 @@ defmodule Leaf do
                       H4
                     </button>
                   </li>
-                  <li>
+                  <li :if={@preset != :email}>
                     <button
                       type="button"
                       data-toolbar-action="heading5"
@@ -1493,7 +1517,7 @@ defmodule Leaf do
                       H5
                     </button>
                   </li>
-                  <li>
+                  <li :if={@preset != :email}>
                     <button
                       type="button"
                       data-toolbar-action="heading6"
@@ -1523,6 +1547,7 @@ defmodule Leaf do
                 <.tool_icon name="italic" />
               </button>
               <button
+                :if={@preset != :email}
                 type="button"
                 data-toolbar-action="strike"
                 class="btn btn-xs btn-ghost px-1.5"
@@ -1572,6 +1597,7 @@ defmodule Leaf do
                 </div>
               <% else %>
                 <button
+                  :if={@preset != :email}
                   type="button"
                   data-toolbar-action="code"
                   class="btn btn-xs btn-ghost px-1.5"
@@ -1646,6 +1672,7 @@ defmodule Leaf do
                 </button>
               <% end %>
               <button
+                :if={@preset != :email}
                 type="button"
                 data-toolbar-action="emoji"
                 data-toolbar-overflow="insert-emoji"
@@ -1655,7 +1682,7 @@ defmodule Leaf do
               >
                 <.tool_icon name="emoji" />
               </button>
-              <%= if @preset == :advanced and :image in @toolbar and :images not in @deny do %>
+              <%= if ((@preset == :advanced and :image in @toolbar) or @preset == :email) and :images not in @deny do %>
                 <div class="relative inline-flex" data-image-split-btn data-toolbar-overflow="insert-image">
                   <button
                     type="button"
@@ -1685,6 +1712,40 @@ defmodule Leaf do
                     </li>
                   </ul>
                 </div>
+              <% end %>
+              <%= if @preset == :email do %>
+                <button
+                  :if={:links not in @deny}
+                  type="button"
+                  data-toolbar-action="emailButton"
+                  data-toolbar-overflow="insert-button"
+                  class="btn btn-xs btn-ghost px-1.5"
+                  title={t("Insert Button")}
+                  aria-label={t("Insert Button")}
+                >
+                  <.tool_icon name="email-button" />
+                </button>
+                <button
+                  type="button"
+                  data-toolbar-action="horizontalRule"
+                  data-toolbar-overflow="insert-divider"
+                  class="btn btn-xs btn-ghost px-1.5"
+                  title={t("Divider")}
+                  aria-label={t("Divider")}
+                >
+                  <.tool_icon name="horizontal-rule" />
+                </button>
+                <button
+                  :if={@variables != []}
+                  type="button"
+                  data-toolbar-action="variables"
+                  data-toolbar-overflow="insert-variable"
+                  class="btn btn-xs btn-ghost px-1.5"
+                  title={t("Insert Variable")}
+                  aria-label={t("Insert Variable")}
+                >
+                  <.tool_icon name="variable" />
+                </button>
               <% end %>
               <%= if @preset == :advanced and :video in @toolbar and :video not in @deny do %>
                 <div class="relative inline-flex" data-video-split-btn data-toolbar-overflow="insert-video">
@@ -2272,7 +2333,7 @@ defmodule Leaf do
                   <.tool_icon name="heading" /><span>{t("Heading")}</span>
                 </button>
               </li>
-              <li>
+              <li :if={@preset != :email}>
                 <button type="button" data-toolbar-action="strike">
                   <.tool_icon name="strike" /><span>{t("Strikethrough")}</span>
                 </button>
@@ -2282,11 +2343,34 @@ defmodule Leaf do
                   <.tool_icon name="ordered-list" /><span>{t("Numbered List")}</span>
                 </button>
               </li>
-              <li>
+              <li :if={@preset != :email}>
                 <button type="button" data-toolbar-action="code">
                   <.tool_icon name="code" /><span>{t("Inline Code")}</span>
                 </button>
               </li>
+              <%= if @preset == :email do %>
+                <li class="menu-title text-xs px-2 pt-1">{t("Insert")}</li>
+                <li :if={:images not in @deny}>
+                  <button type="button" data-toolbar-action="insert-image">
+                    <.tool_icon name="image" /><span>{t("Insert Image")}</span>
+                  </button>
+                </li>
+                <li :if={:links not in @deny}>
+                  <button type="button" data-toolbar-action="emailButton">
+                    <.tool_icon name="email-button" /><span>{t("Insert Button")}</span>
+                  </button>
+                </li>
+                <li>
+                  <button type="button" data-toolbar-action="horizontalRule">
+                    <.tool_icon name="horizontal-rule" /><span>{t("Divider")}</span>
+                  </button>
+                </li>
+                <li :if={@variables != []}>
+                  <button type="button" data-toolbar-action="variables">
+                    <.tool_icon name="variable" /><span>{t("Insert Variable")}</span>
+                  </button>
+                </li>
+              <% end %>
               <%= if @preset == :advanced do %>
                 <li>
                   <button type="button" data-toolbar-action="blockquote">
@@ -2936,6 +3020,22 @@ defmodule Leaf do
       ])
 
   defp tool_glyph("horizontal-rule"), do: stroke_icon(["M3 12h18"])
+
+  # The email preset's Button: a rounded button with its label line.
+  defp tool_glyph("email-button"),
+    do:
+      stroke_icon([
+        "M5 8h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2z",
+        "M8 12h8"
+      ])
+
+  # A placeholder: braces, as it is written ({{first_name}}).
+  defp tool_glyph("variable"),
+    do:
+      stroke_icon([
+        "M8 4H7a2 2 0 0 0-2 2v4a2 2 0 0 1-2 2 2 2 0 0 1 2 2v4a2 2 0 0 0 2 2h1",
+        "M16 4h1a2 2 0 0 1 2 2v4a2 2 0 0 0 2 2 2 2 0 0 0-2 2v4a2 2 0 0 1-2 2h-1"
+      ])
 
   defp tool_glyph("spoiler"),
     do:
@@ -3705,7 +3805,42 @@ defmodule Leaf do
 
   # -- Helpers --
 
-  defp preserve_tags(socket), do: Map.get(socket.assigns, :preserve_tags, [])
+  defp preserve_tags(socket), do: preserve_tags_for(socket.assigns)
+
+  # The email preset's Button is a raw `<a href class="leaf-button">` in the
+  # markdown, kept whole as a chip like a host's own components.
+  defp preserve_tags_for(assigns) do
+    tags = Map.get(assigns, :preserve_tags) || []
+    if Map.get(assigns, :preset) == :email, do: Enum.uniq(tags ++ ["a"]), else: tags
+  end
+
+  defp tag_previews_for(assigns) do
+    previews = normalize_tag_previews(Map.get(assigns, :tag_previews))
+    if Map.get(assigns, :preset) == :email, do: Map.put_new(previews, "a", :button), else: previews
+  end
+
+  # `[%{"key" => "first_name", "label" => "First name"}]` for the client, from
+  # strings or maps with atom or string keys.
+  @doc false
+  def variables_json(variables) when is_list(variables) do
+    variables
+    |> Enum.flat_map(fn
+      v when is_binary(v) or is_atom(v) ->
+        [%{"key" => to_string(v), "label" => to_string(v)}]
+
+      %{} = v ->
+        key = v[:key] || v["key"]
+        label = v[:label] || v["label"] || key
+        if key in [nil, ""], do: [], else: [%{"key" => to_string(key), "label" => to_string(label)}]
+
+      _ ->
+        []
+    end)
+    |> Enum.filter(&Regex.match?(~r/^[A-Za-z0-9_.\-]+$/, &1["key"]))
+    |> Jason.encode!()
+  end
+
+  def variables_json(_), do: "[]"
 
   # Fetch a key from a host-supplied map, tolerating either atom or string
   # keys (so `%{id: "hero"}` and `%{"id" => "hero"}` both work).
@@ -3728,6 +3863,8 @@ defmodule Leaf do
       "Align right" => t("Align right"),
       "Alt text (optional)" => t("Alt text (optional)"),
       "Alt text..." => t("Alt text..."),
+      "Button" => t("Button"),
+      "Button text" => t("Button text"),
       "Cancel" => t("Cancel"),
       "Caption..." => t("Caption..."),
       "Code block" => t("Code block"),
@@ -3742,6 +3879,11 @@ defmodule Leaf do
       "Double-click to edit" => t("Double-click to edit"),
       "Edit" => t("Edit"),
       "Edit <{tag}> source" => t("Edit <{tag}> source"),
+      "Edit button" => t("Edit button"),
+      "Insert Button" => t("Insert Button"),
+      "Save" => t("Save"),
+      "Shop now" => t("Shop now"),
+      "Variables" => t("Variables"),
       "Edit image URL" => t("Edit image URL"),
       "Edit link" => t("Edit link"),
       "Edit link URL" => t("Edit link URL"),
@@ -3943,7 +4085,7 @@ defmodule Leaf do
     %{
       preserve_tags: preserve_tags(socket),
       media_url: Map.get(socket.assigns, :media_url),
-      tag_previews: normalize_tag_previews(Map.get(socket.assigns, :tag_previews)),
+      tag_previews: tag_previews_for(socket.assigns),
       hashtags:
         socket.assigns
         |> Map.get(:suggestions, [])
