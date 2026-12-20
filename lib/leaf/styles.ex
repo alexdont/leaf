@@ -837,6 +837,12 @@ defmodule Leaf.Styles do
       background: rgba(124, 58, 237, 0.07);
       box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.07);
     }
+    /* Room under the text for the badge, inside the block's own box. */
+    .content-editor-visual [data-leaf-ai-lock],
+    .content-editor-visual [data-leaf-ai-done],
+    .content-editor-visual [data-leaf-ai-note] {
+      padding-bottom: 1.85rem;
+    }
     .leaf-ai-layer { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 40; }
     .leaf-ai-badge {
       position: fixed; pointer-events: auto;

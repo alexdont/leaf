@@ -287,3 +287,15 @@ test("a second answer redrawing the document keeps the first one's Revert", { sk
   assert.equal(document.querySelectorAll('.leaf-ai-badge[data-kind="done"]').length, 2);
   e.cleanup();
 });
+
+test("the HTML that leaves the editor carries no lock or answer marks", { skip }, () => {
+  const e = aiEditor("<p>One.</p><p contenteditable=\"false\" data-leaf-atomic>chip</p><p>Two.</p>");
+  caret(blocks(e)[0].firstChild, 1);
+  e._aiRun("fix");
+  assert.ok(e._visualEl.innerHTML.includes("data-leaf-ai-lock"), "the live DOM has the lock");
+  const out = e._outgoingHtml();
+  assert.ok(!/data-leaf-ai-/.test(out), out);
+  assert.equal(out.match(/contenteditable="false"/g).length, 1, "only the lock's contenteditable goes");
+  assert.equal(e._currentHtml(), out);
+  e.cleanup();
+});

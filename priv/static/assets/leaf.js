@@ -6390,7 +6390,7 @@
       this._debounceTimer = setTimeout(
         function () {
           if (!this._visualEl) return;
-          var html = this._visualEl.innerHTML;
+          var html = this._outgoingHtml();
           var markdown = htmlToMarkdown(html);
           this._syncFormInput(markdown);
           this.pushEventTo(this.el, "content_changed", {
@@ -7091,7 +7091,7 @@
           clearTimeout(this._debounceTimer);
           this._debounceTimer = null;
         }
-        var html = this._visualEl.innerHTML;
+        var html = this._outgoingHtml();
         var markdown = htmlToMarkdown(html);
         this._syncFormInput(markdown);
         flushedMarkdown = markdown;
@@ -7134,7 +7134,7 @@
       this.pushEventTo(this.el, "submit", {
         editor_id: this._editorId,
         markdown: markdown,
-        html: this._mode === "markdown" ? "" : (this._visualEl ? this._visualEl.innerHTML : ""),
+        html: this._mode === "markdown" ? "" : this._outgoingHtml(),
       });
       return true;
     },
@@ -9073,7 +9073,27 @@
         var hta = this._getHtmlTextarea();
         return hta ? hta.value : "";
       }
-      return this._visualEl ? this._visualEl.innerHTML : "";
+      return this._outgoingHtml();
+    },
+
+    // The visual surface's HTML as it leaves the editor: without the AI
+    // helper's marks (a lock is `contenteditable="false"`, which a host
+    // saving HTML would keep). The live DOM keeps them.
+    _outgoingHtml: function () {
+      var v = this._visualEl;
+      if (!v) return "";
+      if (!v.querySelector("[data-leaf-ai-lock], [data-leaf-ai-done], [data-leaf-ai-note]")) {
+        return v.innerHTML;
+      }
+      var copy = v.cloneNode(true);
+      var marked = copy.querySelectorAll("[data-leaf-ai-lock], [data-leaf-ai-done], [data-leaf-ai-note]");
+      for (var i = 0; i < marked.length; i++) {
+        if (marked[i].hasAttribute("data-leaf-ai-lock")) marked[i].removeAttribute("contenteditable");
+        marked[i].removeAttribute("data-leaf-ai-lock");
+        marked[i].removeAttribute("data-leaf-ai-done");
+        marked[i].removeAttribute("data-leaf-ai-note");
+      }
+      return copy.innerHTML;
     },
 
     _downloadMarkdown: function () {
@@ -9509,7 +9529,7 @@
         // intermediate. Cheap no-op when no block is open.
         if (from === "hybrid") this._exitAllSourceMode();
 
-        var visualHtml = this._visualEl ? this._visualEl.innerHTML : "";
+        var visualHtml = this._outgoingHtml();
 
         if (to === "markdown") {
           var mdTa = this._getMarkdownTextarea();
@@ -19484,7 +19504,7 @@
     // An action works on whole top-level blocks: the caret's, or every one
     // the selection touches. They get a bookmark (the delayed edit above)
     // and are locked: `contenteditable="false"` and `data-leaf-ai-lock`,
-    // which the sanitizer strips from the HTML the host is sent. The caret
+    // which `_outgoingHtml` leaves out of the HTML the host is sent. The caret
     // goes on to a fresh paragraph below, so the writer keeps writing. The
     // host answers with apply_bookmark or discard_bookmark; either unlocks.
     // Locks are drawn from the bookmarks (`_aiRefreshLocks`), so a whole
@@ -19887,8 +19907,10 @@
       var vw = window.innerWidth || document.documentElement.clientWidth || 0;
       // Scrolled out of the editor: no badge until it is back.
       if (r.bottom < view.top || r.top > view.bottom) badge.style.display = "none";
-      badge.style.top = Math.max(view.top, r.top) - 10 + "px";
-      badge.style.right = Math.max(0, vw - Math.min(r.right, view.right)) + "px";
+      // In the room the block keeps free under its text (the stylesheet
+      // pads a marked block's bottom), so the badge never covers a word.
+      badge.style.top = Math.min(r.bottom, view.bottom) - 26 + "px";
+      badge.style.right = Math.max(0, vw - Math.min(r.right, view.right) + 6) + "px";
       layer.appendChild(badge);
       return badge;
     },
@@ -19945,12 +19967,16 @@
       var self = this;
       var layer = this._aiLayer();
       if (!el.isConnected) el = this._visualEl;
+      // The same room under the text as a marked block, while it shows.
+      if (el !== this._visualEl) el.setAttribute("data-leaf-ai-note", "");
       var badge = this._aiBadgeAt(layer, el, "note");
       badge.textContent = text;
       if (this._aiNoteTimer) clearTimeout(this._aiNoteTimer);
       this._aiNoteTimer = setTimeout(function () {
         var all = layer.querySelectorAll('.leaf-ai-badge[data-kind="note"]');
         for (var i = 0; i < all.length; i++) all[i].remove();
+        var held = self._visualEl && self._visualEl.querySelectorAll("[data-leaf-ai-note]");
+        for (var j = 0; held && j < held.length; j++) held[j].removeAttribute("data-leaf-ai-note");
         self._aiNoteTimer = null;
       }, 5000);
     },
