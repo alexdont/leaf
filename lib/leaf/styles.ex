@@ -813,6 +813,46 @@ defmodule Leaf.Styles do
           match looks exactly like its rendered form; revealed (still
           faded) when the wrapper carries `.leaf-source-active`, i.e.
           the cursor's inside the match. */
+    /* AI writing helper: a passage locked while the host works on it, an
+       answer waiting for Revert / Keep, and their badges. */
+    .content-editor-visual [data-leaf-ai-lock] {
+      cursor: progress;
+      opacity: 0.6;
+      border-radius: 0.25rem;
+      outline: 1px dashed rgba(124, 58, 237, 0.45);
+      outline-offset: 3px;
+      background-image: linear-gradient(90deg, transparent 0%, rgba(124, 58, 237, 0.14) 50%, transparent 100%);
+      background-size: 200% 100%;
+      animation: leaf-ai-working 1.4s linear infinite;
+    }
+    @keyframes leaf-ai-working {
+      0% { background-position: 100% 0; }
+      100% { background-position: -100% 0; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .content-editor-visual [data-leaf-ai-lock] { animation: none; }
+    }
+    .content-editor-visual [data-leaf-ai-done] {
+      border-radius: 0.25rem;
+      background: rgba(124, 58, 237, 0.07);
+      box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.07);
+    }
+    .leaf-ai-layer { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 40; }
+    .leaf-ai-badge {
+      position: fixed; pointer-events: auto;
+      display: flex; align-items: center; gap: 0.375rem;
+      padding: 0.2rem 0.45rem; border-radius: 0.375rem;
+      font: 500 0.75rem/1.1 ui-sans-serif, system-ui, -apple-system, sans-serif;
+      color: #fff; background: #7c3aed;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+    }
+    .leaf-ai-badge[data-kind="done"] { background: #fff; color: #5b21b6; border: 1px solid rgba(124, 58, 237, 0.4); }
+    .leaf-ai-badge[data-kind="note"] { background: #b91c1c; max-width: 22rem; }
+    .leaf-ai-badge button {
+      font: inherit; color: inherit; background: transparent; cursor: pointer;
+      border: 0; padding: 0.1rem 0.3rem; border-radius: 0.25rem; text-decoration: underline;
+    }
+    .leaf-ai-badge button:hover { background: rgba(127, 127, 127, 0.18); }
     .content-editor-visual [data-leaf-source] > .leaf-source-marker {
       opacity: 0.4;
       font-weight: inherit;

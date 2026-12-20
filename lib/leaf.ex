@@ -46,6 +46,9 @@ defmodule Leaf do
   - `{:leaf_toolbar_action, %{editor_id, id, selection}}` — A `toolbar_extra`
     button was pressed. `selection` is `%{text, range, markdown, bookmark}`:
     the selected markdown and a bookmark on it (see "Bookmarks" below)
+  - `{:leaf_ai_request, %{editor_id, action, bookmark, markdown, context}}` —
+    An `ai_actions` item was chosen (see "AI writing helper" below)
+  - `{:leaf_ai_cancel, %{editor_id, bookmark}}` — The writer cancelled one
   - `{:leaf_bookmark, %{editor_id, bookmark, status}}` — The outcome of
     `:apply_bookmark`: `:applied`, `:conflict` (the passage was edited),
     `:unknown` (discarded, or the document was replaced) or `:unsupported`
@@ -82,6 +85,39 @@ defmodule Leaf do
   answer arrives as `{:leaf_bookmark, %{bookmark: …, status: …}}`. An empty
   passage (a caret) inserts. `action: :discard_bookmark` forgets one the
   writer declined. Works in visual, hybrid and markdown modes.
+
+  ## AI writing helper (a locked passage)
+
+  With `ai_actions` set, the toolbar gets an AI menu:
+
+      <.live_component module={Leaf} id="my-editor" ai_actions={[
+        %{id: "improve", label: "Improve writing"},
+        %{id: "fix", label: "Fix spelling and grammar"}
+      ]} />
+
+  Choosing one works on whole paragraphs: the caret's, or every one the
+  selection touches. They are locked while the host works on them (not
+  editable, marked as working, with a Cancel button), and the caret goes on
+  to a fresh paragraph below, so the writer keeps writing. `Ctrl+J` runs the
+  first action. The host gets
+
+      {:leaf_ai_request, %{editor_id: id, action: "improve", bookmark: bm,
+                           markdown: passage, context: %{before: md, after: md}}}
+
+  (`context`: up to 2000 characters of the document before the passage and
+  1000 after, for the model to read, not to change) and answers when it
+  can, from a task, through the bookmark commands:
+
+      send_update(Leaf, id: id, action: :apply_bookmark, bookmark: bm, markdown: new_md)
+      send_update(Leaf, id: id, action: :discard_bookmark, bookmark: bm, error: "Rate limited")
+
+  Either one unlocks the passage. An applied answer is one Undo, and is
+  marked with Revert and Keep buttons until the writer edits it or keeps it;
+  an `error` is shown on the passage for a moment. Leaf never calls a model
+  and holds no key: what an action does, and which model does it, is the
+  host's. A passage left unanswered for two minutes is unlocked by itself
+  (`{:leaf_ai_cancel, …}`), as is one the writer cancels. Visual and hybrid
+  modes only.
 
   ## Flushing (save before navigate)
 
@@ -537,6 +573,7 @@ defmodule Leaf do
     name"}]`. Inserted as `{{key}}`. Shown with `preset={:email}`.
     """
   )
+
   attr(:toolbar, :list, default: [])
 
   attr(:deny, :list,
@@ -666,6 +703,16 @@ defmodule Leaf do
       instead of letting it fold into the "More" menu when the toolbar
       gets narrow. Use it for the actions your documents are actually
       built from; leave it unset for secondary tools.
+    """
+  )
+
+  attr(:ai_actions, :list,
+    default: [],
+    doc: """
+    The AI writing helper's actions (off when empty). Each is a map with an
+    `:id`, echoed back in `{:leaf_ai_request, %{action: id}}`, and a
+    `:label` shown in the toolbar's AI menu (the host translates it). See
+    "AI writing helper".
     """
   )
 
@@ -880,6 +927,7 @@ defmodule Leaf do
      |> assign_new(:autofocus, fn -> false end)
      |> assign_new(:emit_events, fn -> false end)
      |> assign_new(:toolbar_extra, fn -> [] end)
+     |> assign_new(:ai_actions, fn -> [] end)
      |> assign_new(:toolbar_layout, fn -> :fixed end)
      |> assign_new(:preserve_tags, fn -> [] end)
      |> assign_new(:tag_edit, fn -> nil end)
@@ -1104,12 +1152,15 @@ defmodule Leaf do
      })}
   end
 
-  def update(%{action: :discard_bookmark, bookmark: bookmark}, socket) when is_binary(bookmark) do
-    {:ok,
-     push_event(socket, "leaf-command:#{socket.assigns.id}", %{
-       action: "discard_bookmark",
-       bookmark: bookmark
-     })}
+  # `error:` (optional) is shown on a passage the AI writing helper locked.
+  def update(%{action: :discard_bookmark, bookmark: bookmark} = assigns, socket)
+      when is_binary(bookmark) do
+    payload = %{action: "discard_bookmark", bookmark: bookmark}
+
+    payload =
+      if is_binary(assigns[:error]), do: Map.put(payload, :error, assigns[:error]), else: payload
+
+    {:ok, push_event(socket, "leaf-command:#{socket.assigns.id}", payload)}
   end
 
   # Reply to a `{:leaf_suggest, …}` request. `trigger`, `query` and `seq` are
@@ -1282,6 +1333,7 @@ defmodule Leaf do
 
     assigns =
       assigns
+      |> assign(:ai_items, normalize_ai_actions(assigns[:ai_actions]))
       |> assign(:effective_deny, deny)
       |> assign(:suggest_configs, normalized_suggestions(assigns[:suggestions] || []))
       |> assign(:allowed_modes, allowed_modes)
@@ -1941,6 +1993,30 @@ defmodule Leaf do
           <div class="divider divider-horizontal mx-0.5 h-6" data-toolbar-divider="extra"></div>
           <div class="flex items-center gap-0.5" data-toolbar-extra data-toolbar-overflow="extra">
             <.toolbar_extra_button :for={btn <- @overflow_extra} btn={btn} />
+          </div>
+        <% end %>
+
+        <%!-- AI writing helper (`ai_actions`). Each item locks the caret's
+             paragraphs and asks the host; see "AI writing helper". --%>
+        <%= if @ai_items != [] and not @readonly do %>
+          <div class="divider divider-horizontal mx-0.5 h-6" data-toolbar-divider="ai"></div>
+          <div class="relative" data-leaf-ai-dropdown>
+            <button
+              type="button"
+              class="btn btn-xs btn-ghost px-1.5"
+              title={t("AI writing helper") <> " (Ctrl+J)"}
+              aria-label={t("AI writing helper")}
+              data-leaf-ai-trigger
+            >
+              <.tool_icon name="sparkles" />
+            </button>
+            <ul class={leaf_menu_class("hidden right-0")} data-leaf-menu data-leaf-ai-menu>
+              <li :for={item <- @ai_items}>
+                <button type="button" data-leaf-ai-action={item.id}>
+                  <.tool_icon name="sparkles" /><span>{item.label}</span>
+                </button>
+              </li>
+            </ul>
           </div>
         <% end %>
 
@@ -3641,6 +3717,38 @@ defmodule Leaf do
     {:reply, %{html: html}, socket}
   end
 
+  # AI writing helper: the client has locked the passage and bookmarked it.
+  def handle_event("ai_request", %{"action" => action, "bookmark" => bookmark} = params, socket)
+      when is_binary(action) and is_binary(bookmark) do
+    if Enum.any?(normalize_ai_actions(socket.assigns[:ai_actions]), &(&1.id == action)) do
+      notify(
+        socket,
+        {:leaf_ai_request,
+         %{
+           editor_id: socket.assigns.id,
+           action: action,
+           bookmark: bookmark,
+           markdown: string_param(params["markdown"]),
+           context: %{
+             before: string_param(params["before"]),
+             after: string_param(params["after"])
+           }
+         }}
+      )
+    end
+
+    {:noreply, socket}
+  end
+
+  def handle_event("ai_request", _params, socket), do: {:noreply, socket}
+
+  def handle_event("ai_cancel", %{"bookmark" => bookmark}, socket) when is_binary(bookmark) do
+    notify(socket, {:leaf_ai_cancel, %{editor_id: socket.assigns.id, bookmark: bookmark}})
+    {:noreply, socket}
+  end
+
+  def handle_event("ai_cancel", _params, socket), do: {:noreply, socket}
+
   def handle_event("bookmark_result", %{"bookmark" => bookmark, "status" => status}, socket) do
     status =
       case status do
@@ -3664,6 +3772,31 @@ defmodule Leaf do
   # component, etc.) without the LiveView crashing on an unmatched event.
   def handle_event("media_ui_opened", _params, socket), do: {:noreply, socket}
   def handle_event("media_ui_closed", _params, socket), do: {:noreply, socket}
+
+  # -- AI writing helper --
+
+  @doc false
+  def normalize_ai_actions(list) when is_list(list) do
+    list
+    |> Enum.flat_map(fn
+      spec when is_map(spec) ->
+        id = efetch(spec, :id)
+        label = efetch(spec, :label) || id
+
+        if is_nil(id) or to_string(id) == "",
+          do: [],
+          else: [%{id: to_string(id), label: to_string(label)}]
+
+      _ ->
+        []
+    end)
+    |> Enum.uniq_by(& &1.id)
+  end
+
+  def normalize_ai_actions(_), do: []
+
+  defp string_param(v) when is_binary(v), do: v
+  defp string_param(_), do: ""
 
   # -- Inline suggestions --
 
@@ -3816,7 +3949,10 @@ defmodule Leaf do
 
   defp tag_previews_for(assigns) do
     previews = normalize_tag_previews(Map.get(assigns, :tag_previews))
-    if Map.get(assigns, :preset) == :email, do: Map.put_new(previews, "a", :button), else: previews
+
+    if Map.get(assigns, :preset) == :email,
+      do: Map.put_new(previews, "a", :button),
+      else: previews
   end
 
   # `[%{"key" => "first_name", "label" => "First name"}]` for the client, from
@@ -3831,7 +3967,10 @@ defmodule Leaf do
       %{} = v ->
         key = v[:key] || v["key"]
         label = v[:label] || v["label"] || key
-        if key in [nil, ""], do: [], else: [%{"key" => to_string(key), "label" => to_string(label)}]
+
+        if key in [nil, ""],
+          do: [],
+          else: [%{"key" => to_string(key), "label" => to_string(label)}]
 
       _ ->
         []
@@ -3866,6 +4005,12 @@ defmodule Leaf do
       "Button" => t("Button"),
       "Button text" => t("Button text"),
       "Cancel" => t("Cancel"),
+      "Keep" => t("Keep"),
+      "Revert" => t("Revert"),
+      "Working…" => t("Working…"),
+      "The text changed, so the answer was not applied." =>
+        t("The text changed, so the answer was not applied."),
+      "No answer came back." => t("No answer came back."),
       "Caption..." => t("Caption..."),
       "Code block" => t("Code block"),
       "Code language" => t("Code language"),

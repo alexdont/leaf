@@ -590,3 +590,21 @@ msgstr "Acheter maintenant"
 
 msgid "Variables"
 msgstr "Variables"
+
+msgid "AI writing helper"
+msgstr "Assistant d’écriture IA"
+
+msgid "Keep"
+msgstr "Conserver"
+
+msgid "No answer came back."
+msgstr "Aucune réponse n’est arrivée."
+
+msgid "Revert"
+msgstr "Rétablir"
+
+msgid "The text changed, so the answer was not applied."
+msgstr "Le texte a changé, la réponse n’a donc pas été appliquée."
+
+msgid "Working…"
+msgstr "En cours…"

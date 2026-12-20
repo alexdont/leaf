@@ -1,0 +1,289 @@
+"use strict";
+
+// ALEX-186: the AI writing helper. An action locks the caret's paragraphs
+// while the host works on them, the writer goes on in a fresh paragraph, and
+// the answer (through the bookmark commands) unlocks them.
+//
+// Run: mix test.js
+
+const { test } = require("node:test");
+const assert = require("node:assert");
+const dom = require("./support/dom.cjs");
+const { skip } = dom;
+
+// An editor with the AI menu, its surface inside a wrapper like the real hook.
+function aiEditor(html, mode = "visual") {
+  const e = dom.editor(html, mode);
+  const wrap = document.createElement("div");
+  wrap.innerHTML =
+    '<ul data-leaf-ai-menu><li><button data-leaf-ai-action="improve">Improve</button></li>' +
+    '<li><button data-leaf-ai-action="fix">Fix</button></li></ul>';
+  document.body.appendChild(wrap);
+  wrap.appendChild(e._visualEl);
+  e.el = wrap;
+  e.sent = [];
+  e.renders = [];
+  e._normalizeRenderedHtml = () => {};
+  e._ensureListItemPlaceholders = () => {};
+  e._resolveWikiLinks = () => {};
+  e._exitAllSourceMode = () => {};
+  e.pushEventTo = (_el, event, payload, reply) => {
+    e.sent.push([event, payload]);
+    if (event === "bookmark_render") e.renders.push(reply);
+  };
+  e._setupAi();
+  const cleanup = e.cleanup;
+  e.cleanup = () => {
+    e._aiTeardown();
+    cleanup();
+    wrap.remove();
+  };
+  return e;
+}
+
+function caret(node, offset) {
+  const r = document.createRange();
+  r.setStart(node, offset);
+  r.collapse(true);
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(r);
+}
+
+function key(e, k, opts = {}) {
+  const ev = new window.KeyboardEvent("keydown", Object.assign({ key: k, bubbles: true, cancelable: true }, opts));
+  e._visualEl.dispatchEvent(ev);
+  return ev.defaultPrevented;
+}
+
+const blocks = (e) => Array.from(e._visualEl.children);
+const locked = (e) => blocks(e).filter((b) => b.hasAttribute("data-leaf-ai-lock")).map((b) => b.textContent);
+
+test("an action locks the caret's paragraph, asks the host, and moves the caret on", { skip }, () => {
+  const e = aiEditor("<p>First one.</p><p>Second one.</p>");
+  caret(blocks(e)[1].firstChild, 3);
+  e._aiRun("improve");
+
+  assert.deepEqual(locked(e), ["Second one."]);
+  assert.equal(blocks(e)[1].getAttribute("contenteditable"), "false");
+  const [event, payload] = e.sent.find(([ev]) => ev === "ai_request");
+  assert.equal(event, "ai_request");
+  assert.equal(payload.action, "improve");
+  assert.equal(payload.markdown, "Second one.");
+  assert.equal(payload.before, "First one.\n\n");
+  assert.ok(payload.bookmark);
+
+  // A fresh empty paragraph after it, with the caret in it.
+  assert.equal(blocks(e).length, 3);
+  assert.equal(blocks(e)[2].textContent, "");
+  assert.ok(blocks(e)[2].contains(window.getSelection().anchorNode));
+  e.cleanup();
+});
+
+test("a selection over two paragraphs locks both, as one passage", { skip }, () => {
+  const e = aiEditor("<p>One.</p><p>Two.</p><p>Three.</p>");
+  const r = document.createRange();
+  r.setStart(blocks(e)[0].firstChild, 1);
+  r.setEnd(blocks(e)[1].firstChild, 2);
+  window.getSelection().removeAllRanges();
+  window.getSelection().addRange(r);
+  e._aiRun("fix");
+  assert.deepEqual(locked(e), ["One.", "Two."]);
+  assert.equal(e.sent.find(([ev]) => ev === "ai_request")[1].markdown, "One.\n\nTwo.");
+  // The next block is not empty: a new one is made for the caret.
+  assert.equal(blocks(e)[2].textContent, "");
+  e.cleanup();
+});
+
+test("an empty next paragraph is used, not doubled", { skip }, () => {
+  const e = aiEditor("<p>Text.</p><p><br></p>");
+  caret(blocks(e)[0].firstChild, 2);
+  e._aiRun("improve");
+  assert.equal(blocks(e).length, 2);
+  assert.ok(blocks(e)[1].contains(window.getSelection().anchorNode) || window.getSelection().anchorNode === blocks(e)[1]);
+  e.cleanup();
+});
+
+test("nothing to do on an empty paragraph, in markdown mode, or on a locked one", { skip }, () => {
+  const e = aiEditor("<p><br></p>");
+  caret(blocks(e)[0], 0);
+  e._aiRun("improve");
+  assert.equal(e.sent.length, 0);
+  e.cleanup();
+
+  const m = aiEditor("<p>Text.</p>", "markdown");
+  caret(blocks(m)[0].firstChild, 1);
+  m._aiRun("improve");
+  assert.equal(m.sent.length, 0);
+  m.cleanup();
+});
+
+test("edits that would reach a locked paragraph are refused; the rest pass", { skip }, () => {
+  const e = aiEditor("<p>Locked text.</p><p>After.</p>");
+  caret(blocks(e)[0].firstChild, 2);
+  e._aiRun("improve");
+  const next = blocks(e)[1];
+
+  caret(next, 0);
+  assert.equal(key(e, "Backspace"), true, "Backspace at the start of the next block would join it");
+  caret(blocks(e)[2].firstChild, 0);
+  assert.equal(key(e, "a"), false, "typing elsewhere passes");
+
+  caret(blocks(e)[0].firstChild, 3);
+  assert.equal(key(e, "a"), true, "typing in it");
+  assert.equal(key(e, "Enter"), true);
+
+  const r = document.createRange();
+  r.setStart(blocks(e)[0].firstChild, 0);
+  r.setEnd(blocks(e)[2].firstChild, 2);
+  window.getSelection().removeAllRanges();
+  window.getSelection().addRange(r);
+  assert.equal(key(e, "Delete"), true, "a selection across it");
+  e.cleanup();
+});
+
+test("Delete at the end of the block before a locked one is refused", { skip }, () => {
+  const e = aiEditor("<p>Before.</p><p>Locked.</p>");
+  caret(blocks(e)[1].firstChild, 1);
+  e._aiRun("improve");
+  caret(blocks(e)[0].firstChild, 7);
+  assert.equal(key(e, "Delete"), true);
+  assert.equal(key(e, "ArrowLeft"), false, "moving is not editing");
+  e.cleanup();
+});
+
+test("Ctrl+J runs the first action", { skip }, () => {
+  const e = aiEditor("<p>Text.</p>");
+  caret(blocks(e)[0].firstChild, 1);
+  assert.equal(key(e, "j", { ctrlKey: true }), true);
+  assert.equal(e.sent.find(([ev]) => ev === "ai_request")[1].action, "improve");
+  e.cleanup();
+});
+
+test("an answer replaces the passage, unlocks it, and offers Revert", { skip }, () => {
+  const e = aiEditor("<p>Teh cat.</p><p>Other.</p>");
+  caret(blocks(e)[0].firstChild, 1);
+  e._aiRun("fix");
+  const id = e.sent.find(([ev]) => ev === "ai_request")[1].bookmark;
+
+  e._applyBookmark(id, "The cat.", 0);
+  const [, render] = e.sent.find(([ev]) => ev === "bookmark_render");
+  assert.ok(render.markdown.startsWith("The cat.") && render.markdown.endsWith("Other."), render.markdown);
+  e.renders[0]({ html: "<p>The cat.</p><p><br></p><p>Other.</p>" });
+
+  assert.deepEqual(locked(e), []);
+  assert.equal(blocks(e)[0].textContent, "The cat.");
+  assert.equal(blocks(e)[0].getAttribute("data-leaf-ai-done") !== null, true, "marked as the answer");
+  assert.deepEqual(e.sent.find(([ev]) => ev === "bookmark_result")[1], { bookmark: id, status: "applied" });
+  const badge = document.querySelector('.leaf-ai-badge[data-kind="done"]');
+  assert.ok(badge, "Revert / Keep shown");
+
+  // Revert: the passage as it was, with no bookmark_result for the host.
+  const results = e.sent.filter(([ev]) => ev === "bookmark_result").length;
+  badge.querySelector("button").click();
+  const [, back] = e.sent.filter(([ev]) => ev === "bookmark_render").pop();
+  assert.ok(back.markdown.startsWith("Teh cat."), back.markdown);
+  e.renders[1]({ html: "<p>Teh cat.</p><p><br></p><p>Other.</p>" });
+  assert.equal(blocks(e)[0].textContent, "Teh cat.");
+  assert.equal(e.sent.filter(([ev]) => ev === "bookmark_result").length, results);
+  assert.equal(document.querySelector(".leaf-ai-badge"), null);
+  e.cleanup();
+});
+
+test("Keep drops the mark and the badge", { skip }, () => {
+  const e = aiEditor("<p>Teh cat.</p>");
+  caret(blocks(e)[0].firstChild, 1);
+  e._aiRun("fix");
+  const id = e.sent.find(([ev]) => ev === "ai_request")[1].bookmark;
+  e._applyBookmark(id, "The cat.", 0);
+  e.renders[0]({ html: "<p>The cat.</p><p><br></p>" });
+  document.querySelectorAll('.leaf-ai-badge[data-kind="done"] button')[1].click();
+  assert.equal(blocks(e)[0].hasAttribute("data-leaf-ai-done"), false);
+  assert.equal(document.querySelector(".leaf-ai-badge"), null);
+  e.cleanup();
+});
+
+test("an answer for one passage keeps another one locked", { skip }, () => {
+  const e = aiEditor("<p>One.</p><p>Two.</p>");
+  caret(blocks(e)[0].firstChild, 1);
+  e._aiRun("fix");
+  caret(blocks(e)[2].firstChild || blocks(e)[2], 0);
+  // The second paragraph ("Two.") is now at index 2: the new empty one sits between.
+  caret(blocks(e)[2].firstChild, 1);
+  e._aiRun("fix");
+  const ids = e.sent.filter(([ev]) => ev === "ai_request").map(([, p]) => p.bookmark);
+  assert.deepEqual(locked(e), ["One.", "Two."]);
+
+  e._applyBookmark(ids[0], "Uno.", 0);
+  e.renders[0]({ html: "<p>Uno.</p><p><br></p><p>Two.</p><p><br></p>" });
+  assert.deepEqual(locked(e), ["Two."], "the other lock is drawn again on the new document");
+  e.cleanup();
+});
+
+test("a discard with an error unlocks the passage and says why", { skip }, () => {
+  const e = aiEditor("<p>Text.</p>");
+  caret(blocks(e)[0].firstChild, 1);
+  e._aiRun("fix");
+  const id = e.sent.find(([ev]) => ev === "ai_request")[1].bookmark;
+  e._aiSettled(id, "discarded", -1, null, "Rate limited");
+  delete e._bookmarks[id];
+  assert.deepEqual(locked(e), []);
+  assert.equal(blocks(e)[0].hasAttribute("contenteditable"), false);
+  assert.equal(document.querySelector('.leaf-ai-badge[data-kind="note"]').textContent, "Rate limited");
+  e.cleanup();
+});
+
+test("Cancel unlocks it and tells the host; a late answer changes nothing", { skip }, () => {
+  const e = aiEditor("<p>Text.</p>");
+  caret(blocks(e)[0].firstChild, 1);
+  e._aiRun("fix");
+  const id = e.sent.find(([ev]) => ev === "ai_request")[1].bookmark;
+  document.querySelector('.leaf-ai-badge[data-kind="working"] button').click();
+  assert.deepEqual(locked(e), []);
+  assert.deepEqual(e.sent.find(([ev]) => ev === "ai_cancel")[1], { bookmark: id });
+  e._applyBookmark(id, "Changed.", 0);
+  assert.equal(blocks(e)[0].textContent, "Text.");
+  assert.deepEqual(e.sent.filter(([ev]) => ev === "bookmark_result").pop()[1], { bookmark: id, status: "unknown" });
+  e.cleanup();
+});
+
+test("no answer in time: unlocked, the host told, the writer told", { skip }, () => {
+  const e = aiEditor("<p>Text.</p>");
+  e._AI_TIMEOUT = 5;
+  caret(blocks(e)[0].firstChild, 1);
+  e._aiRun("fix");
+  return new Promise((resolve) => setTimeout(resolve, 30)).then(() => {
+    assert.deepEqual(locked(e), []);
+    assert.ok(e.sent.find(([ev]) => ev === "ai_cancel"));
+    assert.equal(document.querySelector('.leaf-ai-badge[data-kind="note"]').textContent, "No answer came back.");
+    e.cleanup();
+  });
+});
+
+test("an undo that rebuilds the document keeps the lock", { skip }, () => {
+  const e = aiEditor("<p>Text.</p><p>More.</p>");
+  caret(blocks(e)[0].firstChild, 1);
+  e._aiRun("fix");
+  const html = e._visualEl.innerHTML.replace(/ data-leaf-ai-lock="[^"]*"| contenteditable="false"/g, "");
+  e._visualEl.innerHTML = html;
+  e._historyAfterApply({ mode: "visual" });
+  assert.deepEqual(locked(e), ["Text."]);
+  e.cleanup();
+});
+
+test("a second answer redrawing the document keeps the first one's Revert", { skip }, () => {
+  const e = aiEditor("<p>One.</p><p>Two.</p>");
+  caret(blocks(e)[0].firstChild, 1);
+  e._aiRun("fix");
+  caret(blocks(e)[2].firstChild, 1);
+  e._aiRun("fix");
+  const ids = e.sent.filter(([ev]) => ev === "ai_request").map(([, p]) => p.bookmark);
+  e._applyBookmark(ids[0], "Uno.", 0);
+  e.renders[0]({ html: "<p>Uno.</p><p><br></p><p>Two.</p><p><br></p>" });
+  e._applyBookmark(ids[1], "Dos.", 0);
+  e.renders[1]({ html: "<p>Uno.</p><p><br></p><p>Dos.</p><p><br></p>" });
+  const done = blocks(e).filter((b) => b.hasAttribute("data-leaf-ai-done")).map((b) => b.textContent);
+  assert.deepEqual(done, ["Uno.", "Dos."]);
+  assert.equal(document.querySelectorAll('.leaf-ai-badge[data-kind="done"]').length, 2);
+  e.cleanup();
+});

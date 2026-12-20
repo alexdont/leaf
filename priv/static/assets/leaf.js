@@ -3638,6 +3638,7 @@
       // pending changes on blur (so a host "Save" doesn't lose the last
       // debounced keystrokes).
       this._setupHostEvents();
+      this._setupAi();
       // Before anything can be typed, and not inside `_announceState`'s
       // timeout: a keystroke that beats the timeout still has to count.
       this._collabBaseline();
@@ -4011,6 +4012,7 @@
     },
 
     destroyed() {
+      if (this._aiTeardown) this._aiTeardown();
       if (this._wordDragStop) this._wordDragStop();
       this._unlistenDocument();
       if (this._resyncFallbackTimer) {
@@ -9729,6 +9731,7 @@
         { trigger: "[data-table-trigger]", menu: "[data-table-menu]" },
         { trigger: "[data-insert-more-trigger]", menu: "[data-insert-more-menu]" },
         { trigger: "[data-overflow-more-trigger]", menu: "[data-overflow-more-menu]" },
+        { trigger: "[data-leaf-ai-trigger]", menu: "[data-leaf-ai-menu]" },
       ];
       var compactMenu = self.el.querySelector("[data-mode-switcher-compact]");
       var compactMenuSummary = compactMenu ? compactMenu.querySelector("summary") : null;
@@ -9841,7 +9844,7 @@
         // The host's own buttons too (`toolbar_extra` folded into the
         // menu): left open behind the dialog the host answered with, the
         // menu took the first Escape meant for that dialog (Leaf #37).
-        menu.querySelectorAll("[data-toolbar-action], [data-host-action]").forEach(function (btn) {
+        menu.querySelectorAll("[data-toolbar-action], [data-host-action], [data-leaf-ai-action]").forEach(function (btn) {
           btn.addEventListener("click", function () {
             menu.classList.add("hidden");
             syncExpanded();
@@ -19253,6 +19256,12 @@
     _createBookmark: function () {
       var range = this._selectionMarkdownRange();
       if (!range) return null;
+      return this._registerBookmark(range.markdown, range.start, range.end);
+    },
+
+    // A bookmark on [start, end) of `markdown` (the current document).
+    _registerBookmark: function (markdown, start, end) {
+      var range = { markdown: markdown, start: start, end: end };
       if (!this._bookmarks) this._bookmarks = {};
       this._bookmarkSeq = (this._bookmarkSeq || 0) + 1;
       var id = "bm-" + this._bookmarkSeq + "-" + Math.random().toString(36).slice(2, 8);
@@ -19377,7 +19386,11 @@
       var self = this;
       var report = function (status) {
         if (self._bookmarks) delete self._bookmarks[id];
-        self.pushEventTo(self.el, "bookmark_result", { bookmark: id, status: status });
+        // The AI helper's own Revert is no host's bookmark.
+        if (!(b && b.internal)) {
+          self.pushEventTo(self.el, "bookmark_result", { bookmark: id, status: status });
+        }
+        self._aiSettled(id, status, b ? b.start : -1, replacement);
       };
       var b = this._bookmarks && this._bookmarks[id];
       if (!b) return report("unknown");
@@ -19460,6 +19473,486 @@
       this._historyCaptureNow("bookmark");
       this._updateCounts();
       this._debouncedPushVisualChange();
+      // The new DOM has no lock marks: passages still waiting get theirs back.
+      this._aiRefreshLocks();
+    },
+
+    // =====================================================================
+    // AI writing helper (`ai_actions`): a locked passage
+    // =====================================================================
+    //
+    // An action works on whole top-level blocks: the caret's, or every one
+    // the selection touches. They get a bookmark (the delayed edit above)
+    // and are locked: `contenteditable="false"` and `data-leaf-ai-lock`,
+    // which the sanitizer strips from the HTML the host is sent. The caret
+    // goes on to a fresh paragraph below, so the writer keeps writing. The
+    // host answers with apply_bookmark or discard_bookmark; either unlocks.
+    // Locks are drawn from the bookmarks (`_aiRefreshLocks`), so a whole
+    // document replaced by an answer, or an undo, gets them back.
+
+    _AI_TIMEOUT: 120000,
+
+    _setupAi: function () {
+      var self = this;
+      this._aiPending = {};
+      this._aiResults = {};
+      var v = this._visualEl;
+      if (!v || !this.el.querySelector("[data-leaf-ai-menu]")) return;
+      this._aiOn = true;
+
+      this.el.querySelectorAll("[data-leaf-ai-action]").forEach(function (btn) {
+        btn.addEventListener("mousedown", function (e) { e.preventDefault(); });
+        btn.addEventListener("click", function (e) {
+          e.preventDefault();
+          self._aiRun(btn.getAttribute("data-leaf-ai-action"));
+        });
+      });
+
+      // Ahead of the editor's own key handling, which edits the DOM itself
+      // (Enter, Backspace joins) and never reaches `beforeinput`.
+      this._aiKeyGuard = function (e) {
+        var key = e.key || "";
+        var mod = e.ctrlKey || e.metaKey;
+        if (mod && !e.altKey && !e.shiftKey && key.toLowerCase() === "j") {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          var first = self.el.querySelector("[data-leaf-ai-action]");
+          if (first) self._aiRun(first.getAttribute("data-leaf-ai-action"));
+          return;
+        }
+        if (!self._aiLocked()) return;
+        var edits =
+          key === "Backspace" || key === "Delete" || key === "Enter" || key === "Tab" ||
+          (key.length === 1 && !mod) ||
+          (mod && /^[xvbiuk]$/i.test(key));
+        if (edits && self._aiSelectionTouchesLock(key)) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+        }
+      };
+      this._aiInputGuard = function (e) {
+        if (!self._aiLocked()) return;
+        var hit = self._aiSelectionTouchesLock(null);
+        if (!hit && e.getTargetRanges) {
+          var targets = e.getTargetRanges();
+          for (var i = 0; i < targets.length && !hit; i++) {
+            var r = document.createRange();
+            try {
+              r.setStart(targets[i].startContainer, targets[i].startOffset);
+              r.setEnd(targets[i].endContainer, targets[i].endOffset);
+            } catch (_err) {
+              continue;
+            }
+            hit = self._aiRangeTouchesLock(r);
+          }
+        }
+        if (hit) e.preventDefault();
+      };
+      this._aiClipGuard = function (e) {
+        if (self._aiLocked() && self._aiSelectionTouchesLock(null)) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+        }
+      };
+      this._aiReposition = function () { self._aiDrawBadges(); };
+      v.addEventListener("keydown", this._aiKeyGuard, true);
+      v.addEventListener("beforeinput", this._aiInputGuard, true);
+      v.addEventListener("paste", this._aiClipGuard, true);
+      v.addEventListener("cut", this._aiClipGuard, true);
+      v.addEventListener("drop", this._aiClipGuard, true);
+      v.addEventListener("input", this._aiReposition);
+      window.addEventListener("scroll", this._aiReposition, true);
+      window.addEventListener("resize", this._aiReposition);
+    },
+
+    _aiTeardown: function () {
+      var id;
+      for (id in this._aiPending || {}) clearTimeout(this._aiPending[id].timer);
+      for (id in this._aiResults || {}) clearTimeout(this._aiResults[id].timer);
+      if (this._aiNoteTimer) clearTimeout(this._aiNoteTimer);
+      this._aiPending = {};
+      this._aiResults = {};
+      if (this._aiReposition) {
+        window.removeEventListener("resize", this._aiReposition);
+        window.removeEventListener("scroll", this._aiReposition, true);
+      }
+      if (this._aiLayerEl && this._aiLayerEl.parentNode) this._aiLayerEl.remove();
+      this._aiLayerEl = null;
+    },
+
+    _aiLocked: function () {
+      return !!(this._visualEl && this._visualEl.querySelector("[data-leaf-ai-lock]"));
+    },
+
+    _aiRangeTouchesLock: function (range) {
+      var locks = this._visualEl.querySelectorAll("[data-leaf-ai-lock]");
+      for (var i = 0; i < locks.length; i++) {
+        if (locks[i].contains(range.startContainer) || locks[i].contains(range.endContainer)) return true;
+        if (!range.collapsed && range.intersectsNode(locks[i])) return true;
+      }
+      return false;
+    },
+
+    // Would an edit at the selection change a locked block? Inside or across
+    // one, or (`key`) a Backspace / Delete at a block's edge that would join
+    // it with a locked neighbour.
+    _aiSelectionTouchesLock: function (key) {
+      var sel = window.getSelection();
+      if (!sel || !sel.rangeCount) return false;
+      var range = sel.getRangeAt(0);
+      if (this._aiRangeTouchesLock(range)) return true;
+      if (!range.collapsed || (key !== "Backspace" && key !== "Delete")) return false;
+      var spot = this._pasteSpot(range);
+      if (!spot) return false;
+      var near = key === "Backspace"
+        ? spot.atStart && spot.block.previousElementSibling
+        : spot.atEnd && spot.block.nextElementSibling;
+      return !!(near && near.hasAttribute("data-leaf-ai-lock"));
+    },
+
+    // The top-level blocks the selection touches (the caret's, collapsed).
+    _aiTargetBlocks: function () {
+      var root = this._visualEl;
+      var sel = window.getSelection();
+      if (!root || !sel || !sel.rangeCount) return [];
+      var range = sel.getRangeAt(0);
+      if (!root.contains(range.startContainer)) return [];
+      var out = [];
+      for (var i = 0; i < root.children.length; i++) {
+        var c = root.children[i];
+        if (c.contains(range.startContainer) || c.contains(range.endContainer) || range.intersectsNode(c)) {
+          out.push(c);
+        }
+      }
+      // A selection that ends at the very start of a block does not take it.
+      if (out.length > 1 && !range.collapsed) {
+        var last = out[out.length - 1];
+        var head = document.createRange();
+        head.selectNodeContents(last);
+        try {
+          head.setEnd(range.endContainer, range.endOffset);
+          if (!head.toString().replace(/[​﻿]/g, "")) out.pop();
+        } catch (_err) {
+          /* the end is not in it */
+        }
+      }
+      return out;
+    },
+
+    // Each top-level block with its span of the document's markdown,
+    // found in order: [{el, start, end}] (start -1 when a block's markdown
+    // alone is not where expected, which only a list split by numbering
+    // does). `markdown` is the document they were read from.
+    _blockMarkdownRanges: function () {
+      var root = this._visualEl;
+      var md = this._currentMarkdown();
+      var out = [];
+      var pos = 0;
+      for (var i = 0; i < root.children.length; i++) {
+        var el = root.children[i];
+        var one = htmlToMarkdown(el.outerHTML).replace(/^\n+|\n+$/g, "");
+        if (!one) {
+          out.push({ el: el, start: pos, end: pos });
+          continue;
+        }
+        var at = md.indexOf(one, pos);
+        if (at < 0) {
+          out.push({ el: el, start: -1, end: -1 });
+          continue;
+        }
+        out.push({ el: el, start: at, end: at + one.length });
+        pos = at + one.length;
+      }
+      return { markdown: md, ranges: out };
+    },
+
+    _aiRun: function (action) {
+      if (!this._aiOn || !action || this._readonly) return;
+      if (this._mode !== "visual" && this._mode !== "hybrid") return;
+      var root = this._visualEl;
+      var blocks = this._aiTargetBlocks();
+      if (!blocks.length) return;
+      for (var i = 0; i < blocks.length; i++) {
+        if (blocks[i].hasAttribute("data-leaf-ai-lock")) return;
+      }
+      var text = blocks.map(function (b) { return b.textContent || ""; }).join("");
+      if (!text.replace(/[\s ​﻿]/g, "")) return;
+
+      // A hybrid block open as source is drawn again as it closes: find the
+      // blocks by position afterwards.
+      var children = Array.prototype.slice.call(root.children);
+      var from = children.indexOf(blocks[0]);
+      var count = blocks.length;
+      if (this._mode === "hybrid") this._exitAllSourceMode();
+      blocks = Array.prototype.slice.call(root.children, from, from + count);
+      if (blocks.length !== count) return;
+
+      var info = this._blockMarkdownRanges();
+      var first = null;
+      var last = null;
+      for (var k = 0; k < info.ranges.length; k++) {
+        if (info.ranges[k].el === blocks[0]) first = info.ranges[k];
+        if (info.ranges[k].el === blocks[count - 1]) last = info.ranges[k];
+      }
+      if (!first || !last || first.start < 0 || last.start < 0 || last.end <= first.start) return;
+
+      var md = info.markdown;
+      var mark = this._registerBookmark(md, first.start, last.end);
+      var self = this;
+      this._aiPending[mark.id] = {
+        action: action,
+        original: mark.selected,
+        timer: setTimeout(function () {
+          self._aiDrop(mark.id, tr("No answer came back."));
+        }, this._AI_TIMEOUT)
+      };
+      this._aiRefreshLocks();
+      this._aiMoveOn(blocks[count - 1]);
+
+      this.pushEventTo(this.el, "ai_request", {
+        action: action,
+        bookmark: mark.id,
+        markdown: mark.selected,
+        before: md.slice(Math.max(0, first.start - 2000), first.start),
+        after: md.slice(last.end, last.end + 1000)
+      });
+    },
+
+    // The caret onto an empty paragraph after `block`: the next one if it
+    // is empty, else a new one.
+    _aiMoveOn: function (block) {
+      var root = this._visualEl;
+      var next = block.nextElementSibling;
+      var empty =
+        next && next.tagName === "P" && !next.hasAttribute("data-leaf-ai-lock") &&
+        !(next.textContent || "").replace(/[\s ​﻿]/g, "") &&
+        !next.querySelector("img, video, iframe, hr, input");
+      var p = empty ? next : null;
+      if (!p) {
+        this._historyCaptureNow("ai");
+        p = document.createElement("p");
+        p.appendChild(document.createElement("br"));
+        root.insertBefore(p, block.nextSibling);
+      }
+      // Focus first: focusing can move the caret.
+      if (root.focus && document.activeElement !== root) root.focus();
+      var r = document.createRange();
+      r.setStart(p, 0);
+      r.collapse(true);
+      var sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(r);
+      if (!empty) {
+        this._historyCaptureNow("ai");
+        this._debouncedPushVisualChange();
+      }
+    },
+
+    // Lock marks, drawn again from the waiting bookmarks.
+    _aiRefreshLocks: function () {
+      var root = this._visualEl;
+      if (!root || !this._aiOn) return;
+      var old = root.querySelectorAll("[data-leaf-ai-lock]");
+      for (var i = 0; i < old.length; i++) {
+        old[i].removeAttribute("data-leaf-ai-lock");
+        old[i].removeAttribute("contenteditable");
+      }
+      var ids = Object.keys(this._aiPending || {});
+      var answers = Object.keys(this._aiResults || {});
+      var info = ids.length || answers.length ? this._blockMarkdownRanges() : null;
+      if (info) this._trackBookmarks(info.markdown);
+      // Answers waiting for Revert / Keep keep their mark across a redraw.
+      for (var a = 0; a < answers.length; a++) {
+        var ab = this._bookmarks && this._bookmarks[answers[a]];
+        if (!ab || ab.stale) continue;
+        for (var q = 0; q < info.ranges.length; q++) {
+          var ar = info.ranges[q];
+          if (ar.start < 0 || ar.end <= ar.start || ar.start >= ab.end || ar.end <= ab.start) continue;
+          ar.el.setAttribute("data-leaf-ai-done", answers[a]);
+        }
+      }
+      if (ids.length) {
+        for (var j = 0; j < ids.length; j++) {
+          var b = this._bookmarks && this._bookmarks[ids[j]];
+          if (!b || b.stale) continue;
+          for (var k = 0; k < info.ranges.length; k++) {
+            var r = info.ranges[k];
+            if (r.start < 0 || r.start >= b.end || r.end <= b.start) continue;
+            if (r.end === r.start && r.start === b.end) continue;
+            r.el.setAttribute("data-leaf-ai-lock", ids[j]);
+            r.el.setAttribute("contenteditable", "false");
+          }
+        }
+      }
+      this._aiDrawBadges();
+    },
+
+    // The host's answer (or its absence) for a passage: unlock it, and mark
+    // an applied one with Revert / Keep.
+    _aiSettled: function (id, status, start, replacement, error) {
+      var pending = this._aiPending && this._aiPending[id];
+      if (!pending) {
+        if (this._aiResults && this._aiResults[id]) this._aiForget(id);
+        return;
+      }
+      var root = this._visualEl;
+      var was = root && root.querySelector('[data-leaf-ai-lock="' + id + '"]');
+      clearTimeout(pending.timer);
+      delete this._aiPending[id];
+      if (status === "applied") {
+        this._aiRefreshLocks();
+        this._aiMarkResult(start, replacement || "", pending.original);
+        return;
+      }
+      this._aiRefreshLocks();
+      var note = error ||
+        (status === "conflict" ? tr("The text changed, so the answer was not applied.") : null);
+      if (note && was) this._aiNote(was, note);
+    },
+
+    // Cancelled by the writer, or no answer in time.
+    _aiDrop: function (id, note) {
+      var pending = this._aiPending && this._aiPending[id];
+      if (!pending) return;
+      var was = this._visualEl.querySelector('[data-leaf-ai-lock="' + id + '"]');
+      clearTimeout(pending.timer);
+      delete this._aiPending[id];
+      if (this._bookmarks) delete this._bookmarks[id];
+      this.pushEventTo(this.el, "ai_cancel", { bookmark: id });
+      this._aiRefreshLocks();
+      if (note && was) this._aiNote(was, note);
+    },
+
+    // The blocks an applied answer became: highlighted, with a bookmark of
+    // their own for Revert (the passage as it was before).
+    _aiMarkResult: function (start, replacement, original) {
+      if (start < 0) return;
+      var info = this._blockMarkdownRanges();
+      var end = start + Math.max(1, replacement.replace(/\s+$/, "").length);
+      var hit = info.ranges.filter(function (r) {
+        return r.start >= 0 && r.end > r.start && r.start < end && r.end > start;
+      });
+      if (!hit.length) return;
+      var mark = this._registerBookmark(info.markdown, hit[0].start, hit[hit.length - 1].end);
+      mark.internal = true;
+      var self = this;
+      hit.forEach(function (r) { r.el.setAttribute("data-leaf-ai-done", mark.id); });
+      this._aiResults[mark.id] = {
+        original: original,
+        timer: setTimeout(function () { self._aiForget(mark.id); }, 60000)
+      };
+      this._aiDrawBadges();
+    },
+
+    _aiForget: function (id) {
+      var res = this._aiResults && this._aiResults[id];
+      if (!res) return;
+      clearTimeout(res.timer);
+      delete this._aiResults[id];
+      if (this._bookmarks && this._bookmarks[id] && !this._aiReverting) delete this._bookmarks[id];
+      var marks = this._visualEl.querySelectorAll('[data-leaf-ai-done="' + id + '"]');
+      for (var i = 0; i < marks.length; i++) marks[i].removeAttribute("data-leaf-ai-done");
+      this._aiDrawBadges();
+    },
+
+    _aiRevert: function (id) {
+      var res = this._aiResults && this._aiResults[id];
+      if (!res) return;
+      var original = res.original;
+      this._aiReverting = true;
+      this._aiForget(id);
+      this._aiReverting = false;
+      this._applyBookmark(id, original, 0);
+    },
+
+    // The badges live on the page's body, placed by the viewport: inside
+    // the hook's element a LiveView patch of the editor's chrome removed
+    // them, and the writing surface itself is the document.
+    _aiLayer: function () {
+      if (this._aiLayerEl && this._aiLayerEl.parentNode) return this._aiLayerEl;
+      var layer = document.createElement("div");
+      layer.className = "leaf-ai-layer";
+      layer.setAttribute("data-leaf-ai-layer", this._editorId || "");
+      document.body.appendChild(layer);
+      this._aiLayerEl = layer;
+      return layer;
+    },
+
+    _aiBadgeAt: function (layer, el, kind) {
+      var badge = document.createElement("div");
+      badge.className = "leaf-ai-badge";
+      badge.setAttribute("data-kind", kind);
+      var view = this._visualEl.getBoundingClientRect();
+      var r = el.getBoundingClientRect();
+      var vw = window.innerWidth || document.documentElement.clientWidth || 0;
+      // Scrolled out of the editor: no badge until it is back.
+      if (r.bottom < view.top || r.top > view.bottom) badge.style.display = "none";
+      badge.style.top = Math.max(view.top, r.top) - 10 + "px";
+      badge.style.right = Math.max(0, vw - Math.min(r.right, view.right)) + "px";
+      layer.appendChild(badge);
+      return badge;
+    },
+
+    _aiButton: function (badge, label, onClick) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.textContent = label;
+      b.addEventListener("mousedown", function (e) { e.preventDefault(); });
+      b.addEventListener("click", function (e) {
+        e.preventDefault();
+        onClick();
+      });
+      badge.appendChild(b);
+    },
+
+    // One badge per waiting passage (Working… · Cancel) and per answer
+    // (Revert · Keep), on the top right of its first block.
+    _aiDrawBadges: function () {
+      if (!this._aiOn || !this._visualEl) return;
+      var self = this;
+      var root = this._visualEl;
+      var layer = this._aiLayer();
+      var notes = layer.querySelectorAll('.leaf-ai-badge[data-kind="note"]');
+      layer.textContent = "";
+      for (var n = 0; n < notes.length; n++) layer.appendChild(notes[n]);
+
+      Object.keys(this._aiPending || {}).forEach(function (id) {
+        var el = root.querySelector('[data-leaf-ai-lock="' + id + '"]');
+        if (!el) return;
+        var badge = self._aiBadgeAt(layer, el, "working");
+        var label = document.createElement("span");
+        label.textContent = tr("Working…");
+        badge.appendChild(label);
+        self._aiButton(badge, tr("Cancel"), function () { self._aiDrop(id, null); });
+      });
+
+      Object.keys(this._aiResults || {}).forEach(function (id) {
+        var b = self._bookmarks && self._bookmarks[id];
+        var el = root.querySelector('[data-leaf-ai-done="' + id + '"]');
+        // Edited since, or gone: the answer is the writer's text now.
+        if (!b || b.stale || !el) {
+          setTimeout(function () { self._aiForget(id); }, 0);
+          return;
+        }
+        var badge = self._aiBadgeAt(layer, el, "done");
+        self._aiButton(badge, tr("Revert"), function () { self._aiRevert(id); });
+        self._aiButton(badge, tr("Keep"), function () { self._aiForget(id); });
+      });
+    },
+
+    // A message on a passage for a few seconds.
+    _aiNote: function (el, text) {
+      var self = this;
+      var layer = this._aiLayer();
+      if (!el.isConnected) el = this._visualEl;
+      var badge = this._aiBadgeAt(layer, el, "note");
+      badge.textContent = text;
+      if (this._aiNoteTimer) clearTimeout(this._aiNoteTimer);
+      this._aiNoteTimer = setTimeout(function () {
+        var all = layer.querySelectorAll('.leaf-ai-badge[data-kind="note"]');
+        for (var i = 0; i < all.length; i++) all[i].remove();
+        self._aiNoteTimer = null;
+      }, 5000);
     },
 
     // The writer's appearance (#12): `data-appearance`, the JSON of
@@ -19790,6 +20283,8 @@
         }
       } else {
         this._debouncedPushVisualChange();
+        // An undo can bring back a document from before a lock, or after one.
+        this._aiRefreshLocks();
       }
 
       if (this._updateCounts) this._updateCounts();
@@ -31094,6 +31589,7 @@
           break;
 
         case "discard_bookmark":
+          this._aiSettled(payload.bookmark, "discarded", -1, null, payload.error);
           if (this._bookmarks) delete this._bookmarks[payload.bookmark];
           break;
 

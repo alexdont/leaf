@@ -590,3 +590,21 @@ msgstr "立即购买"
 
 msgid "Variables"
 msgstr "变量"
+
+msgid "AI writing helper"
+msgstr "AI 写作助手"
+
+msgid "Keep"
+msgstr "保留"
+
+msgid "No answer came back."
+msgstr "没有收到回复。"
+
+msgid "Revert"
+msgstr "还原"
+
+msgid "The text changed, so the answer was not applied."
+msgstr "文本已更改，因此未应用该回复。"
+
+msgid "Working…"
+msgstr "处理中…"

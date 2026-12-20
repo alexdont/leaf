@@ -15,6 +15,9 @@ msgstr ""
 "Language: \n"
 "Plural-Forms: nplurals=2\n"
 
+msgid "AI writing helper"
+msgstr ""
+
 msgid "Add Column Right"
 msgstr ""
 
@@ -345,6 +348,9 @@ msgstr ""
 msgid "Italic"
 msgstr ""
 
+msgid "Keep"
+msgstr ""
+
 msgid "Link"
 msgstr ""
 
@@ -396,6 +402,9 @@ msgstr ""
 msgid "No address yet"
 msgstr ""
 
+msgid "No answer came back."
+msgstr ""
+
 msgid "No commands matching \"{query}\""
 msgstr ""
 
@@ -445,6 +454,9 @@ msgid "Remove image"
 msgstr ""
 
 msgid "Remove link"
+msgstr ""
+
+msgid "Revert"
 msgstr ""
 
 msgid "Row and column options"
@@ -519,6 +531,9 @@ msgstr ""
 msgid "Text width"
 msgstr ""
 
+msgid "The text changed, so the answer was not applied."
+msgstr ""
+
 msgid "Toggle / Details"
 msgstr ""
 
@@ -562,6 +577,9 @@ msgid "Visual"
 msgstr ""
 
 msgid "Wide"
+msgstr ""
+
+msgid "Working…"
 msgstr ""
 
 msgid "height"

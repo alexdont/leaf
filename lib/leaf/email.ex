@@ -73,7 +73,11 @@ defmodule Leaf.Email do
   end
 
   defp style_rules(html) do
-    Regex.replace(~r/<hr\b[^>]*\/?>/i, html, ~s(<hr style="border:0;border-top:1px solid #e5e7eb;margin:24px 0;">))
+    Regex.replace(
+      ~r/<hr\b[^>]*\/?>/i,
+      html,
+      ~s(<hr style="border:0;border-top:1px solid #e5e7eb;margin:24px 0;">)
+    )
   end
 
   # The sanitizer keeps no `style`; one in the attributes would be the

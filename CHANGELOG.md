@@ -1,5 +1,35 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **AI writing helper (`ai_actions`).** With `ai_actions={[%{id: "fix",
+  label: "Fix spelling and grammar"}, …]}` the toolbar gets an AI menu
+  (Ctrl+J runs the first action). An action works on whole paragraphs, the
+  caret's or every one the selection touches, and **locks** them while the
+  host works: not editable, marked as working, with a Cancel button. The
+  caret goes on to a fresh paragraph below, so the writer keeps writing,
+  and several passages can wait at once. The host gets `{:leaf_ai_request,
+  %{action, bookmark, markdown, context: %{before, after}}}` and answers
+  through the bookmark commands: `:apply_bookmark` replaces the passage
+  (one Undo, then Revert / Keep on it), `:discard_bookmark` with an
+  optional `error:` unlocks it and shows the message. A passage left
+  unanswered for two minutes unlocks itself. Leaf calls no model and holds
+  no key. Visual and hybrid modes.
+
+### Fixed
+
+- **Ctrl+B / Ctrl+I to stop a format after typing a word** (hybrid). The
+  second press put a new empty pair at the caret, so what was typed next
+  landed in stray markers (`**bold** after****`). At a run's end the caret
+  now steps past its closing markers (and back in from just outside); in
+  the middle of a run, the run is split.
+- **Enter at the end of a bold run** (hybrid) left `**bold end` on the line
+  and the closing `**` at the start of the next one. The split now keeps
+  every run whole: off its edges, or closed and reopened on the next line
+  with the caret inside it.
+
 ## 0.16.0 — 2026-12-15
 
 An editor for email templates (`preset={:email}`) with `Leaf.Email.to_html/2`

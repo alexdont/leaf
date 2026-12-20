@@ -590,3 +590,21 @@ msgstr "Купить сейчас"
 
 msgid "Variables"
 msgstr "Переменные"
+
+msgid "AI writing helper"
+msgstr "ИИ-помощник для текста"
+
+msgid "Keep"
+msgstr "Оставить"
+
+msgid "No answer came back."
+msgstr "Ответ не пришёл."
+
+msgid "Revert"
+msgstr "Вернуть"
+
+msgid "The text changed, so the answer was not applied."
+msgstr "Текст изменился, поэтому ответ не применён."
+
+msgid "Working…"
+msgstr "Обработка…"

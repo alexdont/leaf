@@ -52,8 +52,10 @@ defmodule Leaf.ClientStringsTest do
   test "no host backend: Leaf's catalog in Gettext's global locale" do
     Process.delete(:leaf_gettext_backend)
     Gettext.put_locale("et")
+
     assert Jason.decode!(Leaf.client_strings_json())["Cancel"] ==
              Leaf.Translate.t("Cancel")
+
     refute Leaf.Translate.t("Cancel") == "Cancel"
   end
 

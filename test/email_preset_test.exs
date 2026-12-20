@@ -95,7 +95,9 @@ defmodule Leaf.EmailPresetTest do
     test "a Button is a styled link, its colours configurable" do
       md = ~s(<a href="https://x.test" class="leaf-button">Go</a>)
       html = Leaf.Email.to_html(md)
-      assert html =~ ~r/<a href="https:\/\/x\.test" class="leaf-button" style="display:inline-block;[^"]*background-color:#2563eb;color:#ffffff;[^"]*">Go<\/a>/
+
+      assert html =~
+               ~r/<a href="https:\/\/x\.test" class="leaf-button" style="display:inline-block;[^"]*background-color:#2563eb;color:#ffffff;[^"]*">Go<\/a>/
 
       html = Leaf.Email.to_html(md, button_color: "#16a34a", button_text_color: "black")
       assert html =~ "background-color:#16a34a;color:black;"
@@ -149,7 +151,11 @@ defmodule Leaf.EmailPresetTest do
     end
 
     test "a writer's own style on a button is replaced, not added to" do
-      html = Leaf.Email.to_html(~s(<a href="https://x.test" class="leaf-button" style="color:red">Go</a>))
+      html =
+        Leaf.Email.to_html(
+          ~s(<a href="https://x.test" class="leaf-button" style="color:red">Go</a>)
+        )
+
       assert length(Regex.scan(~r/style=/, html)) == 1
       refute html =~ "color:red"
     end

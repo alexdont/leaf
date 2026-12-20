@@ -590,3 +590,21 @@ msgstr "Osta kohe"
 
 msgid "Variables"
 msgstr "Muutujad"
+
+msgid "AI writing helper"
+msgstr "AI kirjutusabi"
+
+msgid "Keep"
+msgstr "Jäta alles"
+
+msgid "No answer came back."
+msgstr "Vastust ei tulnud."
+
+msgid "Revert"
+msgstr "Võta tagasi"
+
+msgid "The text changed, so the answer was not applied."
+msgstr "Tekst muutus, seega vastust ei rakendatud."
+
+msgid "Working…"
+msgstr "Töös…"
