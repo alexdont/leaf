@@ -564,3 +564,73 @@ test("clear formatting leaves the characters in inline code", { skip: dom.skip }
   assert.equal(clear("**bold** and *it*"), "bold and it");
   e.cleanup();
 });
+
+// ALEX-170: Ctrl+B to stop bold after typing a word. The caret sat before
+// the run's closing `**`, and a second empty pair went in there, so what was
+// typed next landed between stray markers (`**bold** after****`).
+test("hybrid: at a run's end the button steps the caret out, the text unchanged", { skip: dom.skip }, () => {
+  for (const [kind, open] of [["bold", "**"], ["italic", "*"], ["strike", "~~"], ["code", "`"], ["spoiler", "||"]]) {
+    const text = "plain " + open + "bold" + open;
+    const { ed, p } = hybrid(text, text.length - open.length);
+    assert.equal(ed._toggleInlineFormat(kind), true, kind);
+    assert.equal(p.textContent, text, kind + ": no markers added");
+    assert.equal(caretOffset(p), text.length, kind + ": caret past the closer");
+    ed.cleanup();
+  }
+});
+
+test("hybrid: the button again just past the run steps back in", { skip: dom.skip }, () => {
+  const text = "plain **bold** after";
+  const { ed, p } = hybrid(text, 14);
+  ed._toggleInlineFormat("bold");
+  assert.equal(p.textContent, text);
+  assert.equal(caretOffset(p), 12, "before the closer again");
+  ed._toggleInlineFormat("bold");
+  assert.equal(caretOffset(p), 14, "and out");
+  ed.cleanup();
+});
+
+test("hybrid: at a run's start the caret steps out before the opener", { skip: dom.skip }, () => {
+  const { ed, p } = hybrid("a **bold** b", 4);
+  ed._toggleInlineFormat("bold");
+  assert.equal(p.textContent, "a **bold** b");
+  assert.equal(caretOffset(p), 2);
+  ed.cleanup();
+});
+
+test("hybrid: inside a run the button splits it; again, it joins back", { skip: dom.skip }, () => {
+  const { ed, p } = hybrid("**bold**", 4);
+  ed._toggleInlineFormat("bold");
+  assert.equal(p.textContent, "**bo****ld**");
+  assert.equal(caretOffset(p), 6, "between the closer and the new opener");
+  ed._toggleInlineFormat("bold");
+  assert.equal(p.textContent, "**bold**");
+  assert.equal(caretOffset(p), 4);
+  ed.cleanup();
+});
+
+test("hybrid: a split left with nothing typed joins back when the caret moves", { skip: dom.skip }, () => {
+  const { ed, p } = hybrid("**bold**", 4);
+  ed._toggleInlineFormat("bold");
+  caret(p.firstChild, 0);
+  ed._dropEmptyPair();
+  assert.equal(p.textContent, "**bold**");
+  ed.cleanup();
+});
+
+test("hybrid: a split typed into keeps the typed text out of the format", { skip: dom.skip }, () => {
+  const { ed, p } = hybrid("**bold**", 4);
+  ed._toggleInlineFormat("bold");
+  p.firstChild.insertData(6, "x");
+  caret(p.firstChild, 7);
+  ed._dropEmptyPair();
+  assert.equal(p.textContent, "**bo**x**ld**");
+  ed.cleanup();
+});
+
+test("hybrid: away from any run the button still opens an empty pair", { skip: dom.skip }, () => {
+  const { ed, p } = hybrid("**bold** plain", 12);
+  ed._toggleInlineFormat("bold");
+  assert.equal(p.textContent, "**bold** pla****in");
+  ed.cleanup();
+});

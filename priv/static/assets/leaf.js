@@ -10568,7 +10568,23 @@
       var pair = null;
 
       var empty = this._emptyPairAt(text, c, open, shut, prefix);
-      if (empty) {
+      var run = empty ? null : this._caretRunAt(text, c, prefix, open);
+      if (run && (c === run.be || c === run.bs || c === run.start || c === run.end)) {
+        // At an edge of a run of this format the caret crosses its markers:
+        // out of the run from inside it (`**bold|**` → `**bold**|`, so Ctrl+B
+        // after typing a word ends the bold instead of leaving `****`), back
+        // in from just outside. The text does not change.
+        out = text;
+        caret = c === run.be ? run.end : c === run.bs ? run.start : c === run.end ? run.be : run.bs;
+      } else if (run) {
+        // Inside the run: it is split at the caret (`**bo|ld**` →
+        // `**bo**|**ld**`), so what is typed next is not in the format. The
+        // inserted markers are an empty pair like any other: the button
+        // again, or moving away with nothing typed, joins the run back up.
+        out = text.slice(0, c) + shut + open + text.slice(c);
+        caret = c + shut.length;
+        pair = { block: block, at: c, open: shut, shut: open };
+      } else if (empty) {
         out = text.slice(0, empty.from) + (empty.keepText || "") + text.slice(empty.to);
         caret = empty.from + (empty.keep || 0);
         if (empty.keepText) pair = { block: block, at: empty.from, open: empty.keepText.slice(0, empty.keep), shut: empty.keepText.slice(empty.keep) };
@@ -10607,6 +10623,31 @@
       this._updateToolbarState();
       this._debouncedPushVisualChange();
       return true;
+    },
+
+    // The innermost run marked with exactly `open` (`**`, `*`, `~~`, `` ` ``,
+    // `||`) whose markers or text hold the caret at `c`, in the block's
+    // `text` past its `prefix`: {start, bs, be, end} in `text`, or null.
+    // A `***` run (bold and italic at once) is not one: it is left to the
+    // empty pair, as before.
+    _caretRunAt: function (text, c, prefix, open) {
+      var body = text.slice(prefix);
+      var at = c - prefix;
+      var matches = this._nestedInlineMatches(body, 0);
+      var best = null;
+      for (var i = 0; i < matches.length; i++) {
+        var m = matches[i];
+        if (m.delim !== open || !m.openLen || !m.closeLen) continue;
+        if (at < m.start || at > m.end) continue;
+        if (!best || m.end - m.start < best.end - best.start) best = m;
+      }
+      if (!best) return null;
+      return {
+        start: prefix + best.start,
+        bs: prefix + best.start + best.openLen,
+        be: prefix + best.end - best.closeLen,
+        end: prefix + best.end
+      };
     },
 
     // An empty pair of `open`/`shut` around the caret at `c` in `text`:
@@ -15911,6 +15952,74 @@
     // a new `<p data-leaf-source>` inserted right after, which becomes
     // the new active source block. Cursor lands at the start of the
     // new block.
+    // Where Enter divides a hybrid source block's markdown `text` with the
+    // caret at `c`: {first, second, reopened}. Inline runs (bold, italic,
+    // strike, code, spoiler, links) stay whole on each side: a caret on a
+    // run's markers or at an edge of its text moves outside the run, and a
+    // run the caret is inside is closed at the end of `first` and opened
+    // again at the start of `second` (`reopened`: how many characters of
+    // opening markers that is, for the caret to land after). Wiki links,
+    // mentions and tags are atoms and are never split. Pure.
+    _balancedSourceSplit: function (text, c, prefix) {
+      var plain = { first: text.slice(0, c), second: text.slice(c), reopened: 0 };
+      if (c <= prefix) return plain;
+      var body = text.slice(prefix);
+      var at = c - prefix;
+      var runs;
+      try {
+        runs = this._nestedInlineMatches(body, 0);
+      } catch (_err) {
+        return plain;
+      }
+      runs = (runs || []).filter(function (m) {
+        return m.openLen > 0 && m.closeLen > 0 && m.start < m.end;
+      });
+      // Off the markers and the edges: innermost first, again until still.
+      runs.sort(function (a, b) { return (a.end - a.start) - (b.end - b.start); });
+      for (var pass = 0; pass < 8; pass++) {
+        var moved = false;
+        for (var i = 0; i < runs.length; i++) {
+          var m = runs[i];
+          if (at <= m.start || at >= m.end) continue;
+          var t = m.pattern && m.pattern.type;
+          if (t === "wikilink" || t === "mention" || t === "atom") {
+            return plain;
+          }
+          if (at <= m.start + m.openLen) {
+            at = m.start;
+            moved = true;
+          } else if (at >= m.end - m.closeLen) {
+            at = m.end;
+            moved = true;
+          }
+        }
+        if (!moved) break;
+      }
+      // The runs still holding the caret are cut through: outermost first.
+      var open = runs.filter(function (m) { return m.start < at && at < m.end; });
+      open.sort(function (a, b) { return a.start - b.start; });
+      var closers = "";
+      var openers = "";
+      for (var j = 0; j < open.length; j++) {
+        var r = open[j];
+        openers += body.slice(r.start, r.start + r.openLen);
+        closers = body.slice(r.end - r.closeLen, r.end) + closers;
+      }
+      var head = text.slice(0, prefix + at);
+      var tail = text.slice(prefix + at);
+      if (open.length) {
+        // `**one **` is not bold: spaces at the cut go (at a line's end
+        // and start they show as nothing anyway).
+        head = head.replace(/[ \t\u00a0]+$/, "");
+        tail = tail.replace(/^[ \t\u00a0]+/, "");
+      }
+      return {
+        first: head + closers,
+        second: openers + tail,
+        reopened: openers.length
+      };
+    },
+
     _maybeHandleSourceEnter: function () {
       var sel = window.getSelection();
       if (!sel.rangeCount) return false;
@@ -15924,8 +16033,17 @@
         range.startOffset
       );
       var sourceText = this._sourceTextOf(this._sourceBlock);
-      var firstHalf = sourceText.slice(0, cursorOffset);
-      var secondHalf = sourceText.slice(cursorOffset);
+      // Split where the markdown allows: a caret at a run's edge goes past
+      // its markers, and a run the caret is inside is closed on this line
+      // and opened again on the next. A plain cut at the caret left
+      // `**bold end` here and `**` on the next line.
+      var split = this._balancedSourceSplit(
+        sourceText,
+        cursorOffset,
+        this._sourceBlockPrefixLen(this._sourceBlock, sourceText)
+      );
+      var firstHalf = split.first;
+      var secondHalf = split.second;
 
       var oldBlock = this._sourceBlock;
       var parent = oldBlock.parentNode;
@@ -16136,7 +16254,7 @@
         // reads the same as any other cursored list line; the caret lands
         // right after the marker, at the start of the carried-over content.
         var newSourceText = isLi ? liMarkerPrefix + secondHalf : secondHalf;
-        var newCaretOffset = isLi ? liMarkerPrefix.length : 0;
+        var newCaretOffset = (isLi ? liMarkerPrefix.length : 0) + split.reopened;
         if (newSourceText.length === 0) {
           newBlock.innerHTML = "<br>";
         } else {
@@ -16169,9 +16287,36 @@
       }
 
       this._refreshSourceBlock();
+      // The re-render puts a caret that sits right after an opening marker
+      // in front of it, and what was typed next came out plain. Inside the
+      // reopened run it belongs on its first character of text.
+      if (split.reopened) this._caretAfterSourceOffset(this._sourceBlock, newCaretOffset);
       this._debouncedPushVisualChange();
       this._updateCounts();
       return true;
+    },
+
+    // The caret at the first character of text after `offset` characters
+    // of `block`'s source (marker spans counted), past the markers there.
+    _caretAfterSourceOffset: function (block, offset) {
+      if (!block || !block.isConnected) return;
+      var walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+      var seen = 0;
+      var n;
+      while ((n = walker.nextNode())) {
+        var len = n.nodeValue.length;
+        var inMarker = n.parentElement && n.parentElement.closest(".leaf-source-marker");
+        if (seen + len > offset && !inMarker) {
+          var r = document.createRange();
+          r.setStart(n, Math.max(0, offset - seen));
+          r.collapse(true);
+          var sel = window.getSelection();
+          sel.removeAllRanges();
+          sel.addRange(r);
+          return;
+        }
+        seen += len;
+      }
     },
 
     _exitAllSourceMode: function () {
