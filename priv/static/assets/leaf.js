@@ -19456,6 +19456,11 @@
       var root = this._visualEl;
       var sel = this._historySelection();
       var oldText = root.textContent;
+      var spot = this._caretBlockSpot();
+      // Tag and text: an open source-mode block is drawn differently after
+      // the redraw but is the same block.
+      var sig = function (c) { return c.tagName + "|" + c.textContent; };
+      var oldBlocks = Array.prototype.map.call(root.children, sig);
 
       this._historyCaptureNow("bookmark");
       root.innerHTML = html;
@@ -19483,7 +19488,7 @@
         if (o >= oldEnd) return o + (newEnd - oldEnd);
         return newEnd;
       };
-      if (sel && document.activeElement === root) {
+      if (sel && document.activeElement === root && !this._restoreCaretBlockSpot(spot, oldBlocks, sig)) {
         this._historyRestoreSelection(
           { mode: this._mode, selection: { start: move(sel.start), end: move(sel.end) } },
           root
@@ -19979,6 +19984,76 @@
         for (var j = 0; held && j < held.length; j++) held[j].removeAttribute("data-leaf-ai-note");
         self._aiNoteTimer = null;
       }, 5000);
+    },
+
+    // A collapsed caret as its top-level block (by position) and the text
+    // before it in that block: null for a selection or a caret elsewhere.
+    _caretBlockSpot: function () {
+      var root = this._visualEl;
+      var sel = window.getSelection();
+      if (!root || !sel || !sel.rangeCount || !sel.isCollapsed) return null;
+      var r = sel.getRangeAt(0);
+      if (!root.contains(r.startContainer)) return null;
+      var block;
+      if (r.startContainer === root) {
+        // Between blocks (an empty line just left source mode): the block
+        // at that point, from its start.
+        block = root.children[r.startOffset] || root.lastElementChild;
+        if (!block) return null;
+        var at = Array.prototype.indexOf.call(root.children, block);
+        return { index: at, fromEnd: root.children.length - 1 - at, offset: 0 };
+      }
+      block = r.startContainer;
+      while (block && block.parentNode !== root) block = block.parentNode;
+      if (!block) return null;
+      var head = document.createRange();
+      head.selectNodeContents(block);
+      head.setEnd(r.startContainer, r.startOffset);
+      var index = Array.prototype.indexOf.call(root.children, block);
+      return { index: index, fromEnd: root.children.length - 1 - index, offset: head.toString().length };
+    },
+
+    // After a whole-document redraw: a caret in a block the change did not
+    // touch (the old and new documents share every block before it, or
+    // every block after it) goes back to that block. An empty line has no
+    // text for a text offset to find, and one under a replaced passage
+    // landed at the passage's end. False when the caret's block changed.
+    _restoreCaretBlockSpot: function (spot, oldBlocks, sig) {
+      var root = this._visualEl;
+      if (!spot || !root) return false;
+      var now = root.children;
+      var pre = 0;
+      while (pre < oldBlocks.length && pre < now.length && oldBlocks[pre] === sig(now[pre])) pre++;
+      var suf = 0;
+      while (
+        suf < oldBlocks.length - pre &&
+        suf < now.length - pre &&
+        oldBlocks[oldBlocks.length - 1 - suf] === sig(now[now.length - 1 - suf])
+      ) {
+        suf++;
+      }
+      var block = null;
+      if (spot.index < pre) block = now[spot.index];
+      else if (spot.fromEnd < suf) block = now[now.length - 1 - spot.fromEnd];
+      if (!block) return false;
+      var left = spot.offset;
+      var walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+      var n;
+      var last = null;
+      var r = document.createRange();
+      while ((n = walker.nextNode())) {
+        last = n;
+        if (left <= n.nodeValue.length) break;
+        left -= n.nodeValue.length;
+      }
+      if (n) r.setStart(n, left);
+      else if (last) r.setStart(last, last.nodeValue.length);
+      else r.setStart(block, 0);
+      r.collapse(true);
+      var sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(r);
+      return true;
     },
 
     // The writer's appearance (#12): `data-appearance`, the JSON of

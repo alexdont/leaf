@@ -299,3 +299,41 @@ test("the HTML that leaves the editor carries no lock or answer marks", { skip }
   assert.equal(e._currentHtml(), out);
   e.cleanup();
 });
+
+test("an answer arriving keeps the caret on the empty line below, not in the answer", { skip }, () => {
+  const e = aiEditor("<ul><li>wood glue</li><li>silicone</li></ul><p>Ask Mark.</p>");
+  caret(blocks(e)[0].querySelector("li").firstChild, 2);
+  e._aiRun("fix");
+  // The caret is on the new empty line after the list.
+  assert.equal(blocks(e)[1].textContent, "");
+  const id = e.sent.find(([ev]) => ev === "ai_request")[1].bookmark;
+  e._visualEl.focus();
+  const r = document.createRange();
+  r.setStart(blocks(e)[1], 0);
+  r.collapse(true);
+  window.getSelection().removeAllRanges();
+  window.getSelection().addRange(r);
+  e._applyBookmark(id, "- wood glue\n- silicone, white", 0);
+  e.renders[0]({ html: "<ul><li>wood glue</li><li>silicone, white</li></ul><p><br></p><p>Ask Mark.</p>" });
+  const at = window.getSelection().anchorNode;
+  assert.ok(blocks(e)[1] === at || blocks(e)[1].contains(at), "still on the empty line: " + (at.outerHTML || at.data));
+  e.cleanup();
+});
+
+test("a caret between blocks (an empty line out of source mode) stays there when an answer arrives", { skip }, () => {
+  const e = aiEditor("<p>One teh.</p><p>Two.</p>");
+  caret(blocks(e)[0].firstChild, 2);
+  e._aiRun("fix");
+  const id = e.sent.find(([ev]) => ev === "ai_request")[1].bookmark;
+  e._visualEl.focus();
+  const r = document.createRange();
+  r.setStart(e._visualEl, 1); // before the empty line, on the root
+  r.collapse(true);
+  window.getSelection().removeAllRanges();
+  window.getSelection().addRange(r);
+  e._applyBookmark(id, "One the.", 0);
+  e.renders[0]({ html: "<p>One the.</p><p><br></p><p>Two.</p>" });
+  const at = window.getSelection().anchorNode;
+  assert.ok(blocks(e)[1] === at || blocks(e)[1].contains(at), "on the empty line: " + (at.outerHTML || at.data));
+  e.cleanup();
+});
