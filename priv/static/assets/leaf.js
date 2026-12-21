@@ -58,7 +58,7 @@
   // its own asset pipeline gets a copy that silently stays behind after
   // `mix deps.update leaf`, and a stale bundle looks exactly like a
   // current one until something it doesn't implement quietly no-ops.
-  window.LeafHooks.version = "0.16.0";
+  window.LeafHooks.version = "0.17.0";
 
   // The editors on the page by their `id`, for `LeafHooks.editor(id)`.
   var leafEditors = {};

@@ -25,7 +25,7 @@ Add `leaf` to your dependencies in `mix.exs`:
 ```elixir
 def deps do
   [
-    {:leaf, "~> 0.16"}
+    {:leaf, "~> 0.17"}
   ]
 end
 ```
@@ -52,7 +52,7 @@ If you prefer not to use the `deps/` import path (e.g., non-standard project str
 ```javascript
 // Load Leaf from CDN
 const script = document.createElement("script");
-script.src = "https://cdn.jsdelivr.net/gh/alexdont/leaf@v0.16.0/priv/static/assets/leaf.js";
+script.src = "https://cdn.jsdelivr.net/gh/alexdont/leaf@v0.17.0/priv/static/assets/leaf.js";
 script.onload = () => {
   // Leaf is now available at window.LeafHooks
 };
@@ -121,6 +121,7 @@ Then use it in your templates:
 | `content` | string | `""` | Markdown content |
 | `mode` | `:hybrid` \| `:visual` \| `:markdown` \| `:html` | `:hybrid` | Initial editor mode |
 | `preset` | `:advanced` \| `:simple` \| `:email` | `:advanced` | Toolbar preset; `:simple` is a compact subset for comments and lightweight editing, `:email` the tools of an email template (see [Email templates](#email-templates)) |
+| `ai_actions` | list | `[]` | `[%{id: "fix", label: "Fix spelling"}]`: the AI writing helper's actions (see [AI writing helper](#ai-writing-helper)) |
 | `variables` | list | `[]` | With `preset={:email}`: placeholders to insert, `["first_name"]` or `[%{key: "first_name", label: "First name"}]`, written as `{{key}}` |
 | `locale` | string | `nil` | Language of Leaf's own strings (`"et"`, `"pt-BR"`); default: the gettext backend's locale, else Gettext's global one |
 | `toolbar` | list | `[]` | Extra toolbar buttons (`:image`, `:video`) |
@@ -497,6 +498,49 @@ the writer can be asked to review again. `:unknown` means the bookmark was
 discarded, or the document was replaced (`:set_content`) since. Visual, hybrid
 and markdown modes; HTML mode answers `:unsupported`.
 
+### AI writing helper
+
+Give the editor actions and the toolbar gets an AI menu (on a phone, on the
+writing toolbar; `Ctrl+J` runs the first):
+
+```heex
+<.live_component module={Leaf} id="notes" ai_actions={[
+  %{id: "fix", label: "Fix spelling and grammar"},
+  %{id: "shorter", label: "Make shorter"}
+]} />
+```
+
+An action locks the caret's paragraph (or every one the selection touches)
+while your code works on it, and the writer carries on below. Leaf calls no
+model and holds no key; answer with any service through `Leaf.AI`:
+
+```elixir
+def handle_info({:leaf_ai_request, request}, socket) do
+  Leaf.AI.run(request, fn request ->
+    %{system: system, prompt: prompt} = Leaf.AI.prompt(request, instruction(request.action))
+    with {:ok, text} <- MyApp.LLM.complete(system, prompt), do: {:ok, Leaf.AI.clean(text)}
+  end)
+
+  {:noreply, socket}
+end
+
+def handle_info({:leaf_ai_cancel, request}, socket) do
+  Leaf.AI.cancel(request)
+  {:noreply, socket}
+end
+```
+
+The answer replaces the passage as one Undo, with Revert / Keep on it; an
+`{:error, message}` unlocks it with the message shown. `Leaf.AI.answer/2`,
+`fail/2` and `run_action/2` are there for your own job system.
+
+In the browser, `window.LeafHooks.editor("notes").ai` has `actions()`,
+`run(action)`, `answer`, `fail`, `cancel`, `pending()`, `revert` and
+`keep`, and the editor's element dispatches `leaf:ai-request`,
+`leaf:ai-settled`, `leaf:ai-kept` and `leaf:ai-reverted`.
+`preventDefault()` on `leaf:ai-request` lets the page answer it itself,
+without the server. The full reference is in `Leaf`'s documentation.
+
 ### Inline suggestions
 
 The editor can offer a popup as the writer types a trigger character — `#` for
@@ -616,6 +660,8 @@ Other messages, each with `editor_id`:
 |---|---|
 | `{:leaf_toolbar_action, %{id, selection: %{text, range, markdown, bookmark}}}` | A `toolbar_extra` button was pressed |
 | `{:leaf_bookmark, %{bookmark, status}}` | The outcome of `action: :apply_bookmark` — see [Answering later](#answering-later-bookmarks) |
+| `{:leaf_ai_request, %{action, bookmark, markdown, context}}` | With `ai_actions`: a passage is locked for the action — see [AI writing helper](#ai-writing-helper) |
+| `{:leaf_ai_cancel, %{bookmark}}` | The writer cancelled a locked passage, or two minutes passed with no answer |
 | `{:leaf_tag_edit, %{ref, tag, attrs, attr_order, inner, raw}}` | With `tag_edit`: the writer asked to edit a preserved tag — see [Editing a preserved tag with your own form](#editing-a-preserved-tag-with-your-own-form) |
 | `{:leaf_tag_replaced, %{ref, status}}` | The outcome of `action: :replace_tag` |
 | `{:leaf_paste_image, %{data_url, name, mime}}` | A picture was pasted or dropped, with `upload_handler` and `emit_events` set — store it and answer with `action: :insert_image` |

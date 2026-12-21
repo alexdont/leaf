@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.17.0 — 2026-12-21
+
+An AI writing helper that locks the paragraphs a model is working on while
+the writer keeps writing, the pieces a host needs to answer it (`Leaf.AI`
+on the server, `LeafHooks.editor(id)` and DOM events in the browser), and
+two hybrid formatting fixes. Additive: nothing changes until `ai_actions`
+is set.
 
 ### Added
 
