@@ -603,8 +603,14 @@ msgstr "Ответ не пришёл."
 msgid "Revert"
 msgstr "Вернуть"
 
+msgid "The answer was empty."
+msgstr "Ответ оказался пустым."
+
 msgid "The text changed, so the answer was not applied."
 msgstr "Текст изменился, поэтому ответ не применён."
+
+msgid "The writing helper failed."
+msgstr "Помощник по тексту не сработал."
 
 msgid "Working…"
 msgstr "Обработка…"

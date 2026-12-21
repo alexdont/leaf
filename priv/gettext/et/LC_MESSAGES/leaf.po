@@ -603,8 +603,14 @@ msgstr "Vastust ei tulnud."
 msgid "Revert"
 msgstr "Võta tagasi"
 
+msgid "The answer was empty."
+msgstr "Vastus oli tühi."
+
 msgid "The text changed, so the answer was not applied."
 msgstr "Tekst muutus, seega vastust ei rakendatud."
+
+msgid "The writing helper failed."
+msgstr "Kirjutamisabiline ebaõnnestus."
 
 msgid "Working…"
 msgstr "Töös…"

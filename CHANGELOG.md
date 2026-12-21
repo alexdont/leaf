@@ -16,7 +16,20 @@
   (one Undo, then Revert / Keep on it), `:discard_bookmark` with an
   optional `error:` unlocks it and shows the message. A passage left
   unanswered for two minutes unlocks itself. Leaf calls no model and holds
-  no key. Visual and hybrid modes.
+  no key. Visual and hybrid modes; on a phone the actions are on the
+  writing toolbar.
+- **`Leaf.AI`, the host's side of it in a few lines.** `Leaf.AI.run(request,
+  fun)` works on a passage in a process of its own and answers the editor
+  with what `fun` returns (`{:ok, markdown}` / `{:error, message}`; a crash,
+  an empty answer or a timeout unlock it with a general message), and stops
+  on `Leaf.AI.cancel/1` or when the LiveView goes. `answer/2`, `fail/2` and
+  `run_action/2` (start an action from the server) for hosts with their own
+  jobs; `prompt/2` and `clean/1` for any model.
+- **A browser API, `window.LeafHooks.editor(id)`.** Its `ai` has
+  `actions()`, `run(action)`, `answer`, `fail`, `cancel`, `pending()`,
+  `revert` and `keep`; the editor's element dispatches `leaf:ai-request`
+  (cancelable: a page answers it itself, without the server),
+  `leaf:ai-settled`, `leaf:ai-kept` and `leaf:ai-reverted`.
 
 ### Fixed
 

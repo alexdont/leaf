@@ -603,8 +603,14 @@ msgstr "Nie nadeszła żadna odpowiedź."
 msgid "Revert"
 msgstr "Przywróć"
 
+msgid "The answer was empty."
+msgstr "Odpowiedź była pusta."
+
 msgid "The text changed, so the answer was not applied."
 msgstr "Tekst się zmienił, więc odpowiedź nie została zastosowana."
+
+msgid "The writing helper failed."
+msgstr "Asystent pisania zawiódł."
 
 msgid "Working…"
 msgstr "Przetwarzanie…"

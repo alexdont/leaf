@@ -60,6 +60,22 @@
   // current one until something it doesn't implement quietly no-ops.
   window.LeafHooks.version = "0.16.0";
 
+  // The editors on the page by their `id`, for `LeafHooks.editor(id)`.
+  var leafEditors = {};
+
+  // A page's handle on one editor: `window.LeafHooks.editor("notes")` (the
+  // editor's `id`, or its element). Null until the editor has mounted.
+  // Stable across Leaf versions: only what is listed here is public.
+  window.LeafHooks.editor = function (idOrEl) {
+    var id = idOrEl;
+    if (idOrEl && idOrEl.nodeType === 1) {
+      var host = idOrEl.closest ? idOrEl.closest("[data-editor-id]") : null;
+      id = host ? host.getAttribute("data-editor-id") : null;
+    }
+    var hook = id != null ? leafEditors[id] : null;
+    return hook ? hook._publicApi() : null;
+  };
+
   // =========================================================================
   // Reveal hidden spoilers on click (works for any .leaf-spoiler on the page,
   // not just inside an editor — so consumer-rendered output works too).
@@ -3639,6 +3655,7 @@
       // debounced keystrokes).
       this._setupHostEvents();
       this._setupAi();
+      leafEditors[this._editorId] = this;
       // Before anything can be typed, and not inside `_announceState`'s
       // timeout: a keystroke that beats the timeout still has to count.
       this._collabBaseline();
@@ -4012,6 +4029,7 @@
     },
 
     destroyed() {
+      if (leafEditors[this._editorId] === this) delete leafEditors[this._editorId];
       if (this._aiTeardown) this._aiTeardown();
       if (this._wordDragStop) this._wordDragStop();
       this._unlistenDocument();
@@ -9756,7 +9774,7 @@
       var compactMenu = self.el.querySelector("[data-mode-switcher-compact]");
       var compactMenuSummary = compactMenu ? compactMenu.querySelector("summary") : null;
       var extraDetailsMenus = Array.prototype.slice.call(
-        self.el.querySelectorAll("[data-mobile-tools-menu], [data-mobile-options-menu]")
+        self.el.querySelectorAll("[data-mobile-tools-menu], [data-mobile-options-menu], [data-mobile-ai-menu]")
       );
       var closeImageDropdown = function () {
         if (self._imageDropdownMenu) {
@@ -9922,7 +9940,7 @@
           closeToolbarMenus(details);
           if (willOpen) details.setAttribute("open", "");
         });
-        details.querySelectorAll("[data-toolbar-action], [data-mode-tab]").forEach(function (btn) {
+        details.querySelectorAll("[data-toolbar-action], [data-mode-tab], [data-leaf-ai-action]").forEach(function (btn) {
           btn.addEventListener("click", function () {
             if (btn.hasAttribute("data-leaf-measure-btn")) return;
             details.removeAttribute("open");
@@ -19692,16 +19710,17 @@
     },
 
     _aiRun: function (action) {
-      if (!this._aiOn || !action || this._readonly) return;
-      if (this._mode !== "visual" && this._mode !== "hybrid") return;
+      if (!this._aiOn || !action || this._readonly) return null;
+      if (!this._aiActionList().some(function (a) { return a.id === action; })) return null;
+      if (this._mode !== "visual" && this._mode !== "hybrid") return null;
       var root = this._visualEl;
       var blocks = this._aiTargetBlocks();
-      if (!blocks.length) return;
+      if (!blocks.length) return null;
       for (var i = 0; i < blocks.length; i++) {
-        if (blocks[i].hasAttribute("data-leaf-ai-lock")) return;
+        if (blocks[i].hasAttribute("data-leaf-ai-lock")) return null;
       }
       var text = blocks.map(function (b) { return b.textContent || ""; }).join("");
-      if (!text.replace(/[\s ​﻿]/g, "")) return;
+      if (!text.replace(/[\s ​﻿]/g, "")) return null;
 
       // A hybrid block open as source is drawn again as it closes: find the
       // blocks by position afterwards.
@@ -19710,7 +19729,7 @@
       var count = blocks.length;
       if (this._mode === "hybrid") this._exitAllSourceMode();
       blocks = Array.prototype.slice.call(root.children, from, from + count);
-      if (blocks.length !== count) return;
+      if (blocks.length !== count) return null;
 
       var info = this._blockMarkdownRanges();
       var first = null;
@@ -19719,7 +19738,7 @@
         if (info.ranges[k].el === blocks[0]) first = info.ranges[k];
         if (info.ranges[k].el === blocks[count - 1]) last = info.ranges[k];
       }
-      if (!first || !last || first.start < 0 || last.start < 0 || last.end <= first.start) return;
+      if (!first || !last || first.start < 0 || last.start < 0 || last.end <= first.start) return null;
 
       var md = info.markdown;
       var mark = this._registerBookmark(md, first.start, last.end);
@@ -19728,19 +19747,38 @@
         action: action,
         original: mark.selected,
         timer: setTimeout(function () {
-          self._aiDrop(mark.id, tr("No answer came back."));
+          self._aiDrop(mark.id, tr("No answer came back."), "timeout");
         }, this._AI_TIMEOUT)
       };
       this._aiRefreshLocks();
       this._aiMoveOn(blocks[count - 1]);
 
-      this.pushEventTo(this.el, "ai_request", {
+      var context = {
+        before: md.slice(Math.max(0, first.start - 2000), first.start),
+        after: md.slice(last.end, last.end + 1000)
+      };
+      // A page may answer in the browser: `preventDefault()` on this event
+      // keeps the request from the server; the page then calls
+      // `LeafHooks.editor(id).ai.answer / .fail`.
+      var ev = this._aiEmit("leaf:ai-request", {
+        editorId: this._editorId,
         action: action,
         bookmark: mark.id,
         markdown: mark.selected,
-        before: md.slice(Math.max(0, first.start - 2000), first.start),
-        after: md.slice(last.end, last.end + 1000)
-      });
+        context: context
+      }, true);
+      if (ev && ev.defaultPrevented) {
+        this._aiPending[mark.id].local = true;
+      } else {
+        this.pushEventTo(this.el, "ai_request", {
+          action: action,
+          bookmark: mark.id,
+          markdown: mark.selected,
+          before: context.before,
+          after: context.after
+        });
+      }
+      return mark.id;
     },
 
     // The caret onto an empty paragraph after `block`: the next one if it
@@ -19824,40 +19862,52 @@
       var was = root && root.querySelector('[data-leaf-ai-lock="' + id + '"]');
       clearTimeout(pending.timer);
       delete this._aiPending[id];
+      var detail = { editorId: this._editorId, bookmark: id, action: pending.action, status: status };
+      if (error) detail.error = error;
       if (status === "applied") {
         this._aiRefreshLocks();
-        this._aiMarkResult(start, replacement || "", pending.original);
+        detail.result = this._aiMarkResult(start, replacement || "", pending.original);
+        this._aiEmit("leaf:ai-settled", detail);
         return;
       }
       this._aiRefreshLocks();
       var note = error ||
         (status === "conflict" ? tr("The text changed, so the answer was not applied.") : null);
       if (note && was) this._aiNote(was, note);
+      this._aiEmit("leaf:ai-settled", detail);
     },
 
-    // Cancelled by the writer, or no answer in time.
-    _aiDrop: function (id, note) {
+    // Cancelled (`reason` "cancelled": the writer, or the page through the
+    // API) or no answer in time ("timeout").
+    _aiDrop: function (id, note, reason) {
       var pending = this._aiPending && this._aiPending[id];
-      if (!pending) return;
+      if (!pending) return false;
       var was = this._visualEl.querySelector('[data-leaf-ai-lock="' + id + '"]');
       clearTimeout(pending.timer);
       delete this._aiPending[id];
       if (this._bookmarks) delete this._bookmarks[id];
-      this.pushEventTo(this.el, "ai_cancel", { bookmark: id });
+      if (!pending.local) this.pushEventTo(this.el, "ai_cancel", { bookmark: id });
       this._aiRefreshLocks();
       if (note && was) this._aiNote(was, note);
+      this._aiEmit("leaf:ai-settled", {
+        editorId: this._editorId,
+        bookmark: id,
+        action: pending.action,
+        status: reason || "cancelled"
+      });
+      return true;
     },
 
     // The blocks an applied answer became: highlighted, with a bookmark of
     // their own for Revert (the passage as it was before).
     _aiMarkResult: function (start, replacement, original) {
-      if (start < 0) return;
+      if (start < 0) return null;
       var info = this._blockMarkdownRanges();
       var end = start + Math.max(1, replacement.replace(/\s+$/, "").length);
       var hit = info.ranges.filter(function (r) {
         return r.start >= 0 && r.end > r.start && r.start < end && r.end > start;
       });
-      if (!hit.length) return;
+      if (!hit.length) return null;
       var mark = this._registerBookmark(info.markdown, hit[0].start, hit[hit.length - 1].end);
       mark.internal = true;
       var self = this;
@@ -19867,6 +19917,7 @@
         timer: setTimeout(function () { self._aiForget(mark.id); }, 60000)
       };
       this._aiDrawBadges();
+      return mark.id;
     },
 
     _aiForget: function (id) {
@@ -19880,14 +19931,94 @@
       this._aiDrawBadges();
     },
 
+    _aiKeep: function (id) {
+      if (!this._aiResults || !this._aiResults[id]) return false;
+      this._aiForget(id);
+      this._aiEmit("leaf:ai-kept", { editorId: this._editorId, result: id });
+      return true;
+    },
+
     _aiRevert: function (id) {
       var res = this._aiResults && this._aiResults[id];
-      if (!res) return;
+      if (!res) return false;
       var original = res.original;
       this._aiReverting = true;
       this._aiForget(id);
       this._aiReverting = false;
       this._applyBookmark(id, original, 0);
+      this._aiEmit("leaf:ai-reverted", { editorId: this._editorId, result: id, markdown: original });
+      return true;
+    },
+
+    // A DOM event on the editor's element (bubbles; `cancelable` for the
+    // request). The page listens with addEventListener.
+    _aiEmit: function (name, detail, cancelable) {
+      // The element's own window's constructor (an editor in an iframe).
+      var win = (this.el.ownerDocument && this.el.ownerDocument.defaultView) || window;
+      var Ctor = win.CustomEvent;
+      if (typeof Ctor !== "function") return null;
+      var ev = new Ctor(name, { bubbles: true, cancelable: !!cancelable, detail: detail });
+      this.el.dispatchEvent(ev);
+      return ev;
+    },
+
+    // The editor's actions, from its menu: [{id, label}].
+    _aiActionList: function () {
+      var seen = {};
+      var out = [];
+      var btns = this.el.querySelectorAll("[data-leaf-ai-action]");
+      for (var i = 0; i < btns.length; i++) {
+        var id = btns[i].getAttribute("data-leaf-ai-action");
+        if (seen[id]) continue;
+        seen[id] = true;
+        out.push({ id: id, label: (btns[i].textContent || "").trim() });
+      }
+      return out;
+    },
+
+    // What `LeafHooks.editor(id)` returns. Only what is here is public.
+    _publicApi: function () {
+      if (this._publicApiObj) return this._publicApiObj;
+      var self = this;
+      this._publicApiObj = {
+        id: this._editorId,
+        el: this.el,
+        markdown: function () { return self._currentMarkdown(); },
+        ai: {
+          // [{id, label}]: the editor's ai_actions.
+          actions: function () { return self._aiOn ? self._aiActionList() : []; },
+          // Runs an action on the caret's paragraph or the selection;
+          // the bookmark id, or null when nothing was locked.
+          run: function (action) { return self._aiRun(action); },
+          // Answers a passage the page handled (`leaf:ai-request` with
+          // preventDefault) or any waiting one: applies `markdown`.
+          answer: function (bookmark, markdown) {
+            if (!self._aiPending || !self._aiPending[bookmark] || typeof markdown !== "string") return false;
+            self._applyBookmark(bookmark, markdown, 0);
+            return true;
+          },
+          // Unlocks a waiting passage unchanged, with `message` under it.
+          fail: function (bookmark, message) {
+            if (!self._aiPending || !self._aiPending[bookmark]) return false;
+            self._aiSettled(bookmark, "discarded", -1, null, typeof message === "string" ? message : null);
+            if (self._bookmarks) delete self._bookmarks[bookmark];
+            return true;
+          },
+          // Cancels a waiting passage, as its Cancel button does.
+          cancel: function (bookmark) { return self._aiDrop(bookmark, null, "cancelled"); },
+          // [{bookmark, action, markdown}]: the passages still waiting.
+          pending: function () {
+            return Object.keys(self._aiPending || {}).map(function (id) {
+              return { bookmark: id, action: self._aiPending[id].action, markdown: self._aiPending[id].original };
+            });
+          },
+          // An applied answer's Revert / Keep, by the `result` id of its
+          // `leaf:ai-settled` event.
+          revert: function (result) { return self._aiRevert(result); },
+          keep: function (result) { return self._aiKeep(result); }
+        }
+      };
+      return this._publicApiObj;
     },
 
     // The badges live on the page's body, placed by the viewport: inside
@@ -19963,7 +20094,7 @@
         }
         var badge = self._aiBadgeAt(layer, el, "done");
         self._aiButton(badge, tr("Revert"), function () { self._aiRevert(id); });
-        self._aiButton(badge, tr("Keep"), function () { self._aiForget(id); });
+        self._aiButton(badge, tr("Keep"), function () { self._aiKeep(id); });
       });
     },
 
@@ -31687,6 +31818,10 @@
 
         case "apply_bookmark":
           this._applyBookmark(payload.bookmark, payload.markdown || "", 0);
+          break;
+
+        case "ai_run":
+          this._aiRun(payload.ai_action);
           break;
 
         case "discard_bookmark":

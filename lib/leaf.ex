@@ -105,19 +105,72 @@ defmodule Leaf do
                            markdown: passage, context: %{before: md, after: md}}}
 
   (`context`: up to 2000 characters of the document before the passage and
-  1000 after, for the model to read, not to change) and answers when it
-  can, from a task, through the bookmark commands:
+  1000 after, for the model to read, not to change). Leaf never calls a model
+  and holds no key: what an action does, and which model or service does
+  it, is the host's.
 
-      send_update(Leaf, id: id, action: :apply_bookmark, bookmark: bm, markdown: new_md)
-      send_update(Leaf, id: id, action: :discard_bookmark, bookmark: bm, error: "Rate limited")
+  ### Answering from the server: `Leaf.AI`
 
-  Either one unlocks the passage. An applied answer is one Undo, and is
-  marked with Revert and Keep buttons until the writer edits it or keeps it;
-  an `error` is shown on the passage for a moment. Leaf never calls a model
-  and holds no key: what an action does, and which model does it, is the
-  host's. A passage left unanswered for two minutes is unlocked by itself
-  (`{:leaf_ai_cancel, …}`), as is one the writer cancels. Visual and hybrid
-  modes only.
+  `Leaf.AI.run/3` does the work in a process of its own and answers the
+  editor itself, so the LiveView stays free and several passages can wait
+  at once:
+
+      def handle_info({:leaf_ai_request, request}, socket) do
+        Leaf.AI.run(request, fn request ->
+          %{system: system, prompt: prompt} = Leaf.AI.prompt(request, "Fix the grammar.")
+          with {:ok, text} <- MyApp.LLM.complete(system, prompt), do: {:ok, Leaf.AI.clean(text)}
+        end)
+
+        {:noreply, socket}
+      end
+
+      def handle_info({:leaf_ai_cancel, request}, socket) do
+        Leaf.AI.cancel(request)
+        {:noreply, socket}
+      end
+
+  The function returns `{:ok, markdown}` or `{:error, message}`; a crash,
+  an empty answer or no answer in time unlocks the passage with a general
+  message. A host with its own job system answers with `Leaf.AI.answer/2`
+  and `Leaf.AI.fail/2` (the `:apply_bookmark` / `:discard_bookmark`
+  commands), and `Leaf.AI.run_action/2` starts an action on the writer's
+  paragraph from the server.
+
+  An applied answer is one Undo and is marked with Revert and Keep until the
+  writer edits it or keeps it; an error is shown under the passage for a
+  moment. A passage left unanswered for two minutes unlocks by itself, as
+  does one the writer cancels; both send `{:leaf_ai_cancel, request}`.
+  Visual and hybrid modes; on a phone the actions are on the writing
+  toolbar.
+
+  ### In the browser
+
+  The editor's element dispatches DOM events (they bubble), and
+  `window.LeafHooks.editor(id)` (the editor's `id`, or an element inside
+  it; null until it has mounted) is a handle for a page's own script:
+
+  | Event | `detail` |
+  |---|---|
+  | `leaf:ai-request` | `editorId, action, bookmark, markdown, context` — cancelable |
+  | `leaf:ai-settled` | `editorId, bookmark, action, status` (`applied`, `conflict`, `discarded`, `cancelled`, `timeout`), `error`, and for `applied` the answer's `result` id |
+  | `leaf:ai-kept` / `leaf:ai-reverted` | `editorId, result` (`markdown`: the original, on revert) |
+
+  `preventDefault()` on `leaf:ai-request` keeps the request from the server:
+  the page answers it itself, from any API it can reach:
+
+      el.addEventListener("leaf:ai-request", async (e) => {
+        e.preventDefault();
+        const ai = LeafHooks.editor(e.detail.editorId).ai;
+        try { ai.answer(e.detail.bookmark, await myModel(e.detail)); }
+        catch (err) { ai.fail(e.detail.bookmark, "The model is busy."); }
+      });
+
+  `editor(id).ai` has `actions()` (`[{id, label}]`), `run(action)` (the
+  bookmark, or null when nothing was locked; only the editor's own
+  `ai_actions` run), `answer(bookmark, markdown)`, `fail(bookmark, message)`,
+  `cancel(bookmark)`, `pending()` (`[{bookmark, action, markdown}]`), and
+  `revert(result)` / `keep(result)`. `editor(id).markdown()` is the
+  document. These names are kept across 0.x releases.
 
   ## Flushing (save before navigate)
 
@@ -1223,6 +1276,16 @@ defmodule Leaf do
   # that must happen inside a user gesture (a phone raising its keyboard),
   # call `el.leafFocus({at: "end"})` on the editor's element from host JS
   # instead: a server round trip arrives too late.
+  # The AI writing helper: an action started from the server
+  # (`Leaf.AI.run_action/2`) on the writer's current paragraph.
+  def update(%{action: :ai_run, ai_action: ai_action}, socket) when is_binary(ai_action) do
+    {:ok,
+     push_event(socket, "leaf-command:#{socket.assigns.id}", %{
+       action: "ai_run",
+       ai_action: ai_action
+     })}
+  end
+
   def update(%{action: :focus} = assigns, socket) do
     at = if Map.get(assigns, :at) in [:start, "start"], do: "start", else: "end"
     {:ok, push_event(socket, "leaf-command:#{socket.assigns.id}", %{action: "focus", at: at})}
@@ -2383,6 +2446,25 @@ defmodule Leaf do
               <.toolbar_extra_button :for={btn <- @pinned_extra} btn={btn} class="btn-sm px-2.5" />
             </div>
           <% end %>
+
+          <%!-- The AI writing helper's actions (`ai_actions`): a phone has
+               no Ctrl+J and the desktop row is hidden at this width. --%>
+          <details :if={@ai_items != []} class="relative" data-mobile-ai-menu>
+            <summary
+              class="btn btn-sm btn-ghost px-2.5 cursor-pointer"
+              title={t("AI writing helper")}
+              aria-label={t("AI writing helper")}
+            >
+              <.tool_icon name="sparkles" class="w-4 h-4" />
+            </summary>
+            <ul class={leaf_menu_class("left-0")} data-leaf-menu>
+              <li :for={item <- @ai_items}>
+                <button type="button" data-leaf-ai-action={item.id}>
+                  <.tool_icon name="sparkles" /><span>{item.label}</span>
+                </button>
+              </li>
+            </ul>
+          </details>
 
           <details class="relative" data-mobile-tools-menu>
             <summary

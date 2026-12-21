@@ -603,8 +603,14 @@ msgstr "Відповідь не надійшла."
 msgid "Revert"
 msgstr "Повернути"
 
+msgid "The answer was empty."
+msgstr "Відповідь порожня."
+
 msgid "The text changed, so the answer was not applied."
 msgstr "Текст змінився, тому відповідь не застосовано."
+
+msgid "The writing helper failed."
+msgstr "Помічник із тексту не спрацював."
 
 msgid "Working…"
 msgstr "Обробка…"

@@ -603,8 +603,14 @@ msgstr "没有收到回复。"
 msgid "Revert"
 msgstr "还原"
 
+msgid "The answer was empty."
+msgstr "回答为空。"
+
 msgid "The text changed, so the answer was not applied."
 msgstr "文本已更改，因此未应用该回复。"
+
+msgid "The writing helper failed."
+msgstr "写作助手出错了。"
 
 msgid "Working…"
 msgstr "处理中…"

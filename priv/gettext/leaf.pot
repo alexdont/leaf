@@ -531,7 +531,13 @@ msgstr ""
 msgid "Text width"
 msgstr ""
 
+msgid "The answer was empty."
+msgstr ""
+
 msgid "The text changed, so the answer was not applied."
+msgstr ""
+
+msgid "The writing helper failed."
 msgstr ""
 
 msgid "Toggle / Details"

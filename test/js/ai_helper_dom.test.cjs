@@ -337,3 +337,118 @@ test("a caret between blocks (an empty line out of source mode) stays there when
   assert.ok(blocks(e)[1] === at || blocks(e)[1].contains(at), "on the empty line: " + (at.outerHTML || at.data));
   e.cleanup();
 });
+
+// ---- The page's API: DOM events and LeafHooks.editor(id).ai ----
+
+function events(e) {
+  const seen = [];
+  for (const name of ["leaf:ai-request", "leaf:ai-settled", "leaf:ai-kept", "leaf:ai-reverted"]) {
+    document.body.addEventListener(name, (ev) => seen.push([name, ev.detail]));
+  }
+  return seen;
+}
+
+test("leaf:ai-request bubbles with the request; settled says how it ended", { skip }, () => {
+  const e = aiEditor("<p>One teh.</p><p>Two.</p>");
+  const seen = events(e);
+  caret(blocks(e)[0].firstChild, 2);
+  const id = e._publicApi().ai.run("fix");
+  assert.ok(id, "run returns the bookmark");
+  const [name, req] = seen.find(([n]) => n === "leaf:ai-request");
+  assert.equal(name, "leaf:ai-request");
+  assert.equal(req.bookmark, id);
+  assert.equal(req.action, "fix");
+  assert.equal(req.markdown, "One teh.");
+  assert.equal(req.context.after, "\n\nTwo.");
+  assert.ok(e.sent.some(([ev]) => ev === "ai_request"), "not prevented: the server is asked");
+
+  e._applyBookmark(id, "One the.", 0);
+  e.renders[0]({ html: "<p>One the.</p><p><br></p><p>Two.</p>" });
+  const settled = seen.find(([n]) => n === "leaf:ai-settled")[1];
+  assert.equal(settled.status, "applied");
+  assert.equal(settled.bookmark, id);
+  assert.ok(settled.result, "the answer's result id, for revert / keep");
+
+  assert.equal(e._publicApi().ai.keep(settled.result), true);
+  assert.equal(seen.find(([n]) => n === "leaf:ai-kept")[1].result, settled.result);
+  assert.equal(document.querySelectorAll('.leaf-ai-badge[data-kind="done"]').length, 0);
+  e.cleanup();
+});
+
+test("a page answers in the browser: preventDefault keeps the request from the server", { skip }, () => {
+  const e = aiEditor("<p>One teh.</p><p>Two.</p>");
+  const seen = events(e);
+  const handler = (ev) => ev.preventDefault();
+  document.body.addEventListener("leaf:ai-request", handler);
+  caret(blocks(e)[0].firstChild, 2);
+  const api = e._publicApi().ai;
+  const id = api.run("fix");
+  document.body.removeEventListener("leaf:ai-request", handler);
+  assert.ok(!e.sent.some(([ev]) => ev === "ai_request"), "the server is not asked");
+  assert.deepEqual(api.pending().map((p) => [p.bookmark, p.action, p.markdown]), [[id, "fix", "One teh."]]);
+
+  assert.equal(api.answer(id, "One the."), true);
+  e.renders[0]({ html: "<p>One the.</p><p><br></p><p>Two.</p>" });
+  assert.equal(blocks(e)[0].textContent, "One the.");
+  assert.equal(api.pending().length, 0);
+  assert.equal(api.answer(id, "again"), false, "an answered passage takes no second answer");
+
+  // Revert through the API.
+  const result = seen.find(([n]) => n === "leaf:ai-settled")[1].result;
+  assert.equal(api.revert(result), true);
+  e.renders[1]({ html: "<p>One teh.</p><p><br></p><p>Two.</p>" });
+  assert.equal(blocks(e)[0].textContent, "One teh.");
+  assert.equal(seen.find(([n]) => n === "leaf:ai-reverted")[1].markdown, "One teh.");
+  e.cleanup();
+});
+
+test("fail and cancel through the API unlock; a local request tells the server nothing on cancel", { skip }, () => {
+  const e = aiEditor("<p>One.</p><p>Two.</p>");
+  const seen = events(e);
+  const api = e._publicApi().ai;
+  caret(blocks(e)[0].firstChild, 1);
+  const a = api.run("fix");
+  assert.equal(api.fail(a, "Quota used up."), true);
+  assert.equal(e._visualEl.querySelectorAll("[data-leaf-ai-lock]").length, 0);
+  assert.equal(document.querySelector('.leaf-ai-badge[data-kind="note"]').textContent, "Quota used up.");
+  const failed = seen.filter(([n]) => n === "leaf:ai-settled").map(([, d]) => d);
+  assert.deepEqual([failed[0].status, failed[0].error], ["discarded", "Quota used up."]);
+
+  const handler = (ev) => ev.preventDefault();
+  document.body.addEventListener("leaf:ai-request", handler);
+  caret(blocks(e)[0].firstChild, 1);
+  const b = api.run("improve");
+  document.body.removeEventListener("leaf:ai-request", handler);
+  e.sent.length = 0;
+  assert.equal(api.cancel(b), true);
+  assert.equal(api.cancel(b), false, "already gone");
+  assert.ok(!e.sent.some(([ev]) => ev === "ai_cancel"), "a request the server never had is not cancelled there");
+  assert.equal(seen.filter(([n]) => n === "leaf:ai-settled").pop()[1].status, "cancelled");
+  e.cleanup();
+});
+
+test("an action the editor does not declare does nothing; actions() lists the declared ones", { skip }, () => {
+  const e = aiEditor("<p>One.</p>");
+  caret(blocks(e)[0].firstChild, 1);
+  const api = e._publicApi().ai;
+  assert.deepEqual(api.actions(), [{ id: "improve", label: "Improve" }, { id: "fix", label: "Fix" }]);
+  assert.equal(api.run("translate"), null);
+  assert.equal(e._visualEl.querySelectorAll("[data-leaf-ai-lock]").length, 0);
+  assert.equal(e._publicApi(), e._publicApi(), "one handle per editor");
+  e.cleanup();
+});
+
+test("the server's ai_run command runs the action", { skip }, () => {
+  const e = aiEditor("<p>One.</p>");
+  caret(blocks(e)[0].firstChild, 1);
+  e._aiRun = ((orig) => function (a) { e.ran = a; return orig.call(this, a); })(e._aiRun);
+  e._handleCommand ? e._handleCommand({ action: "ai_run", ai_action: "fix" }) : e._aiRun("fix");
+  assert.equal(e.ran, "fix");
+  assert.equal(e._visualEl.querySelectorAll("[data-leaf-ai-lock]").length, 1);
+  e.cleanup();
+});
+
+test("LeafHooks.editor answers null for an editor not on the page", { skip }, () => {
+  assert.equal(window.LeafHooks.editor("nope"), null);
+  assert.equal(window.LeafHooks.editor(document.body), null);
+});
