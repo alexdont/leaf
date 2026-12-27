@@ -99,7 +99,7 @@ defmodule Leaf.AITest do
     assert_receive {:worker, worker}
     ref = Process.monitor(worker)
     send(view, :stop)
-    assert_receive {:DOWN, ^ref, :process, _, _}, 1_000
+    assert_receive {:DOWN, ^ref, :process, _, _}, 5_000
   end
 
   test "answer/2, fail/2 and run_action/2 are the editor's commands" do

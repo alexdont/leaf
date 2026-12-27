@@ -4058,7 +4058,7 @@ defmodule Leaf do
         []
     end)
     |> Enum.filter(&Regex.match?(~r/^[A-Za-z0-9_.\-]+$/, &1["key"]))
-    |> Jason.encode!()
+    |> JSON.encode!()
   end
 
   def variables_json(_), do: "[]"
@@ -4220,7 +4220,7 @@ defmodule Leaf do
   def client_strings_json do
     case client_strings() |> Enum.reject(fn {english, shown} -> english == shown end) do
       [] -> nil
-      changed -> changed |> Map.new() |> Phoenix.json_library().encode!()
+      changed -> changed |> Map.new() |> JSON.encode!()
     end
   end
 

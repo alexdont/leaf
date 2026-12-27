@@ -30,7 +30,7 @@ defmodule Leaf.Appearance do
 
   @doc false
   @spec to_json(term()) :: String.t()
-  def to_json(appearance), do: appearance |> normalize() |> Phoenix.json_library().encode!()
+  def to_json(appearance), do: appearance |> normalize() |> JSON.encode!()
 
   @doc """
   The appearance map with only usable values, as the strings the client

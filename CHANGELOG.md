@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **Elixir's built-in `JSON` instead of Jason.** Leaf's own code (the
+  appearance, variables and client strings it hands the browser) encodes
+  with `JSON` (Elixir 1.18+). Leaf called Jason without declaring it, so
+  it compiled only where something else brought Jason in. The Elixir
+  requirement is now `~> 1.18`, as phoenix_kit's already is.
+
 ## 0.17.1 — 2026-12-27
 
 ### Fixed

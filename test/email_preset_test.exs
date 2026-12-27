@@ -81,7 +81,7 @@ defmodule Leaf.EmailPresetTest do
         42
       ])
 
-    assert Jason.decode!(json) == [
+    assert JSON.decode!(json) == [
              %{"key" => "first_name", "label" => "first_name"},
              %{"key" => "order_id", "label" => "order_id"},
              %{"key" => "shop.name", "label" => "Shop"},

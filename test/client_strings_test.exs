@@ -32,7 +32,7 @@ defmodule Leaf.ClientStringsTest do
   test "a host backend without the locale: Leaf's own catalog fills in" do
     Process.put(:leaf_gettext_backend, Backend)
     Gettext.put_locale(Backend, "fr")
-    strings = Jason.decode!(Leaf.client_strings_json())
+    strings = JSON.decode!(Leaf.client_strings_json())
     assert strings["Cancel"] == "Annuler"
     assert map_size(strings) > 20
   end
@@ -40,7 +40,7 @@ defmodule Leaf.ClientStringsTest do
   test "the host's translation wins over Leaf's; Leaf's fills the rest, keyed by their English" do
     Process.put(:leaf_gettext_backend, Backend)
     Gettext.put_locale(Backend, "de")
-    strings = Jason.decode!(Leaf.client_strings_json())
+    strings = JSON.decode!(Leaf.client_strings_json())
 
     # The host's fixture says "Quelle von <{tag}> bearbeiten"; Leaf's de.po
     # says "<{tag}>-Quelltext bearbeiten".
@@ -53,7 +53,7 @@ defmodule Leaf.ClientStringsTest do
     Process.delete(:leaf_gettext_backend)
     Gettext.put_locale("et")
 
-    assert Jason.decode!(Leaf.client_strings_json())["Cancel"] ==
+    assert JSON.decode!(Leaf.client_strings_json())["Cancel"] ==
              Leaf.Translate.t("Cancel")
 
     refute Leaf.Translate.t("Cancel") == "Cancel"
