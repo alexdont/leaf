@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.17.1 — 2026-12-27
+
+### Fixed
+
+- **Rendering on mdex 0.16.** mdex 0.16 moved its parser into a package
+  of its own (`mdex_native`) and depends on none, so a host that resolved
+  mdex 0.16 with nothing else naming a parser raised "MDEx needs a parser"
+  on the first render. Leaf now asks for `mdex_native` itself (`>= 0.3.4
+  and < 1.0.0`: mdex 0.15's own floor, so hosts on 0.15 resolve as before).
+  Tested on mdex 0.15 with mdex_native 0.3 and 0.5, and on mdex 0.16 with
+  0.5.
+
 ## 0.17.0 — 2026-12-21
 
 An AI writing helper that locks the paragraphs a model is working on while

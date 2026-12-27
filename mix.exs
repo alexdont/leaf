@@ -1,7 +1,7 @@
 defmodule Leaf.MixProject do
   use Mix.Project
 
-  @version "0.17.0"
+  @version "0.17.1"
   @source_url "https://github.com/alexdont/leaf"
 
   def project do
@@ -100,6 +100,11 @@ defmodule Leaf.MixProject do
       # a contract — Leaf calls it directly, so Leaf asks for it.
       {:phoenix_pubsub, "~> 2.0"},
       {:mdex, "~> 0.13"},
+      # mdex 0.16 moved its parser into a package of its own and depends on
+      # none: without this, a host that resolves 0.16 (and has no other dep
+      # naming a parser) raises "MDEx needs a parser" on the first render.
+      # The floor is mdex 0.15's own requirement, so both lines resolve.
+      {:mdex_native, ">= 0.3.4 and < 1.0.0"},
       {:gettext, "~> 0.26 or ~> 1.0", optional: true},
       {:ex_doc, "~> 0.34", only: :dev, runtime: false},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
