@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **One line copied as several paragraphs pastes as one line.** Some
+  apps put a `<p>` or `<div>` around each piece of a single line, so a
+  pasted sentence came in on several lines. When the clipboard's plain
+  text has no line break, the pieces are joined back into one line, with
+  their formatting.
+
 ## 0.17.2 — 2026-12-27
 
 ### Changed

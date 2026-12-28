@@ -162,3 +162,41 @@ test("a paragraph holding a block inside is left alone", { skip: dom.skip }, () 
 
   e.cleanup();
 });
+
+// ALEX-153: an app that copies one line as a paragraph per span of it.
+// The plain text, one line, decides: the pieces go in as one line.
+test("one line copied as several paragraphs pastes as one line", { skip: dom.skip }, () => {
+  const e = dom.editor("<p>x</p>", "hybrid");
+  const { inserted } = paste(e, {
+    "text/html": "<p>one line </p><p><strong>split</strong></p><p>by paragraphs</p>",
+    "text/plain": "one line split by paragraphs",
+  });
+
+  assert.deepEqual(inserted, [["insertHTML", "one line <strong>split</strong> by paragraphs"]]);
+
+  e.cleanup();
+});
+
+test("pieces the plain text runs together are not given a space", { skip: dom.skip }, () => {
+  const e = dom.editor("<p>x</p>", "hybrid");
+  const { inserted } = paste(e, {
+    "text/html": "<div>foo</div><div>bar.com</div>",
+    "text/plain": "foobar.com",
+  });
+
+  assert.deepEqual(inserted, [["insertHTML", "foobar.com"]]);
+
+  e.cleanup();
+});
+
+test("empty paragraphs around a one-line copy do not open lines", { skip: dom.skip }, () => {
+  const e = dom.editor("<p>x</p>", "hybrid");
+  const { inserted } = paste(e, {
+    "text/html": "<p>a</p><p><br></p><p>b</p>",
+    "text/plain": "a b",
+  });
+
+  assert.deepEqual(inserted, [["insertHTML", "a b"]]);
+
+  e.cleanup();
+});

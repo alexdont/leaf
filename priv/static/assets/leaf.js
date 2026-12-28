@@ -2799,6 +2799,39 @@
     return lines;
   }
 
+  // Some apps copy one line of text as several paragraphs (a `<p>` or
+  // `<div>` per span of it), while the clipboard's plain text, which says
+  // what the person copied, is that line with no break in it. Pasted as
+  // lines, one sentence came in on several. When the plain text holds no
+  // line break, the pieces are one line again: joined with a space where
+  // neither side has one and the plain text does not run them together.
+  function joinPastedLinesAsPlain(lines, plain) {
+    if (!lines || lines.length < 2 || !plain || /[\r\n]/.test(plain)) return lines;
+    var flat = plain.replace(/\s+/g, " ");
+    var probe = document.createElement("div");
+    var textOf = function (html) {
+      probe.innerHTML = html;
+      return probe.textContent;
+    };
+    var kept = lines.filter(function (l) {
+      return l !== "";
+    });
+    if (kept.length < 2) return kept.length ? kept : lines;
+    var out = kept[0];
+    var prevText = textOf(kept[0]);
+    for (var i = 1; i < kept.length; i++) {
+      var nextText = textOf(kept[i]);
+      var glued = prevText.trim() + nextText.trim();
+      var sep =
+        /\s$/.test(prevText) || /^\s/.test(nextText) || flat.indexOf(glued) !== -1
+          ? ""
+          : " ";
+      out += sep + kept[i];
+      prevText = nextText;
+    }
+    return [out];
+  }
+
   // =========================================================================
   // Markdown textarea helpers
   // =========================================================================
@@ -5670,7 +5703,10 @@
           });
         }
 
-        var lines = pastedLines(container);
+        var lines = joinPastedLinesAsPlain(
+          pastedLines(container),
+          clipboardData.getData("text/plain")
+        );
         if (lines) {
           this._insertPastedLines(lines);
           return;
