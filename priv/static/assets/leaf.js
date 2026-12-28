@@ -3708,6 +3708,7 @@
       // debounced keystrokes).
       this._setupHostEvents();
       this._setupHolds();
+      this._setupDecorations();
       this._setupAi();
       this._setupPlugins();
       leafEditors[this._editorId] = this;
@@ -4087,6 +4088,7 @@
       if (leafEditors[this._editorId] === this) delete leafEditors[this._editorId];
       if (this._teardownPlugins) this._teardownPlugins();
       if (this._aiTeardown) this._aiTeardown();
+      if (this._decoTeardown) this._decoTeardown();
       if (this._holdTeardown) this._holdTeardown();
       if (this._wordDragStop) this._wordDragStop();
       this._unlistenDocument();
@@ -19896,6 +19898,7 @@
           r.el.setAttribute("contenteditable", "false");
         }
       }
+      if (this._decoRefresh) this._decoRefresh();
       this._holdDrawBadges();
     },
 
@@ -20121,6 +20124,316 @@
         for (var j = 0; held && j < held.length; j++) held[j].removeAttribute("data-leaf-noted");
         self._holdNoteTimer = null;
       }, 5000);
+    },
+
+    // =====================================================================
+    // Decorations: words a plugin underlines (a grammar check, say)
+    // =====================================================================
+    //
+    // A plugin names a set (`decorate(name, items)`) of stretches of text,
+    // each `{id, block, kind, data}` and either `quote` (its words, the
+    // `occurrence`-th in the block, default the first) or `start` / `end`
+    // (offsets into the top-level block's text). They are drawn with the CSS Custom Highlight API
+    // (`::highlight(leaf-<name>-<kind>)`, styled by the plugin), so the
+    // document itself never changes and nothing reaches the host's HTML.
+    // Each one is kept by its words: after an edit or a redraw it is found
+    // again in its block (the occurrence nearest where it was) and dropped
+    // (`onDrop`) when its words are gone. A press on one calls `onClick`
+    // with its box; `replaceDecorated` puts new words in its place as one
+    // undo step.
+
+    _setupDecorations: function () {
+      var self = this;
+      this._decos = {};
+      this._decoKeys = {};
+      var v = this._visualEl;
+      if (!v) return;
+      this._decoSchedule = function () {
+        if (self._decoFrame) return;
+        var raf = window.requestAnimationFrame || function (fn) { return setTimeout(fn, 16); };
+        self._decoFrame = raf(function () {
+          self._decoFrame = null;
+          self._decoRefresh();
+        });
+      };
+      // Found at the press, while the words are where they were drawn (a
+      // hybrid block opens as source right after); told once the editor
+      // has handled it.
+      this._decoPress = function (e) {
+        var hit = self._decoHit(e.clientX, e.clientY);
+        if (!hit) return;
+        setTimeout(function () {
+          var set = self._decos[hit.name];
+          if (set && set.items[hit.item.id] && set.onClick) set.onClick(self._decoPublic(hit.item), hit.rect);
+        }, 0);
+      };
+      v.addEventListener("input", this._decoSchedule);
+      v.addEventListener("mousedown", this._decoPress, true);
+      document.addEventListener("selectionchange", this._decoSchedule);
+    },
+
+    _decoTeardown: function () {
+      if (this._decoSchedule) document.removeEventListener("selectionchange", this._decoSchedule);
+      this._decos = {};
+      this._decoPaint();
+    },
+
+    // A stretch of a block's text, as a DOM Range (null when it is not
+    // there).
+    _decoRangeIn: function (el, start, end) {
+      var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null);
+      var pos = 0;
+      var range = document.createRange();
+      var started = false;
+      var node;
+      while ((node = walker.nextNode())) {
+        var len = node.data.length;
+        // A start at a node's end belongs to the next node: the words
+        // begin there (inside a bold run, say).
+        if (!started && start < pos + len) {
+          range.setStart(node, start - pos);
+          started = true;
+        }
+        if (started && end <= pos + len) {
+          range.setEnd(node, end - pos);
+          return range;
+        }
+        pos += len;
+      }
+      return null;
+    },
+
+    // Finds an item again: true, false (gone), or "hidden" (its block is
+    // open as source in hybrid mode, where its words may read differently).
+    _decoLocate: function (item) {
+      var root = this._visualEl;
+      var el = item.el;
+      if (!el || !el.isConnected || el.parentNode !== root) el = root.children[item.index] || null;
+      if (!el) return false;
+      var text = el.textContent || "";
+      var best = -1;
+      var from = 0;
+      var at;
+      while ((at = text.indexOf(item.quote, from)) >= 0) {
+        if (best < 0 || Math.abs(at - item.start) < Math.abs(best - item.start)) best = at;
+        from = at + 1;
+      }
+      if (best < 0) return el.hasAttribute("data-leaf-source") ? "hidden" : false;
+      item.el = el;
+      item.index = Array.prototype.indexOf.call(root.children, el);
+      item.start = best;
+      item.end = best + item.quote.length;
+      return true;
+    },
+
+    _decoRefresh: function () {
+      if (!this._decos || !this._visualEl) return;
+      var self = this;
+      var dropped = [];
+      Object.keys(this._decos).forEach(function (name) {
+        var set = self._decos[name];
+        Object.keys(set.items).forEach(function (id) {
+          var item = set.items[id];
+          var found = self._decoLocate(item);
+          item.hidden = found === "hidden";
+          if (!found) {
+            delete set.items[id];
+            if (set.onDrop) dropped.push([set.onDrop, self._decoPublic(item)]);
+          }
+        });
+      });
+      this._decoPaint();
+      dropped.forEach(function (d) { d[0](d[1]); });
+    },
+
+    // The highlights, one per set and kind.
+    _decoPaint: function () {
+      var reg = window.CSS && window.CSS.highlights;
+      var Ctor = window.Highlight;
+      if (!reg || typeof Ctor !== "function") return;
+      var self = this;
+      var groups = {};
+      Object.keys(this._decos || {}).forEach(function (name) {
+        var items = self._decos[name].items;
+        Object.keys(items).forEach(function (id) {
+          var item = items[id];
+          if (item.hidden || !item.el) return;
+          var r = self._decoRangeIn(item.el, item.start, item.end);
+          if (!r) return;
+          var key = ("leaf-" + name + "-" + item.kind).replace(/[^A-Za-z0-9_-]/g, "_");
+          (groups[key] = groups[key] || []).push(r);
+        });
+      });
+      Object.keys(this._decoKeys || {}).forEach(function (key) {
+        if (!groups[key]) reg.delete(key);
+      });
+      this._decoKeys = {};
+      Object.keys(groups).forEach(function (key) {
+        var h = new Ctor();
+        groups[key].forEach(function (r) { h.add(r); });
+        reg.set(key, h);
+        self._decoKeys[key] = true;
+      });
+    },
+
+    // The item under a point, with its box: {name, item, rect} or null.
+    _decoHit: function (x, y) {
+      var names = Object.keys(this._decos || {});
+      for (var n = 0; n < names.length; n++) {
+        var items = this._decos[names[n]].items;
+        var ids = Object.keys(items);
+        for (var i = 0; i < ids.length; i++) {
+          var item = items[ids[i]];
+          if (item.hidden || !item.el) continue;
+          var r = this._decoRangeIn(item.el, item.start, item.end);
+          if (!r || !r.getClientRects) continue;
+          var rects = r.getClientRects();
+          for (var k = 0; k < rects.length; k++) {
+            var b = rects[k];
+            if (x >= b.left - 1 && x <= b.right + 1 && y >= b.top - 2 && y <= b.bottom + 3) {
+              return {
+                name: names[n],
+                item: item,
+                rect: { left: b.left, top: b.top, right: b.right, bottom: b.bottom }
+              };
+            }
+          }
+        }
+      }
+      return null;
+    },
+
+    _decoPublic: function (item) {
+      return {
+        id: item.id,
+        kind: item.kind,
+        data: item.data,
+        block: item.index,
+        start: item.start,
+        end: item.end,
+        text: item.quote
+      };
+    },
+
+    // Replaces a set: the items placed (one whose offsets do not fit its
+    // block is left out).
+    _decorate: function (name, items, opts) {
+      if (!this._decos || !this._visualEl || typeof name !== "string" || !name) return 0;
+      opts = opts || {};
+      var root = this._visualEl;
+      var set = {
+        items: {},
+        onClick: typeof opts.onClick === "function" ? opts.onClick : null,
+        onDrop: typeof opts.onDrop === "function" ? opts.onDrop : null
+      };
+      var placed = 0;
+      (items || []).forEach(function (raw, i) {
+        if (!raw) return;
+        var el = root.children[raw.block];
+        if (!el) return;
+        var start = raw.start;
+        var end = raw.end;
+        // By its words: the `occurrence`-th (default the first) in the block.
+        if (typeof raw.quote === "string" && raw.quote) {
+          var full = el.textContent || "";
+          var at = -1;
+          for (var k = 0; k <= (raw.occurrence || 0); k++) {
+            at = full.indexOf(raw.quote, at + 1);
+            if (at < 0) return;
+          }
+          start = at;
+          end = at + raw.quote.length;
+        }
+        if (typeof start !== "number" || typeof end !== "number" || end <= start) return;
+        var quote = (el.textContent || "").slice(start, end);
+        if (quote.length !== end - start) return;
+        var id = raw.id != null ? String(raw.id) : name + "-" + i;
+        set.items[id] = {
+          id: id,
+          kind: String(raw.kind || "default"),
+          data: raw.data === undefined ? null : raw.data,
+          el: el,
+          index: raw.block,
+          start: start,
+          end: end,
+          quote: quote,
+          hidden: false
+        };
+        placed++;
+      });
+      this._decos[name] = set;
+      this._decoPaint();
+      return placed;
+    },
+
+    _undecorate: function (name, id) {
+      var set = this._decos && this._decos[name];
+      if (!set) return false;
+      if (id == null) {
+        delete this._decos[name];
+      } else {
+        if (!set.items[id]) return false;
+        delete set.items[id];
+      }
+      this._decoPaint();
+      return true;
+    },
+
+    // New words in place of an item, as one undo step; the item goes.
+    _replaceDecorated: function (name, id, text) {
+      var set = this._decos && this._decos[name];
+      var item = set && set.items[id];
+      if (!item || typeof text !== "string" || this._readonly) return false;
+      if (this._mode !== "visual" && this._mode !== "hybrid") return false;
+      // In hybrid mode the block may be open as source: drawn first, so the
+      // words are the rendered ones.
+      if (this._mode === "hybrid") this._exitAllSourceMode();
+      if (this._decoLocate(item) !== true) {
+        delete set.items[id];
+        this._decoPaint();
+        return false;
+      }
+      var range = this._decoRangeIn(item.el, item.start, item.end);
+      if (!range) return false;
+      this._historyCaptureNow("decoration");
+      var startNode = range.startContainer;
+      var startOffset = range.startOffset;
+      range.deleteContents();
+      if (text) {
+        if (startNode.nodeType === Node.TEXT_NODE && startNode.isConnected) {
+          startNode.insertData(startOffset, text);
+        } else {
+          range.insertNode(document.createTextNode(text));
+        }
+      }
+      delete set.items[id];
+      this._historyCaptureNow("decoration");
+      this._debouncedPushVisualChange();
+      this._updateCounts();
+      this._decoRefresh();
+      return true;
+    },
+
+    // The top-level blocks with text a checker can read: [{block, text,
+    // tag}]. Code, rules, tables, chips and held passages are left out; a
+    // list's items (and a quote's paragraphs) are separated by line breaks.
+    _textBlocks: function () {
+      var root = this._visualEl;
+      if (!root) return [];
+      var out = [];
+      for (var i = 0; i < root.children.length; i++) {
+        var el = root.children[i];
+        var tag = el.tagName;
+        if (/^(PRE|HR|TABLE|FIGURE|IMG|VIDEO|IFRAME)$/.test(tag)) continue;
+        if (el.getAttribute("contenteditable") === "false" || el.hasAttribute("data-leaf-hold")) continue;
+        var parts = el.querySelectorAll(":scope > li, :scope > p");
+        var text = parts.length
+          ? Array.prototype.map.call(parts, function (p) { return p.textContent || ""; }).join("\n")
+          : el.textContent || "";
+        if (!text.replace(/[\s ​﻿]/g, "")) continue;
+        out.push({ block: i, text: text, tag: tag.toLowerCase() });
+      }
+      return out;
     },
 
     // =====================================================================
@@ -20446,6 +20759,23 @@
         },
         // The ids of the passages held now.
         held: function () { return Object.keys(self._holds || {}); },
+        // The blocks with text a checker can read: [{block, text, tag}].
+        textBlocks: function () { return self._textBlocks(); },
+        // Underlines (any look) on words, by set `name`; replaces the set.
+        // items: [{id, block, quote, occurrence, kind, data}] (or start /
+        // end for quote); opts: onClick(item, rect), onDrop(item). The
+        // number placed.
+        decorate: function (name, items, opts) { return self._decorate(name, items, opts); },
+        // The set's items now: [{id, kind, data, block, start, end, text}].
+        decorations: function (name) {
+          var set = self._decos && self._decos[name];
+          if (!set) return [];
+          return Object.keys(set.items).map(function (id) { return self._decoPublic(set.items[id]); });
+        },
+        // One item, or (no id) the whole set, taken away.
+        undecorate: function (name, id) { return self._undecorate(name, id); },
+        // New words in place of an item, as one undo step.
+        replaceDecorated: function (name, id, text) { return self._replaceDecorated(name, id, text); },
         // A held or marked passage replaced with markdown (one undo step);
         // done({status, start}) after. False for an unknown id.
         replace: function (id, markdown, done) { return self._holdReplace(id, markdown, done); },

@@ -22,6 +22,16 @@
   `release(id, message)` lets it go, `mark()` highlights what was put in,
   `badge()` puts buttons under a passage, `note()` shows a message; also
   `held()`, `unmark()`, `surface()` and `readonly()`.
+- **Underlined words on the editor's handle**, for a checker (the
+  `leaf_ai` grammar check is the first): `textBlocks()` reads the
+  paragraphs as plain text; `decorate(name, items, {onClick, onDrop})`
+  underlines words in them, drawn with the CSS Custom Highlight API
+  (`::highlight(leaf-<name>-<kind>)`), so the document and the host's HTML
+  never change. Each underline is kept by its words through typing, undo
+  and redraws, and dropped when its words are edited away.
+  `replaceDecorated(name, id, text)` puts new words in its place as one
+  undo step, keeping their formatting; also `decorations(name)` and
+  `undecorate(name, id)`.
 
 ### Changed
 
