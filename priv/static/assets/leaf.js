@@ -20156,12 +20156,15 @@
           self._decoRefresh();
         });
       };
-      // Found at the press, while the words are where they were drawn (a
-      // hybrid block opens as source right after); told once the editor
-      // has handled it.
+      // Found at the press, while the words are where they were drawn;
+      // told on the next turn.
       this._decoPress = function (e) {
         var hit = self._decoHit(e.clientX, e.clientY);
-        if (!hit) return;
+        if (!hit || !self._decos[hit.name].onClick) return;
+        // The press is the plugin's: the caret stays where it was, so the
+        // paragraph is not opened as source (hybrid) and the words stay
+        // drawn while the plugin shows what they are about.
+        e.preventDefault();
         setTimeout(function () {
           var set = self._decos[hit.name];
           if (set && set.items[hit.item.id] && set.onClick) set.onClick(self._decoPublic(hit.item), hit.rect);

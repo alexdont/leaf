@@ -175,7 +175,9 @@ test("a press on underlined words calls onClick with the item and its box", { sk
     const press = (x, y) =>
       e._visualEl.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true, clientX: x, clientY: y }));
     press(200, 20);
-    press(20, 20);
+    const ev = new window.MouseEvent("mousedown", { bubbles: true, cancelable: true, clientX: 20, clientY: 20 });
+    e._visualEl.dispatchEvent(ev);
+    assert.equal(ev.defaultPrevented, true, "the caret does not move into the words");
     await new Promise((r) => setTimeout(r, 5));
     assert.deepEqual(clicks, [["a", "Teh", 10]]);
   } finally {
@@ -197,5 +199,23 @@ test("undecorate takes one or the whole set away; teardown clears the highlights
   e.api.decorate("check", [{ id: "b", block: 0, quote: "wasnt", kind: "spelling" }]);
   e._decoTeardown();
   assert.equal(window.CSS.highlights.size, 0);
+  e.cleanup();
+});
+
+test("a press on words with no onClick is the editor's as usual", { skip }, () => {
+  const e = decoEditor("<p>Teh cat.</p>");
+  e.api.decorate("check", [{ id: "a", block: 0, quote: "Teh", kind: "spelling" }]);
+  const proto = window.Range.prototype;
+  const had = proto.getClientRects;
+  proto.getClientRects = function () {
+    return this.toString() === "Teh" ? [{ left: 10, top: 10, right: 40, bottom: 30 }] : [];
+  };
+  try {
+    const ev = new window.MouseEvent("mousedown", { bubbles: true, cancelable: true, clientX: 20, clientY: 20 });
+    e._visualEl.dispatchEvent(ev);
+    assert.equal(ev.defaultPrevented, false);
+  } finally {
+    proto.getClientRects = had;
+  }
   e.cleanup();
 });
