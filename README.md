@@ -25,7 +25,7 @@ Add `leaf` to your dependencies in `mix.exs`:
 ```elixir
 def deps do
   [
-    {:leaf, "~> 0.17"}
+    {:leaf, "~> 0.18"}
   ]
 end
 ```
@@ -52,7 +52,7 @@ If you prefer not to use the `deps/` import path (e.g., non-standard project str
 ```javascript
 // Load Leaf from CDN
 const script = document.createElement("script");
-script.src = "https://cdn.jsdelivr.net/gh/alexdont/leaf@v0.17.2/priv/static/assets/leaf.js";
+script.src = "https://cdn.jsdelivr.net/gh/alexdont/leaf@v0.18.0/priv/static/assets/leaf.js";
 script.onload = () => {
   // Leaf is now available at window.LeafHooks
 };
@@ -541,6 +541,50 @@ In the browser, `window.LeafHooks.editor("notes").ai` has `actions()`,
 `preventDefault()` on `leaf:ai-request` lets the page answer it itself,
 without the server. The full reference is in `Leaf`'s documentation.
 
+### Plugins
+
+A script can add a feature to the editor without changing Leaf. The
+[`leaf_ai`](https://github.com/alexdont/leaf_ai) package is one: an AI
+writing helper and a grammar check, with connectors for OpenAI-compatible
+APIs and phoenix_kit_ai. Register a plugin in the browser, after or before
+`leaf.js` loads:
+
+```javascript
+window.LeafHooks.plugin("counter", function (ctx) {
+  // ctx.editor: the handle (LeafHooks.editor(id)); ctx.config(): settings;
+  // ctx.push(event, payload): a message to the LiveView.
+  return {
+    action: function (id, data, button) { ctx.push("count", { words: ctx.editor.markdown().split(/\s+/).length }); },
+    server: function (event, payload) { ctx.editor.note(null, payload.text); },
+    destroy: function () {}
+  };
+});
+```
+
+An editor runs the plugins its `plugins` attribute names, with each one's
+settings; a `toolbar_extra` button with `plugin:` goes to it:
+
+```heex
+<.live_component module={Leaf} id="notes"
+  plugins={%{"counter" => %{"limit" => 500}}}
+  toolbar_extra={[%{id: "count", label: "Count", plugin: "counter"}]} />
+```
+
+```elixir
+def handle_info({:leaf_plugin, %{plugin: "counter", editor_id: id, payload: %{"words" => n}}}, socket) do
+  Leaf.push_plugin(id, "counter", "said", %{"text" => "#{n} words"})
+  {:noreply, socket}
+end
+```
+
+The handle gives a plugin what the AI helper is built on: `hold()` locks
+the writer's paragraph while it works (the writer goes on below),
+`replace(id, markdown)` puts an answer in as one undo step, `release`,
+`mark`, `badge` and `note`; and for a checker, `textBlocks()` reads the
+text and `decorate(name, items, {onClick})` underlines words without
+changing the document, with `replaceDecorated` for a fix. The full
+reference is in `Leaf`'s documentation.
+
 ### Inline suggestions
 
 The editor can offer a popup as the writer types a trigger character — `#` for
@@ -662,6 +706,7 @@ Other messages, each with `editor_id`:
 | `{:leaf_bookmark, %{bookmark, status}}` | The outcome of `action: :apply_bookmark` — see [Answering later](#answering-later-bookmarks) |
 | `{:leaf_ai_request, %{action, bookmark, markdown, context}}` | With `ai_actions`: a passage is locked for the action — see [AI writing helper](#ai-writing-helper) |
 | `{:leaf_ai_cancel, %{bookmark}}` | The writer cancelled a locked passage, or two minutes passed with no answer |
+| `{:leaf_plugin, %{plugin, event, payload}}` | A plugin the editor names pushed a message — see [Plugins](#plugins) |
 | `{:leaf_tag_edit, %{ref, tag, attrs, attr_order, inner, raw}}` | With `tag_edit`: the writer asked to edit a preserved tag — see [Editing a preserved tag with your own form](#editing-a-preserved-tag-with-your-own-form) |
 | `{:leaf_tag_replaced, %{ref, status}}` | The outcome of `action: :replace_tag` |
 | `{:leaf_paste_image, %{data_url, name, mime}}` | A picture was pasted or dropped, with `upload_handler` and `emit_events` set — store it and answer with `action: :insert_image` |
