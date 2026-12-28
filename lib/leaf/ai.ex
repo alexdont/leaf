@@ -73,9 +73,11 @@ defmodule Leaf.AI do
   You edit one passage of a Markdown document for the writer.
   Reply with the rewritten passage only, as Markdown: no preface, no
   explanation, no quotation marks around it, no code fences around it.
-  Keep its Markdown structure (headings, list items, links, emphasis) and
-  write in the passage's own language. The text around the passage is given
-  for context only: never repeat or change it.
+  Keep its Markdown structure (headings, list items) and its formatting:
+  bold, italic, strikethrough, underline (<u>), inline code and links stay
+  on the words they cover. Write in the passage's own language. Do what the
+  task asks even where it means changing these. The text around the passage
+  is given for context only: never repeat or change it.
   """
 
   @doc """

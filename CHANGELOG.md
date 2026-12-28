@@ -2,7 +2,43 @@
 
 ## Unreleased
 
+### Added
+
+- **Plugins.** A script can add a feature to the editor without changing
+  Leaf (the new `leaf_ai` package is the first). `LeafHooks.plugin(name,
+  setup)` registers one; an editor runs the plugins its new `plugins`
+  attribute names, with each one's settings, whether the script loaded
+  before or after it mounted. A plugin gets the editor's handle, its
+  settings and `push(event, payload)`, which reaches the host LiveView as
+  `{:leaf_plugin, %{editor_id, plugin, event, payload}}`; the LiveView
+  answers with the new `Leaf.push_plugin/4`. A `toolbar_extra` button with
+  `plugin:` (and optional `data:`) goes to the plugin instead of the
+  LiveView.
+- **Held passages on the editor's handle** (`LeafHooks.editor(id)`), the
+  engine of the AI helper, for any plugin or page: `hold()` locks the
+  writer's paragraph (or the selected blocks, or, with the focus on the
+  page, the ones last written in) and moves the caret on to a fresh line,
+  `replace(id, markdown, done)` puts text in its place as one undo step,
+  `release(id, message)` lets it go, `mark()` highlights what was put in,
+  `badge()` puts buttons under a passage, `note()` shows a message; also
+  `held()`, `unmark()`, `surface()` and `readonly()`.
+
+### Changed
+
+- The AI menu (`ai_actions`) runs on the held passages above and works as
+  before. The marks it puts on the writing surface are now named for
+  holds: `data-leaf-hold`, `data-leaf-marked`, `data-leaf-noted`, and the
+  badges `.leaf-hold-badge` in `.leaf-hold-layer` (they were
+  `data-leaf-ai-*` and `.leaf-ai-*`). They never reach the host's HTML.
+- `Leaf.AI.prompt/2`'s system prompt names the formatting a model must
+  keep on the words it covers (bold, italic, strikethrough, underline,
+  inline code, links), and lets the task override it.
+
 ### Fixed
+
+- **A click in a held paragraph no longer unlocks it** in hybrid mode:
+  opening it as source drew the block again without its lock, so it
+  became editable while it waited.
 
 - **One line copied as several paragraphs pastes as one line.** Some
   apps put a `<p>` or `<div>` around each piece of a single line, so a

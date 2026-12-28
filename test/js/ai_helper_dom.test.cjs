@@ -31,10 +31,12 @@ function aiEditor(html, mode = "visual") {
     e.sent.push([event, payload]);
     if (event === "bookmark_render") e.renders.push(reply);
   };
+  e._setupHolds();
   e._setupAi();
   const cleanup = e.cleanup;
   e.cleanup = () => {
     e._aiTeardown();
+    e._holdTeardown();
     cleanup();
     wrap.remove();
   };
@@ -57,7 +59,7 @@ function key(e, k, opts = {}) {
 }
 
 const blocks = (e) => Array.from(e._visualEl.children);
-const locked = (e) => blocks(e).filter((b) => b.hasAttribute("data-leaf-ai-lock")).map((b) => b.textContent);
+const locked = (e) => blocks(e).filter((b) => b.hasAttribute("data-leaf-hold")).map((b) => b.textContent);
 
 test("an action locks the caret's paragraph, asks the host, and moves the caret on", { skip }, () => {
   const e = aiEditor("<p>First one.</p><p>Second one.</p>");
@@ -173,9 +175,9 @@ test("an answer replaces the passage, unlocks it, and offers Revert", { skip }, 
 
   assert.deepEqual(locked(e), []);
   assert.equal(blocks(e)[0].textContent, "The cat.");
-  assert.equal(blocks(e)[0].getAttribute("data-leaf-ai-done") !== null, true, "marked as the answer");
+  assert.equal(blocks(e)[0].getAttribute("data-leaf-marked") !== null, true, "marked as the answer");
   assert.deepEqual(e.sent.find(([ev]) => ev === "bookmark_result")[1], { bookmark: id, status: "applied" });
-  const badge = document.querySelector('.leaf-ai-badge[data-kind="done"]');
+  const badge = document.querySelector('.leaf-hold-badge[data-kind="done"]');
   assert.ok(badge, "Revert / Keep shown");
 
   // Revert: the passage as it was, with no bookmark_result for the host.
@@ -186,7 +188,7 @@ test("an answer replaces the passage, unlocks it, and offers Revert", { skip }, 
   e.renders[1]({ html: "<p>Teh cat.</p><p><br></p><p>Other.</p>" });
   assert.equal(blocks(e)[0].textContent, "Teh cat.");
   assert.equal(e.sent.filter(([ev]) => ev === "bookmark_result").length, results);
-  assert.equal(document.querySelector(".leaf-ai-badge"), null);
+  assert.equal(document.querySelector(".leaf-hold-badge"), null);
   e.cleanup();
 });
 
@@ -197,9 +199,9 @@ test("Keep drops the mark and the badge", { skip }, () => {
   const id = e.sent.find(([ev]) => ev === "ai_request")[1].bookmark;
   e._applyBookmark(id, "The cat.", 0);
   e.renders[0]({ html: "<p>The cat.</p><p><br></p>" });
-  document.querySelectorAll('.leaf-ai-badge[data-kind="done"] button')[1].click();
-  assert.equal(blocks(e)[0].hasAttribute("data-leaf-ai-done"), false);
-  assert.equal(document.querySelector(".leaf-ai-badge"), null);
+  document.querySelectorAll('.leaf-hold-badge[data-kind="done"] button')[1].click();
+  assert.equal(blocks(e)[0].hasAttribute("data-leaf-marked"), false);
+  assert.equal(document.querySelector(".leaf-hold-badge"), null);
   e.cleanup();
 });
 
@@ -225,11 +227,10 @@ test("a discard with an error unlocks the passage and says why", { skip }, () =>
   caret(blocks(e)[0].firstChild, 1);
   e._aiRun("fix");
   const id = e.sent.find(([ev]) => ev === "ai_request")[1].bookmark;
-  e._aiSettled(id, "discarded", -1, null, "Rate limited");
-  delete e._bookmarks[id];
+  e._handleCommand({ action: "discard_bookmark", bookmark: id, error: "Rate limited" });
   assert.deepEqual(locked(e), []);
   assert.equal(blocks(e)[0].hasAttribute("contenteditable"), false);
-  assert.equal(document.querySelector('.leaf-ai-badge[data-kind="note"]').textContent, "Rate limited");
+  assert.equal(document.querySelector('.leaf-hold-badge[data-kind="note"]').textContent, "Rate limited");
   e.cleanup();
 });
 
@@ -238,7 +239,7 @@ test("Cancel unlocks it and tells the host; a late answer changes nothing", { sk
   caret(blocks(e)[0].firstChild, 1);
   e._aiRun("fix");
   const id = e.sent.find(([ev]) => ev === "ai_request")[1].bookmark;
-  document.querySelector('.leaf-ai-badge[data-kind="working"] button').click();
+  document.querySelector('.leaf-hold-badge[data-kind="working"] button').click();
   assert.deepEqual(locked(e), []);
   assert.deepEqual(e.sent.find(([ev]) => ev === "ai_cancel")[1], { bookmark: id });
   e._applyBookmark(id, "Changed.", 0);
@@ -255,7 +256,7 @@ test("no answer in time: unlocked, the host told, the writer told", { skip }, ()
   return new Promise((resolve) => setTimeout(resolve, 30)).then(() => {
     assert.deepEqual(locked(e), []);
     assert.ok(e.sent.find(([ev]) => ev === "ai_cancel"));
-    assert.equal(document.querySelector('.leaf-ai-badge[data-kind="note"]').textContent, "No answer came back.");
+    assert.equal(document.querySelector('.leaf-hold-badge[data-kind="note"]').textContent, "No answer came back.");
     e.cleanup();
   });
 });
@@ -264,7 +265,7 @@ test("an undo that rebuilds the document keeps the lock", { skip }, () => {
   const e = aiEditor("<p>Text.</p><p>More.</p>");
   caret(blocks(e)[0].firstChild, 1);
   e._aiRun("fix");
-  const html = e._visualEl.innerHTML.replace(/ data-leaf-ai-lock="[^"]*"| contenteditable="false"/g, "");
+  const html = e._visualEl.innerHTML.replace(/ data-leaf-hold="[^"]*"| contenteditable="false"/g, "");
   e._visualEl.innerHTML = html;
   e._historyAfterApply({ mode: "visual" });
   assert.deepEqual(locked(e), ["Text."]);
@@ -282,9 +283,9 @@ test("a second answer redrawing the document keeps the first one's Revert", { sk
   e.renders[0]({ html: "<p>Uno.</p><p><br></p><p>Two.</p><p><br></p>" });
   e._applyBookmark(ids[1], "Dos.", 0);
   e.renders[1]({ html: "<p>Uno.</p><p><br></p><p>Dos.</p><p><br></p>" });
-  const done = blocks(e).filter((b) => b.hasAttribute("data-leaf-ai-done")).map((b) => b.textContent);
+  const done = blocks(e).filter((b) => b.hasAttribute("data-leaf-marked")).map((b) => b.textContent);
   assert.deepEqual(done, ["Uno.", "Dos."]);
-  assert.equal(document.querySelectorAll('.leaf-ai-badge[data-kind="done"]').length, 2);
+  assert.equal(document.querySelectorAll('.leaf-hold-badge[data-kind="done"]').length, 2);
   e.cleanup();
 });
 
@@ -292,7 +293,7 @@ test("the HTML that leaves the editor carries no lock or answer marks", { skip }
   const e = aiEditor("<p>One.</p><p contenteditable=\"false\" data-leaf-atomic>chip</p><p>Two.</p>");
   caret(blocks(e)[0].firstChild, 1);
   e._aiRun("fix");
-  assert.ok(e._visualEl.innerHTML.includes("data-leaf-ai-lock"), "the live DOM has the lock");
+  assert.ok(e._visualEl.innerHTML.includes("data-leaf-hold"), "the live DOM has the lock");
   const out = e._outgoingHtml();
   assert.ok(!/data-leaf-ai-/.test(out), out);
   assert.equal(out.match(/contenteditable="false"/g).length, 1, "only the lock's contenteditable goes");
@@ -371,7 +372,7 @@ test("leaf:ai-request bubbles with the request; settled says how it ended", { sk
 
   assert.equal(e._publicApi().ai.keep(settled.result), true);
   assert.equal(seen.find(([n]) => n === "leaf:ai-kept")[1].result, settled.result);
-  assert.equal(document.querySelectorAll('.leaf-ai-badge[data-kind="done"]').length, 0);
+  assert.equal(document.querySelectorAll('.leaf-hold-badge[data-kind="done"]').length, 0);
   e.cleanup();
 });
 
@@ -409,8 +410,8 @@ test("fail and cancel through the API unlock; a local request tells the server n
   caret(blocks(e)[0].firstChild, 1);
   const a = api.run("fix");
   assert.equal(api.fail(a, "Quota used up."), true);
-  assert.equal(e._visualEl.querySelectorAll("[data-leaf-ai-lock]").length, 0);
-  assert.equal(document.querySelector('.leaf-ai-badge[data-kind="note"]').textContent, "Quota used up.");
+  assert.equal(e._visualEl.querySelectorAll("[data-leaf-hold]").length, 0);
+  assert.equal(document.querySelector('.leaf-hold-badge[data-kind="note"]').textContent, "Quota used up.");
   const failed = seen.filter(([n]) => n === "leaf:ai-settled").map(([, d]) => d);
   assert.deepEqual([failed[0].status, failed[0].error], ["discarded", "Quota used up."]);
 
@@ -433,7 +434,7 @@ test("an action the editor does not declare does nothing; actions() lists the de
   const api = e._publicApi().ai;
   assert.deepEqual(api.actions(), [{ id: "improve", label: "Improve" }, { id: "fix", label: "Fix" }]);
   assert.equal(api.run("translate"), null);
-  assert.equal(e._visualEl.querySelectorAll("[data-leaf-ai-lock]").length, 0);
+  assert.equal(e._visualEl.querySelectorAll("[data-leaf-hold]").length, 0);
   assert.equal(e._publicApi(), e._publicApi(), "one handle per editor");
   e.cleanup();
 });
@@ -444,11 +445,34 @@ test("the server's ai_run command runs the action", { skip }, () => {
   e._aiRun = ((orig) => function (a) { e.ran = a; return orig.call(this, a); })(e._aiRun);
   e._handleCommand ? e._handleCommand({ action: "ai_run", ai_action: "fix" }) : e._aiRun("fix");
   assert.equal(e.ran, "fix");
-  assert.equal(e._visualEl.querySelectorAll("[data-leaf-ai-lock]").length, 1);
+  assert.equal(e._visualEl.querySelectorAll("[data-leaf-hold]").length, 1);
   e.cleanup();
 });
 
 test("LeafHooks.editor answers null for an editor not on the page", { skip }, () => {
   assert.equal(window.LeafHooks.editor("nope"), null);
   assert.equal(window.LeafHooks.editor(document.body), null);
+});
+
+test("hybrid: a caret put in a held paragraph does not open it as source (it would lose its lock)", { skip }, () => {
+  const e = aiEditor("<p>One **x**.</p><p>Two.</p>", "hybrid");
+  const base = dom.hook();
+  e._refreshSourceBlock = base._refreshSourceBlock;
+  e._updateSourceBlock = base._updateSourceBlock;
+  caret(blocks(e)[1].firstChild, 2);
+  e._aiRun("improve");
+  const held = blocks(e)[1];
+  assert.deepEqual(locked(e), ["Two."]);
+
+  caret(held.firstChild, 1);
+  e._updateSourceBlock();
+  assert.ok(held.isConnected, "the same block, not drawn again");
+  assert.ok(held.hasAttribute("data-leaf-hold"));
+  assert.ok(!held.hasAttribute("data-leaf-source"));
+
+  // Any other paragraph still opens as source.
+  caret(blocks(e)[0].firstChild, 1);
+  e._updateSourceBlock();
+  assert.ok(blocks(e)[0].hasAttribute("data-leaf-source"));
+  e.cleanup();
 });

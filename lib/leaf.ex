@@ -49,6 +49,8 @@ defmodule Leaf do
   - `{:leaf_ai_request, %{editor_id, action, bookmark, markdown, context}}` —
     An `ai_actions` item was chosen (see "AI writing helper" below)
   - `{:leaf_ai_cancel, %{editor_id, bookmark}}` — The writer cancelled one
+  - `{:leaf_plugin, %{editor_id, plugin, event, payload}}` — A plugin the
+    editor runs (`plugins`) sent `event`; see "Plugins".
   - `{:leaf_bookmark, %{editor_id, bookmark, status}}` — The outcome of
     `:apply_bookmark`: `:applied`, `:conflict` (the passage was edited),
     `:unknown` (discarded, or the document was replaced) or `:unsupported`
@@ -171,6 +173,45 @@ defmodule Leaf do
   `cancel(bookmark)`, `pending()` (`[{bookmark, action, markdown}]`), and
   `revert(result)` / `keep(result)`. `editor(id).markdown()` is the
   document. These names are kept across 0.x releases.
+
+  ## Plugins (held passages, buttons, a channel to the host)
+
+  A plugin is a script that adds a feature to the editor without changing
+  Leaf: the `leaf_ai` package is one. The host names the plugins an editor
+  runs, with each one's settings, and may put plugin buttons on its toolbar:
+
+      <.leaf_editor id="notes" content={@md}
+        plugins={%{"my_plugin" => %{"tone" => "friendly"}}}
+        toolbar_extra={[%{id: "go", label: "Go", plugin: "my_plugin", data: %{"n" => 1}}]} />
+
+  The plugin's script registers itself once, before or after the editors
+  mount:
+
+      LeafHooks.plugin("my_plugin", (ctx) => {
+        // ctx.editor (the handle below), ctx.name, ctx.config() (its
+        // settings), ctx.push(event, payload) (to the LiveView)
+        return {
+          action(id, data, button) {},      // its toolbar buttons
+          server(event, payload) {},        // from Leaf.push_plugin/4
+          destroy() {}
+        };
+      });
+
+  `ctx.push` reaches the host LiveView as
+  `{:leaf_plugin, %{editor_id, plugin, event, payload}}` (only for a plugin
+  the editor names); the LiveView answers with `Leaf.push_plugin/4`.
+
+  The handle, `LeafHooks.editor(id)`, holds passages the way the AI helper
+  does: `hold(opts)` locks the writer's paragraph (or the selected blocks,
+  or with the focus on the page the ones last written in), moves the caret
+  on to a fresh line below and returns `{id, markdown, before, after}` (or
+  null); `replace(id, markdown, done)` puts text in its place as one undo
+  step and calls `done({status, start})`; `release(id, message)` lets it go
+  unchanged; `mark(start, markdown, {onDrop})` highlights what a replace put
+  there; `badge(id, kind, items)` puts buttons under a held or marked
+  passage (`items` of `{text}` or `{label, onClick}`); `note(id, text)`
+  shows a message; `held()`, `unmark(id)`, `surface()`, `readonly()` and
+  `markdown()` complete it. These names are kept across 0.x releases.
 
   ## Flushing (save before navigate)
 
@@ -584,6 +625,42 @@ defmodule Leaf do
   end
 
   @doc """
+  Sends `event` with `payload` to the plugin `plugin` of the editor
+  `editor_id`, in the browser (its `server(event, payload)`). Call it from
+  the LiveView process the editor lives in. See "Plugins".
+  """
+  @spec push_plugin(String.t(), String.t(), String.t(), map()) :: :ok
+  def push_plugin(editor_id, plugin, event, payload \\ %{}) do
+    Phoenix.LiveView.send_update(__MODULE__, plugin_push(editor_id, plugin, event, payload))
+    :ok
+  end
+
+  @doc """
+  `push_plugin/4` from any process: `live_view` is the pid of the LiveView
+  the editor lives in (a task working for it, for one).
+  """
+  @spec push_plugin(pid(), String.t(), String.t(), String.t(), map()) :: :ok
+  def push_plugin(live_view, editor_id, plugin, event, payload) when is_pid(live_view) do
+    Phoenix.LiveView.send_update(
+      live_view,
+      __MODULE__,
+      plugin_push(editor_id, plugin, event, payload)
+    )
+
+    :ok
+  end
+
+  defp plugin_push(editor_id, plugin, event, payload) do
+    [
+      id: editor_id,
+      action: :plugin_push,
+      plugin: to_string(plugin),
+      event: to_string(event),
+      payload: payload
+    ]
+  end
+
+  @doc """
   Renders a Leaf editor as a function component.
 
   This is a convenience wrapper around the `Leaf` LiveComponent.
@@ -756,6 +833,17 @@ defmodule Leaf do
       instead of letting it fold into the "More" menu when the toolbar
       gets narrow. Use it for the actions your documents are actually
       built from; leave it unset for secondary tools.
+    - `:plugin` — a plugin's name (one in `plugins`): the click goes to that
+      plugin in the browser instead of the LiveView, with `:data` (any
+      JSON-able value) — see "Plugins".
+    """
+  )
+
+  attr(:plugins, :map,
+    default: %{},
+    doc: """
+    The plugins this editor runs, by name, each with its settings (a
+    JSON-able map): `%{"leaf_ai" => %{...}}`. See "Plugins".
     """
   )
 
@@ -981,6 +1069,7 @@ defmodule Leaf do
      |> assign_new(:emit_events, fn -> false end)
      |> assign_new(:toolbar_extra, fn -> [] end)
      |> assign_new(:ai_actions, fn -> [] end)
+     |> assign_new(:plugins, fn -> %{} end)
      |> assign_new(:toolbar_layout, fn -> :fixed end)
      |> assign_new(:preserve_tags, fn -> [] end)
      |> assign_new(:tag_edit, fn -> nil end)
@@ -1205,6 +1294,17 @@ defmodule Leaf do
      })}
   end
 
+  # To a plugin in the browser (`Leaf.push_plugin/4`).
+  def update(%{action: :plugin_push, plugin: plugin, event: event} = assigns, socket) do
+    {:ok,
+     push_event(socket, "leaf-command:#{socket.assigns.id}", %{
+       action: "plugin",
+       plugin: to_string(plugin),
+       event: to_string(event),
+       payload: Map.get(assigns, :payload) || %{}
+     })}
+  end
+
   # `error:` (optional) is shown on a passage the AI writing helper locked.
   def update(%{action: :discard_bookmark, bookmark: bookmark} = assigns, socket)
       when is_binary(bookmark) do
@@ -1420,6 +1520,7 @@ defmodule Leaf do
       {inline_style(@strict_styles, "container-type: inline-size; container-name: leaf-editor;")}
       data-leaf-mount-state="loading"
       data-editor-id={@id}
+      data-leaf-plugins={plugins_json(@plugins)}
       data-mode={to_string(@mode)}
       data-leaf-i18n={client_strings_json()}
       data-placeholder={@placeholder}
@@ -2221,7 +2322,7 @@ defmodule Leaf do
                 </li>
                 <%= for btn <- @overflow_extra do %>
                   <li class="hidden" data-compact-overflow="extra">
-                    <button type="button" data-host-action={efetch(btn, :id)}>
+                    <button type="button" {extra_action_attrs(btn)}>
                       <.tool_icon name={efetch(btn, :glyph) || "squares-plus"} />
                       <span>{efetch(btn, :label) || efetch(btn, :title) || efetch(btn, :id)}</span>
                     </button>
@@ -2616,7 +2717,7 @@ defmodule Leaf do
                 <li class="menu-title text-xs px-2 pt-1">{t("Components")}</li>
                 <%= for btn <- @overflow_extra do %>
                   <li>
-                    <button type="button" data-host-action={efetch(btn, :id)}>
+                    <button type="button" {extra_action_attrs(btn)}>
                       <.tool_icon name={efetch(btn, :glyph) || "squares-plus"} />
                       <span>{efetch(btn, :label) || efetch(btn, :title) || efetch(btn, :id)}</span>
                     </button>
@@ -3083,7 +3184,7 @@ defmodule Leaf do
     ~H"""
     <button
       type="button"
-      data-host-action={efetch(@btn, :id)}
+      {extra_action_attrs(@btn)}
       class={["btn btn-ghost", @class, efetch(@btn, :class)]}
       title={efetch(@btn, :title)}
       aria-label={efetch(@btn, :title)}
@@ -3831,6 +3932,26 @@ defmodule Leaf do
 
   def handle_event("ai_cancel", _params, socket), do: {:noreply, socket}
 
+  def handle_event("plugin_event", %{"plugin" => plugin, "event" => event} = params, socket)
+      when is_binary(plugin) and is_binary(event) do
+    if plugin_named?(socket, plugin) do
+      notify(
+        socket,
+        {:leaf_plugin,
+         %{
+           editor_id: socket.assigns.id,
+           plugin: plugin,
+           event: event,
+           payload: Map.get(params, "payload") || %{}
+         }}
+      )
+    end
+
+    {:noreply, socket}
+  end
+
+  def handle_event("plugin_event", _params, socket), do: {:noreply, socket}
+
   def handle_event("bookmark_result", %{"bookmark" => bookmark, "status" => status}, socket) do
     status =
       case status do
@@ -4062,6 +4183,42 @@ defmodule Leaf do
   end
 
   def variables_json(_), do: "[]"
+
+  # A `toolbar_extra` button's click target: the LiveView, or (`:plugin`)
+  # a plugin in the browser.
+  defp extra_action_attrs(btn) do
+    id = efetch(btn, :id)
+
+    case efetch(btn, :plugin) do
+      plugin when is_binary(plugin) and plugin != "" ->
+        data =
+          case efetch(btn, :data) do
+            nil -> nil
+            value -> JSON.encode!(value)
+          end
+
+        ["data-leaf-plugin-action": id, "data-leaf-plugin": plugin, "data-leaf-plugin-data": data]
+
+      _ ->
+        ["data-host-action": id]
+    end
+  end
+
+  # The `plugins` attribute as the root's `data-leaf-plugins` (none: no
+  # attribute).
+  @doc false
+  def plugins_json(plugins) when is_map(plugins) and map_size(plugins) > 0 do
+    plugins
+    |> Map.new(fn {name, config} -> {to_string(name), config || %{}} end)
+    |> JSON.encode!()
+  end
+
+  def plugins_json(_), do: nil
+
+  defp plugin_named?(socket, name) when is_binary(name) do
+    plugins = socket.assigns[:plugins] || %{}
+    is_map(plugins) and Enum.any?(Map.keys(plugins), &(to_string(&1) == name))
+  end
 
   # Fetch a key from a host-supplied map, tolerating either atom or string
   # keys (so `%{id: "hero"}` and `%{"id" => "hero"}` both work).

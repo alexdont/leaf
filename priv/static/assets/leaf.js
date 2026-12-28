@@ -63,6 +63,26 @@
   // The editors on the page by their `id`, for `LeafHooks.editor(id)`.
   var leafEditors = {};
 
+  // Plugins by name (`LeafHooks.plugin`): each editor whose `plugins`
+  // attribute names one runs it (see `_setupPlugins`).
+  var leafPlugins = {};
+  window.LeafHooks.plugin = function (name, setup) {
+    if (typeof name !== "string" || !name || typeof setup !== "function") return false;
+    leafPlugins[name] = setup;
+    for (var id in leafEditors) leafEditors[id]._mountPlugin(name);
+    return true;
+  };
+  // A plugin script that ran before this one left [name, setup] pairs.
+  (function () {
+    var early = window.LeafHooks.pendingPlugins;
+    window.LeafHooks.pendingPlugins = [];
+    if (Array.isArray(early)) {
+      early.forEach(function (pair) {
+        if (pair) window.LeafHooks.plugin(pair[0], pair[1]);
+      });
+    }
+  })();
+
   // A page's handle on one editor: `window.LeafHooks.editor("notes")` (the
   // editor's `id`, or its element). Null until the editor has mounted.
   // Stable across Leaf versions: only what is listed here is public.
@@ -3687,7 +3707,9 @@
       // pending changes on blur (so a host "Save" doesn't lose the last
       // debounced keystrokes).
       this._setupHostEvents();
+      this._setupHolds();
       this._setupAi();
+      this._setupPlugins();
       leafEditors[this._editorId] = this;
       // Before anything can be typed, and not inside `_announceState`'s
       // timeout: a keystroke that beats the timeout still has to count.
@@ -4063,7 +4085,9 @@
 
     destroyed() {
       if (leafEditors[this._editorId] === this) delete leafEditors[this._editorId];
+      if (this._teardownPlugins) this._teardownPlugins();
       if (this._aiTeardown) this._aiTeardown();
+      if (this._holdTeardown) this._holdTeardown();
       if (this._wordDragStop) this._wordDragStop();
       this._unlistenDocument();
       if (this._resyncFallbackTimer) {
@@ -9136,16 +9160,16 @@
     _outgoingHtml: function () {
       var v = this._visualEl;
       if (!v) return "";
-      if (!v.querySelector("[data-leaf-ai-lock], [data-leaf-ai-done], [data-leaf-ai-note]")) {
+      if (!v.querySelector("[data-leaf-hold], [data-leaf-marked], [data-leaf-noted]")) {
         return v.innerHTML;
       }
       var copy = v.cloneNode(true);
-      var marked = copy.querySelectorAll("[data-leaf-ai-lock], [data-leaf-ai-done], [data-leaf-ai-note]");
+      var marked = copy.querySelectorAll("[data-leaf-hold], [data-leaf-marked], [data-leaf-noted]");
       for (var i = 0; i < marked.length; i++) {
-        if (marked[i].hasAttribute("data-leaf-ai-lock")) marked[i].removeAttribute("contenteditable");
-        marked[i].removeAttribute("data-leaf-ai-lock");
-        marked[i].removeAttribute("data-leaf-ai-done");
-        marked[i].removeAttribute("data-leaf-ai-note");
+        if (marked[i].hasAttribute("data-leaf-hold")) marked[i].removeAttribute("contenteditable");
+        marked[i].removeAttribute("data-leaf-hold");
+        marked[i].removeAttribute("data-leaf-marked");
+        marked[i].removeAttribute("data-leaf-noted");
       }
       return copy.innerHTML;
     },
@@ -9918,7 +9942,7 @@
         // The host's own buttons too (`toolbar_extra` folded into the
         // menu): left open behind the dialog the host answered with, the
         // menu took the first Escape meant for that dialog (Leaf #37).
-        menu.querySelectorAll("[data-toolbar-action], [data-host-action], [data-leaf-ai-action]").forEach(function (btn) {
+        menu.querySelectorAll("[data-toolbar-action], [data-host-action], [data-leaf-ai-action], [data-leaf-plugin-action]").forEach(function (btn) {
           btn.addEventListener("click", function () {
             menu.classList.add("hidden");
             syncExpanded();
@@ -9976,7 +10000,7 @@
           closeToolbarMenus(details);
           if (willOpen) details.setAttribute("open", "");
         });
-        details.querySelectorAll("[data-toolbar-action], [data-mode-tab], [data-leaf-ai-action]").forEach(function (btn) {
+        details.querySelectorAll("[data-toolbar-action], [data-mode-tab], [data-leaf-ai-action], [data-leaf-plugin-action]").forEach(function (btn) {
           btn.addEventListener("click", function () {
             if (btn.hasAttribute("data-leaf-measure-btn")) return;
             details.removeAttribute("open");
@@ -15587,7 +15611,11 @@
       this._lastSourceStateKey = null;
       this._activeMatchKey = null;
 
-      if (block && this._isSourceModeBlock(block)) {
+      // A held passage (the AI helper's, a plugin's) stays as it is: opening it as source
+      // draws it again, and the new block had no lock (a click in it made
+      // it editable while it waited).
+      var held = block && block.closest && block.closest("[data-leaf-hold]");
+      if (block && !held && this._isSourceModeBlock(block)) {
         if (block.hasAttribute("data-leaf-source")) {
           // Already a source block (its `_sourceBlock` tracking was lost,
           // e.g. across a re-render or split). Adopt it and refresh —
@@ -19464,7 +19492,7 @@
         if (!(b && b.internal)) {
           self.pushEventTo(self.el, "bookmark_result", { bookmark: id, status: status });
         }
-        self._aiSettled(id, status, b ? b.start : -1, replacement);
+        self._bookmarkSettled(id, status, b ? b.start : -1, replacement);
       };
       var b = this._bookmarks && this._bookmarks[id];
       if (!b) return report("unknown");
@@ -19553,65 +19581,66 @@
       this._updateCounts();
       this._debouncedPushVisualChange();
       // The new DOM has no lock marks: passages still waiting get theirs back.
-      this._aiRefreshLocks();
+      this._holdRefresh();
     },
 
     // =====================================================================
-    // AI writing helper (`ai_actions`): a locked passage
+    // Held passages: what plugins (and the AI helper) build on
     // =====================================================================
     //
-    // An action works on whole top-level blocks: the caret's, or every one
-    // the selection touches. They get a bookmark (the delayed edit above)
-    // and are locked: `contenteditable="false"` and `data-leaf-ai-lock`,
-    // which `_outgoingHtml` leaves out of the HTML the host is sent. The caret
-    // goes on to a fresh paragraph below, so the writer keeps writing. The
-    // host answers with apply_bookmark or discard_bookmark; either unlocks.
-    // Locks are drawn from the bookmarks (`_aiRefreshLocks`), so a whole
-    // document replaced by an answer, or an undo, gets them back.
+    // A passage is held (`_hold`): whole top-level blocks (the caret's,
+    // every one the selection touches, or, with the focus outside the
+    // editor, the ones the writer was last in) get a bookmark (the delayed
+    // edit above) and are locked: `contenteditable="false"` and
+    // `data-leaf-hold`, which `_outgoingHtml` leaves out of the HTML the
+    // host is sent. The caret goes on to a fresh paragraph below, so the
+    // writer keeps writing. The holder then replaces it (`_holdReplace`, one
+    // undo step) or lets it go (`_holdRelease`). Any passage can be marked
+    // (`_holdMark`, `data-leaf-marked`), and a held or marked one can carry a
+    // badge with buttons (`_holdBadge`). Locks and marks are drawn from the
+    // bookmarks (`_holdRefresh`), so a whole document replaced, or an undo,
+    // gets them back. Leaf's own AI menu (`ai_actions`) and every plugin
+    // (`LeafHooks.plugin`) use these functions.
 
-    _AI_TIMEOUT: 120000,
-
-    _setupAi: function () {
+    _setupHolds: function () {
       var self = this;
-      this._aiPending = {};
-      this._aiResults = {};
+      this._holds = {};
+      this._marks = {};
+      this._badgeItems = {};
+      this._replaceCbs = {};
       var v = this._visualEl;
-      if (!v || !this.el.querySelector("[data-leaf-ai-menu]")) return;
-      this._aiOn = true;
+      if (!v) return;
 
-      this.el.querySelectorAll("[data-leaf-ai-action]").forEach(function (btn) {
-        btn.addEventListener("mousedown", function (e) { e.preventDefault(); });
-        btn.addEventListener("click", function (e) {
-          e.preventDefault();
-          self._aiRun(btn.getAttribute("data-leaf-ai-action"));
-        });
-      });
+      // Where the writer was: a hold started from the page's own UI (an
+      // input, a button outside the editor) works on these blocks.
+      this._holdTrack = function () {
+        var blocks = self._holdTargetBlocks(true);
+        if (!blocks.length) return;
+        self._lastSpot = {
+          from: Array.prototype.indexOf.call(v.children, blocks[0]),
+          count: blocks.length
+        };
+      };
+      document.addEventListener("selectionchange", this._holdTrack);
 
       // Ahead of the editor's own key handling, which edits the DOM itself
       // (Enter, Backspace joins) and never reaches `beforeinput`.
-      this._aiKeyGuard = function (e) {
+      this._holdKeyGuard = function (e) {
+        if (!self._holdLocked()) return;
         var key = e.key || "";
         var mod = e.ctrlKey || e.metaKey;
-        if (mod && !e.altKey && !e.shiftKey && key.toLowerCase() === "j") {
-          e.preventDefault();
-          e.stopImmediatePropagation();
-          var first = self.el.querySelector("[data-leaf-ai-action]");
-          if (first) self._aiRun(first.getAttribute("data-leaf-ai-action"));
-          return;
-        }
-        if (!self._aiLocked()) return;
         var edits =
           key === "Backspace" || key === "Delete" || key === "Enter" || key === "Tab" ||
           (key.length === 1 && !mod) ||
           (mod && /^[xvbiuk]$/i.test(key));
-        if (edits && self._aiSelectionTouchesLock(key)) {
+        if (edits && self._holdSelectionTouches(key)) {
           e.preventDefault();
           e.stopImmediatePropagation();
         }
       };
-      this._aiInputGuard = function (e) {
-        if (!self._aiLocked()) return;
-        var hit = self._aiSelectionTouchesLock(null);
+      this._holdInputGuard = function (e) {
+        if (!self._holdLocked()) return;
+        var hit = self._holdSelectionTouches(null);
         if (!hit && e.getTargetRanges) {
           var targets = e.getTargetRanges();
           for (var i = 0; i < targets.length && !hit; i++) {
@@ -19622,49 +19651,49 @@
             } catch (_err) {
               continue;
             }
-            hit = self._aiRangeTouchesLock(r);
+            hit = self._holdRangeTouches(r);
           }
         }
         if (hit) e.preventDefault();
       };
-      this._aiClipGuard = function (e) {
-        if (self._aiLocked() && self._aiSelectionTouchesLock(null)) {
+      this._holdClipGuard = function (e) {
+        if (self._holdLocked() && self._holdSelectionTouches(null)) {
           e.preventDefault();
           e.stopImmediatePropagation();
         }
       };
-      this._aiReposition = function () { self._aiDrawBadges(); };
-      v.addEventListener("keydown", this._aiKeyGuard, true);
-      v.addEventListener("beforeinput", this._aiInputGuard, true);
-      v.addEventListener("paste", this._aiClipGuard, true);
-      v.addEventListener("cut", this._aiClipGuard, true);
-      v.addEventListener("drop", this._aiClipGuard, true);
-      v.addEventListener("input", this._aiReposition);
-      window.addEventListener("scroll", this._aiReposition, true);
-      window.addEventListener("resize", this._aiReposition);
+      this._holdReposition = function () { self._holdDrawBadges(); };
+      v.addEventListener("keydown", this._holdKeyGuard, true);
+      v.addEventListener("beforeinput", this._holdInputGuard, true);
+      v.addEventListener("paste", this._holdClipGuard, true);
+      v.addEventListener("cut", this._holdClipGuard, true);
+      v.addEventListener("drop", this._holdClipGuard, true);
+      v.addEventListener("input", this._holdReposition);
+      window.addEventListener("scroll", this._holdReposition, true);
+      window.addEventListener("resize", this._holdReposition);
     },
 
-    _aiTeardown: function () {
-      var id;
-      for (id in this._aiPending || {}) clearTimeout(this._aiPending[id].timer);
-      for (id in this._aiResults || {}) clearTimeout(this._aiResults[id].timer);
-      if (this._aiNoteTimer) clearTimeout(this._aiNoteTimer);
-      this._aiPending = {};
-      this._aiResults = {};
-      if (this._aiReposition) {
-        window.removeEventListener("resize", this._aiReposition);
-        window.removeEventListener("scroll", this._aiReposition, true);
+    _holdTeardown: function () {
+      if (this._holdTrack) document.removeEventListener("selectionchange", this._holdTrack);
+      if (this._holdReposition) {
+        window.removeEventListener("resize", this._holdReposition);
+        window.removeEventListener("scroll", this._holdReposition, true);
       }
-      if (this._aiLayerEl && this._aiLayerEl.parentNode) this._aiLayerEl.remove();
-      this._aiLayerEl = null;
+      if (this._holdNoteTimer) clearTimeout(this._holdNoteTimer);
+      this._holds = {};
+      this._marks = {};
+      this._badgeItems = {};
+      this._replaceCbs = {};
+      if (this._holdLayerEl && this._holdLayerEl.parentNode) this._holdLayerEl.remove();
+      this._holdLayerEl = null;
     },
 
-    _aiLocked: function () {
-      return !!(this._visualEl && this._visualEl.querySelector("[data-leaf-ai-lock]"));
+    _holdLocked: function () {
+      return !!(this._visualEl && this._visualEl.querySelector("[data-leaf-hold]"));
     },
 
-    _aiRangeTouchesLock: function (range) {
-      var locks = this._visualEl.querySelectorAll("[data-leaf-ai-lock]");
+    _holdRangeTouches: function (range) {
+      var locks = this._visualEl.querySelectorAll("[data-leaf-hold]");
       for (var i = 0; i < locks.length; i++) {
         if (locks[i].contains(range.startContainer) || locks[i].contains(range.endContainer)) return true;
         if (!range.collapsed && range.intersectsNode(locks[i])) return true;
@@ -19672,30 +19701,37 @@
       return false;
     },
 
-    // Would an edit at the selection change a locked block? Inside or across
+    // Would an edit at the selection change a held block? Inside or across
     // one, or (`key`) a Backspace / Delete at a block's edge that would join
-    // it with a locked neighbour.
-    _aiSelectionTouchesLock: function (key) {
+    // it with a held neighbour.
+    _holdSelectionTouches: function (key) {
       var sel = window.getSelection();
       if (!sel || !sel.rangeCount) return false;
       var range = sel.getRangeAt(0);
-      if (this._aiRangeTouchesLock(range)) return true;
+      if (this._holdRangeTouches(range)) return true;
       if (!range.collapsed || (key !== "Backspace" && key !== "Delete")) return false;
       var spot = this._pasteSpot(range);
       if (!spot) return false;
       var near = key === "Backspace"
         ? spot.atStart && spot.block.previousElementSibling
         : spot.atEnd && spot.block.nextElementSibling;
-      return !!(near && near.hasAttribute("data-leaf-ai-lock"));
+      return !!(near && near.hasAttribute("data-leaf-hold"));
     },
 
     // The top-level blocks the selection touches (the caret's, collapsed).
-    _aiTargetBlocks: function () {
+    // With the selection outside the editor (and not `selectionOnly`), the
+    // blocks the writer was last in.
+    _holdTargetBlocks: function (selectionOnly) {
       var root = this._visualEl;
+      if (!root) return [];
       var sel = window.getSelection();
-      if (!root || !sel || !sel.rangeCount) return [];
-      var range = sel.getRangeAt(0);
-      if (!root.contains(range.startContainer)) return [];
+      var range = sel && sel.rangeCount ? sel.getRangeAt(0) : null;
+      if (!range || !root.contains(range.startContainer)) {
+        var spot = this._lastSpot;
+        if (selectionOnly || !spot) return [];
+        var kept = Array.prototype.slice.call(root.children, spot.from, spot.from + spot.count);
+        return kept.length === spot.count ? kept : [];
+      }
       var out = [];
       for (var i = 0; i < root.children.length; i++) {
         var c = root.children[i];
@@ -19745,18 +19781,24 @@
       return { markdown: md, ranges: out };
     },
 
-    _aiRun: function (action) {
-      if (!this._aiOn || !action || this._readonly) return null;
-      if (!this._aiActionList().some(function (a) { return a.id === action; })) return null;
+    // Holds the passage (see above): {id, markdown, before, after}, or null
+    // when there is nothing to hold (no text, already held, read-only, a
+    // source mode). `opts`: `onSettle(info)` when it is replaced or let go
+    // ({status, start, replacement, error, el}); `moveOn: false` leaves the
+    // caret; `internal: true` keeps it out of the host's `{:leaf_bookmark,
+    // ...}` reports.
+    _hold: function (opts) {
+      opts = opts || {};
+      if (this._readonly || !this._visualEl) return null;
       if (this._mode !== "visual" && this._mode !== "hybrid") return null;
       var root = this._visualEl;
-      var blocks = this._aiTargetBlocks();
+      var blocks = this._holdTargetBlocks(false);
       if (!blocks.length) return null;
       for (var i = 0; i < blocks.length; i++) {
-        if (blocks[i].hasAttribute("data-leaf-ai-lock")) return null;
+        if (blocks[i].hasAttribute("data-leaf-hold")) return null;
       }
       var text = blocks.map(function (b) { return b.textContent || ""; }).join("");
-      if (!text.replace(/[\s ​﻿]/g, "")) return null;
+      if (!text.replace(/[\s ​﻿]/g, "")) return null;
 
       // A hybrid block open as source is drawn again as it closes: find the
       // blocks by position afterwards.
@@ -19778,57 +19820,30 @@
 
       var md = info.markdown;
       var mark = this._registerBookmark(md, first.start, last.end);
-      var self = this;
-      this._aiPending[mark.id] = {
-        action: action,
-        original: mark.selected,
-        timer: setTimeout(function () {
-          self._aiDrop(mark.id, tr("No answer came back."), "timeout");
-        }, this._AI_TIMEOUT)
-      };
-      this._aiRefreshLocks();
-      this._aiMoveOn(blocks[count - 1]);
-
-      var context = {
+      if (opts.internal) mark.internal = true;
+      this._holds[mark.id] = { onSettle: typeof opts.onSettle === "function" ? opts.onSettle : null };
+      this._holdRefresh();
+      if (opts.moveOn !== false) this._holdMoveOn(blocks[count - 1]);
+      return {
+        id: mark.id,
+        markdown: mark.selected,
         before: md.slice(Math.max(0, first.start - 2000), first.start),
         after: md.slice(last.end, last.end + 1000)
       };
-      // A page may answer in the browser: `preventDefault()` on this event
-      // keeps the request from the server; the page then calls
-      // `LeafHooks.editor(id).ai.answer / .fail`.
-      var ev = this._aiEmit("leaf:ai-request", {
-        editorId: this._editorId,
-        action: action,
-        bookmark: mark.id,
-        markdown: mark.selected,
-        context: context
-      }, true);
-      if (ev && ev.defaultPrevented) {
-        this._aiPending[mark.id].local = true;
-      } else {
-        this.pushEventTo(this.el, "ai_request", {
-          action: action,
-          bookmark: mark.id,
-          markdown: mark.selected,
-          before: context.before,
-          after: context.after
-        });
-      }
-      return mark.id;
     },
 
     // The caret onto an empty paragraph after `block`: the next one if it
     // is empty, else a new one.
-    _aiMoveOn: function (block) {
+    _holdMoveOn: function (block) {
       var root = this._visualEl;
       var next = block.nextElementSibling;
       var empty =
-        next && next.tagName === "P" && !next.hasAttribute("data-leaf-ai-lock") &&
-        !(next.textContent || "").replace(/[\s ​﻿]/g, "") &&
+        next && next.tagName === "P" && !next.hasAttribute("data-leaf-hold") &&
+        !(next.textContent || "").replace(/[\s ​﻿]/g, "") &&
         !next.querySelector("img, video, iframe, hr, input");
       var p = empty ? next : null;
       if (!p) {
-        this._historyCaptureNow("ai");
+        this._historyCaptureNow("hold");
         p = document.createElement("p");
         p.appendChild(document.createElement("br"));
         root.insertBefore(p, block.nextSibling);
@@ -19842,75 +19857,493 @@
       sel.removeAllRanges();
       sel.addRange(r);
       if (!empty) {
-        this._historyCaptureNow("ai");
+        this._historyCaptureNow("hold");
         this._debouncedPushVisualChange();
       }
     },
 
-    // Lock marks, drawn again from the waiting bookmarks.
-    _aiRefreshLocks: function () {
+    // Locks and marks drawn again from the bookmarks.
+    _holdRefresh: function () {
       var root = this._visualEl;
-      if (!root || !this._aiOn) return;
-      var old = root.querySelectorAll("[data-leaf-ai-lock]");
+      if (!root || !this._holds) return;
+      var old = root.querySelectorAll("[data-leaf-hold]");
       for (var i = 0; i < old.length; i++) {
-        old[i].removeAttribute("data-leaf-ai-lock");
+        old[i].removeAttribute("data-leaf-hold");
         old[i].removeAttribute("contenteditable");
       }
-      var ids = Object.keys(this._aiPending || {});
-      var answers = Object.keys(this._aiResults || {});
-      var info = ids.length || answers.length ? this._blockMarkdownRanges() : null;
+      var ids = Object.keys(this._holds);
+      var marks = Object.keys(this._marks || {});
+      var info = ids.length || marks.length ? this._blockMarkdownRanges() : null;
       if (info) this._trackBookmarks(info.markdown);
-      // Answers waiting for Revert / Keep keep their mark across a redraw.
-      for (var a = 0; a < answers.length; a++) {
-        var ab = this._bookmarks && this._bookmarks[answers[a]];
+      // Marked passages keep their mark across a redraw.
+      for (var a = 0; a < marks.length; a++) {
+        var ab = this._bookmarks && this._bookmarks[marks[a]];
         if (!ab || ab.stale) continue;
         for (var q = 0; q < info.ranges.length; q++) {
           var ar = info.ranges[q];
           if (ar.start < 0 || ar.end <= ar.start || ar.start >= ab.end || ar.end <= ab.start) continue;
-          ar.el.setAttribute("data-leaf-ai-done", answers[a]);
+          ar.el.setAttribute("data-leaf-marked", marks[a]);
         }
       }
-      if (ids.length) {
-        for (var j = 0; j < ids.length; j++) {
-          var b = this._bookmarks && this._bookmarks[ids[j]];
-          if (!b || b.stale) continue;
-          for (var k = 0; k < info.ranges.length; k++) {
-            var r = info.ranges[k];
-            if (r.start < 0 || r.start >= b.end || r.end <= b.start) continue;
-            if (r.end === r.start && r.start === b.end) continue;
-            r.el.setAttribute("data-leaf-ai-lock", ids[j]);
-            r.el.setAttribute("contenteditable", "false");
-          }
+      for (var j = 0; j < ids.length; j++) {
+        var b = this._bookmarks && this._bookmarks[ids[j]];
+        if (!b || b.stale) continue;
+        for (var k = 0; k < info.ranges.length; k++) {
+          var r = info.ranges[k];
+          if (r.start < 0 || r.start >= b.end || r.end <= b.start) continue;
+          if (r.end === r.start && r.start === b.end) continue;
+          r.el.setAttribute("data-leaf-hold", ids[j]);
+          r.el.setAttribute("contenteditable", "false");
         }
       }
-      this._aiDrawBadges();
+      this._holdDrawBadges();
     },
 
-    // The host's answer (or its absence) for a passage: unlock it, and mark
-    // an applied one with Revert / Keep.
-    _aiSettled: function (id, status, start, replacement, error) {
-      var pending = this._aiPending && this._aiPending[id];
-      if (!pending) {
-        if (this._aiResults && this._aiResults[id]) this._aiForget(id);
+    // From `_applyBookmark`: a held passage replaced (or refused), or a
+    // marked one replaced.
+    _bookmarkSettled: function (id, status, start, replacement) {
+      var cb = this._replaceCbs && this._replaceCbs[id];
+      if (cb) delete this._replaceCbs[id];
+      var hold = this._holds && this._holds[id];
+      if (hold) {
+        var was = this._visualEl && this._visualEl.querySelector('[data-leaf-hold="' + id + '"]');
+        delete this._holds[id];
+        delete this._badgeItems[id];
+        this._holdRefresh();
+        var info = { status: status, start: start, replacement: replacement, el: was };
+        if (hold.onSettle) hold.onSettle(info);
+        if (cb) cb(info);
         return;
       }
+      if (this._marks && this._marks[id]) this._holdDropMark(id);
+      if (cb) cb({ status: status, start: start, replacement: replacement, el: null });
+    },
+
+    // Replaces a held or marked passage with `markdown`, as one undo step;
+    // `done(info)` after ({status: "applied" | "conflict" | "unknown" |
+    // "unsupported", start}). False for an id that is neither.
+    _holdReplace: function (id, markdown, done) {
+      if (typeof markdown !== "string") return false;
+      var held = this._holds && this._holds[id];
+      var marked = this._marks && this._marks[id];
+      if (!held && !marked) return false;
+      if (marked) this._holdUnmark(id, true);
+      if (typeof done === "function") this._replaceCbs[id] = done;
+      this._applyBookmark(id, markdown, 0);
+      return true;
+    },
+
+    // Lets a held passage go unchanged: {el} (the block it was on), or
+    // null when it is not held. `opts.error` goes to `onSettle`;
+    // `opts.silent` skips it; `opts.status` (default "discarded").
+    _holdRelease: function (id, opts) {
+      opts = opts || {};
+      var hold = this._holds && this._holds[id];
+      if (!hold) return null;
+      var was = this._visualEl && this._visualEl.querySelector('[data-leaf-hold="' + id + '"]');
+      delete this._holds[id];
+      delete this._badgeItems[id];
+      if (this._replaceCbs) delete this._replaceCbs[id];
+      if (this._bookmarks) delete this._bookmarks[id];
+      this._holdRefresh();
+      if (!opts.silent && hold.onSettle) {
+        hold.onSettle({
+          status: opts.status || "discarded",
+          start: -1,
+          replacement: null,
+          error: opts.error || null,
+          el: was
+        });
+      }
+      return { el: was };
+    },
+
+    // Marks the blocks `markdown` covers from `start` (an applied
+    // replacement): highlighted, with a bookmark of their own so it can be
+    // replaced again. The mark id, or null. `opts.onDrop()` when it goes
+    // away on its own (edited, removed).
+    _holdMark: function (start, markdown, opts) {
+      if (start < 0 || !this._visualEl || typeof markdown !== "string") return null;
+      var info = this._blockMarkdownRanges();
+      var end = start + Math.max(1, markdown.replace(/\s+$/, "").length);
+      var hit = info.ranges.filter(function (r) {
+        return r.start >= 0 && r.end > r.start && r.start < end && r.end > start;
+      });
+      if (!hit.length) return null;
+      var mark = this._registerBookmark(info.markdown, hit[0].start, hit[hit.length - 1].end);
+      mark.internal = true;
+      hit.forEach(function (r) { r.el.setAttribute("data-leaf-marked", mark.id); });
+      this._marks[mark.id] = { onDrop: opts && typeof opts.onDrop === "function" ? opts.onDrop : null };
+      this._holdDrawBadges();
+      return mark.id;
+    },
+
+    // Takes a mark (and its badge) away; `keepBookmark` for a replace.
+    _holdUnmark: function (id, keepBookmark) {
+      if (!this._marks || !this._marks[id]) return false;
+      delete this._marks[id];
+      delete this._badgeItems[id];
+      if (this._bookmarks && !keepBookmark) delete this._bookmarks[id];
+      var marks = this._visualEl.querySelectorAll('[data-leaf-marked="' + id + '"]');
+      for (var i = 0; i < marks.length; i++) marks[i].removeAttribute("data-leaf-marked");
+      this._holdDrawBadges();
+      return true;
+    },
+
+    _holdDropMark: function (id) {
+      var m = this._marks && this._marks[id];
+      if (!m) return;
+      this._holdUnmark(id);
+      if (m.onDrop) m.onDrop();
+    },
+
+    // A badge on a held or marked passage: `kind` (a class for its look:
+    // "working", "done", "note" or a plugin's own) and `items`, each
+    // {text} or {label, onClick}. Null `items` takes it away.
+    _holdBadge: function (id, kind, items) {
+      if (!items) {
+        delete this._badgeItems[id];
+      } else {
+        if (!(this._holds && this._holds[id]) && !(this._marks && this._marks[id])) return false;
+        this._badgeItems[id] = { kind: String(kind || "working"), items: items };
+      }
+      this._holdDrawBadges();
+      return true;
+    },
+
+    // A DOM event on the editor's element (bubbles; `cancelable` for a
+    // request). The page listens with addEventListener.
+    _emit: function (name, detail, cancelable) {
+      // The element's own window's constructor (an editor in an iframe).
+      var win = (this.el.ownerDocument && this.el.ownerDocument.defaultView) || window;
+      var Ctor = win.CustomEvent;
+      if (typeof Ctor !== "function") return null;
+      var ev = new Ctor(name, { bubbles: true, cancelable: !!cancelable, detail: detail });
+      this.el.dispatchEvent(ev);
+      return ev;
+    },
+
+    // The badges live on the page's body, placed by the viewport: inside
+    // the hook's element a LiveView patch of the editor's chrome removed
+    // them, and the writing surface itself is the document.
+    _holdLayer: function () {
+      if (this._holdLayerEl && this._holdLayerEl.parentNode) return this._holdLayerEl;
+      var layer = document.createElement("div");
+      layer.className = "leaf-hold-layer";
+      layer.setAttribute("data-leaf-hold-layer", this._editorId || "");
+      document.body.appendChild(layer);
+      this._holdLayerEl = layer;
+      return layer;
+    },
+
+    _holdBadgeAt: function (layer, el, kind) {
+      var badge = document.createElement("div");
+      badge.className = "leaf-hold-badge";
+      badge.setAttribute("data-kind", kind);
+      var view = this._visualEl.getBoundingClientRect();
+      var r = el.getBoundingClientRect();
+      var vw = window.innerWidth || document.documentElement.clientWidth || 0;
+      // Scrolled out of the editor: no badge until it is back.
+      if (r.bottom < view.top || r.top > view.bottom) badge.style.display = "none";
+      // In the room the block keeps free under its text (the stylesheet
+      // pads a marked block's bottom), so the badge never covers a word.
+      badge.style.top = Math.min(r.bottom, view.bottom) - 26 + "px";
+      badge.style.right = Math.max(0, vw - Math.min(r.right, view.right) + 6) + "px";
+      layer.appendChild(badge);
+      return badge;
+    },
+
+    _holdButton: function (badge, label, onClick) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.textContent = label;
+      b.addEventListener("mousedown", function (e) { e.preventDefault(); });
+      b.addEventListener("click", function (e) {
+        e.preventDefault();
+        onClick();
+      });
+      badge.appendChild(b);
+    },
+
+    // Every badge, on the bottom right of its passage's first block.
+    _holdDrawBadges: function () {
+      if (!this._visualEl || !this._badgeItems) return;
+      var ids = Object.keys(this._badgeItems);
+      if (!ids.length && !this._holdLayerEl) return;
+      var self = this;
       var root = this._visualEl;
-      var was = root && root.querySelector('[data-leaf-ai-lock="' + id + '"]');
+      var layer = this._holdLayer();
+      var notes = layer.querySelectorAll('.leaf-hold-badge[data-kind="note"]');
+      layer.textContent = "";
+      for (var n = 0; n < notes.length; n++) layer.appendChild(notes[n]);
+
+      // Marks edited since, or gone: the passage is the writer's text now.
+      Object.keys(this._marks || {}).forEach(function (id) {
+        var b = self._bookmarks && self._bookmarks[id];
+        if (!b || b.stale || !root.querySelector('[data-leaf-marked="' + id + '"]')) {
+          setTimeout(function () { self._holdDropMark(id); }, 0);
+        }
+      });
+
+      ids.forEach(function (id) {
+        var el = root.querySelector('[data-leaf-hold="' + id + '"], [data-leaf-marked="' + id + '"]');
+        if (!el) return;
+        var spec = self._badgeItems[id];
+        var badge = self._holdBadgeAt(layer, el, spec.kind);
+        (spec.items || []).forEach(function (item) {
+          if (!item) return;
+          if (typeof item.onClick === "function") {
+            self._holdButton(badge, String(item.label || ""), item.onClick);
+          } else if (item.text != null) {
+            var span = document.createElement("span");
+            span.textContent = String(item.text);
+            badge.appendChild(span);
+          }
+        });
+      });
+    },
+
+    // A message on a passage (its block, or the editor) for a few seconds.
+    _holdNote: function (el, text) {
+      var self = this;
+      if (!this._visualEl) return;
+      var layer = this._holdLayer();
+      if (!el || !el.isConnected) el = this._visualEl;
+      // The same room under the text as a marked block, while it shows.
+      if (el !== this._visualEl) el.setAttribute("data-leaf-noted", "");
+      var badge = this._holdBadgeAt(layer, el, "note");
+      badge.textContent = text;
+      if (this._holdNoteTimer) clearTimeout(this._holdNoteTimer);
+      this._holdNoteTimer = setTimeout(function () {
+        var all = layer.querySelectorAll('.leaf-hold-badge[data-kind="note"]');
+        for (var i = 0; i < all.length; i++) all[i].remove();
+        var held = self._visualEl && self._visualEl.querySelectorAll("[data-leaf-noted]");
+        for (var j = 0; held && j < held.length; j++) held[j].removeAttribute("data-leaf-noted");
+        self._holdNoteTimer = null;
+      }, 5000);
+    },
+
+    // =====================================================================
+    // Plugins: `LeafHooks.plugin(name, setup)`
+    // =====================================================================
+    //
+    // An editor runs the plugins its `plugins` attribute names (the root's
+    // `data-leaf-plugins`, a JSON object of each one's settings), whether
+    // the plugin's script loaded before or after the editor mounted.
+    // `setup(ctx)` gets {editor (the public handle), name, config(), push
+    // (event, payload) to the host LiveView} and may return {action(id,
+    // data, button) for its toolbar buttons, server(event, payload) for
+    // `Leaf.push_plugin/4`, destroy()}.
+
+    _pluginConfigs: function () {
+      var raw = this.el.getAttribute("data-leaf-plugins");
+      if (!raw) return {};
+      try {
+        var parsed = JSON.parse(raw);
+        return parsed && typeof parsed === "object" ? parsed : {};
+      } catch (_err) {
+        return {};
+      }
+    },
+
+    _setupPlugins: function () {
+      var self = this;
+      this._plugins = this._plugins || {};
+      this._pluginQueue = this._pluginQueue || {};
+      // The plugin buttons, delegated: they may be drawn after mount.
+      this._pluginButtonDown = function (e) {
+        var btn = e.target && e.target.closest && e.target.closest("[data-leaf-plugin-action]");
+        if (btn && self.el.contains(btn)) e.preventDefault();
+      };
+      this._pluginButtonClick = function (e) {
+        var btn = e.target && e.target.closest && e.target.closest("[data-leaf-plugin-action]");
+        if (!btn || !self.el.contains(btn)) return;
+        e.preventDefault();
+        var name = btn.getAttribute("data-leaf-plugin");
+        var handlers = self._plugins[name];
+        if (!handlers || typeof handlers.action !== "function") return;
+        var data = null;
+        var raw = btn.getAttribute("data-leaf-plugin-data");
+        if (raw) {
+          try { data = JSON.parse(raw); } catch (_err) { data = null; }
+        }
+        handlers.action(btn.getAttribute("data-leaf-plugin-action"), data, btn);
+      };
+      this.el.addEventListener("mousedown", this._pluginButtonDown);
+      this.el.addEventListener("click", this._pluginButtonClick);
+      var configs = this._pluginConfigs();
+      for (var name in configs) this._mountPlugin(name);
+    },
+
+    _mountPlugin: function (name) {
+      if (!this._plugins || this._plugins[name]) return;
+      var setup = leafPlugins[name];
+      var configs = this._pluginConfigs();
+      if (typeof setup !== "function" || !Object.prototype.hasOwnProperty.call(configs, name)) return;
+      var self = this;
+      var handlers = null;
+      try {
+        handlers = setup({
+          name: name,
+          editor: this._publicApi(),
+          config: function () { return self._pluginConfigs()[name] || {}; },
+          push: function (event, payload) {
+            self.pushEventTo(self.el, "plugin_event", {
+              plugin: name,
+              event: String(event),
+              payload: payload == null ? {} : payload
+            });
+          }
+        });
+      } catch (err) {
+        if (window.console) console.error("[Leaf] plugin " + name + " failed to start", err);
+      }
+      this._plugins[name] = handlers && typeof handlers === "object" ? handlers : {};
+      var queued = this._pluginQueue[name] || [];
+      delete this._pluginQueue[name];
+      for (var i = 0; i < queued.length; i++) this._pluginServer(name, queued[i].event, queued[i].payload);
+    },
+
+    _pluginServer: function (name, event, payload) {
+      var handlers = this._plugins && this._plugins[name];
+      if (!handlers) {
+        // The plugin's script has not run yet: kept for when it does.
+        var q = (this._pluginQueue[name] = this._pluginQueue[name] || []);
+        if (q.length < 50) q.push({ event: event, payload: payload });
+        return;
+      }
+      if (typeof handlers.server === "function") handlers.server(event, payload);
+    },
+
+    _teardownPlugins: function () {
+      if (this._pluginButtonClick) {
+        this.el.removeEventListener("mousedown", this._pluginButtonDown);
+        this.el.removeEventListener("click", this._pluginButtonClick);
+      }
+      for (var name in this._plugins || {}) {
+        var h = this._plugins[name];
+        if (h && typeof h.destroy === "function") {
+          try { h.destroy(); } catch (_err) { /* its own business */ }
+        }
+      }
+      this._plugins = {};
+      this._pluginQueue = {};
+    },
+
+    // =====================================================================
+    // AI writing helper (`ai_actions`): Leaf's own menu, on held passages
+    // =====================================================================
+    //
+    // An action holds the passage, asks the host (`ai_request`, or the page
+    // through `leaf:ai-request`) and waits; the host answers with
+    // apply_bookmark or discard_bookmark. The answer is marked, with Revert
+    // / Keep. (The `leaf_ai` package does the same as a plugin.)
+
+    _AI_TIMEOUT: 120000,
+
+    _setupAi: function () {
+      var self = this;
+      this._aiPending = {};
+      this._aiResults = {};
+      var v = this._visualEl;
+      if (!v || !this.el.querySelector("[data-leaf-ai-menu]")) return;
+      this._aiOn = true;
+
+      this.el.querySelectorAll("[data-leaf-ai-action]").forEach(function (btn) {
+        btn.addEventListener("mousedown", function (e) { e.preventDefault(); });
+        btn.addEventListener("click", function (e) {
+          e.preventDefault();
+          self._aiRun(btn.getAttribute("data-leaf-ai-action"));
+        });
+      });
+
+      this._aiShortcut = function (e) {
+        var key = e.key || "";
+        if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && key.toLowerCase() === "j") {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          var first = self.el.querySelector("[data-leaf-ai-action]");
+          if (first) self._aiRun(first.getAttribute("data-leaf-ai-action"));
+        }
+      };
+      v.addEventListener("keydown", this._aiShortcut, true);
+    },
+
+    _aiTeardown: function () {
+      var id;
+      for (id in this._aiPending || {}) clearTimeout(this._aiPending[id].timer);
+      for (id in this._aiResults || {}) clearTimeout(this._aiResults[id].timer);
+      this._aiPending = {};
+      this._aiResults = {};
+    },
+
+    _aiRun: function (action) {
+      if (!this._aiOn || !action || this._readonly) return null;
+      if (!this._aiActionList().some(function (a) { return a.id === action; })) return null;
+      var self = this;
+      var id = null;
+      var held = this._hold({
+        onSettle: function (info) {
+          self._aiSettled(id, info.status, info.start, info.replacement, info.error, info.el);
+        }
+      });
+      if (!held) return null;
+      id = held.id;
+      this._aiPending[id] = {
+        action: action,
+        original: held.markdown,
+        timer: setTimeout(function () {
+          self._aiDrop(id, tr("No answer came back."), "timeout");
+        }, this._AI_TIMEOUT)
+      };
+      this._holdBadge(id, "working", [
+        { text: tr("Working…") },
+        { label: tr("Cancel"), onClick: function () { self._aiDrop(id, null); } }
+      ]);
+
+      var context = { before: held.before, after: held.after };
+      // A page may answer in the browser: `preventDefault()` on this event
+      // keeps the request from the server; the page then calls
+      // `LeafHooks.editor(id).ai.answer / .fail`.
+      var ev = this._emit("leaf:ai-request", {
+        editorId: this._editorId,
+        action: action,
+        bookmark: id,
+        markdown: held.markdown,
+        context: context
+      }, true);
+      if (ev && ev.defaultPrevented) {
+        this._aiPending[id].local = true;
+      } else {
+        this.pushEventTo(this.el, "ai_request", {
+          action: action,
+          bookmark: id,
+          markdown: held.markdown,
+          before: context.before,
+          after: context.after
+        });
+      }
+      return id;
+    },
+
+    // A held passage settled: applied (marked, with Revert / Keep), or not
+    // (unlocked, with a note when there is one to give).
+    _aiSettled: function (id, status, start, replacement, error, was) {
+      var pending = this._aiPending && this._aiPending[id];
+      if (!pending) return;
       clearTimeout(pending.timer);
       delete this._aiPending[id];
       var detail = { editorId: this._editorId, bookmark: id, action: pending.action, status: status };
       if (error) detail.error = error;
       if (status === "applied") {
-        this._aiRefreshLocks();
         detail.result = this._aiMarkResult(start, replacement || "", pending.original);
-        this._aiEmit("leaf:ai-settled", detail);
+        this._emit("leaf:ai-settled", detail);
         return;
       }
-      this._aiRefreshLocks();
       var note = error ||
         (status === "conflict" ? tr("The text changed, so the answer was not applied.") : null);
-      if (note && was) this._aiNote(was, note);
-      this._aiEmit("leaf:ai-settled", detail);
+      if (note && was) this._holdNote(was, note);
+      this._emit("leaf:ai-settled", detail);
     },
 
     // Cancelled (`reason` "cancelled": the writer, or the page through the
@@ -19918,14 +20351,12 @@
     _aiDrop: function (id, note, reason) {
       var pending = this._aiPending && this._aiPending[id];
       if (!pending) return false;
-      var was = this._visualEl.querySelector('[data-leaf-ai-lock="' + id + '"]');
       clearTimeout(pending.timer);
       delete this._aiPending[id];
-      if (this._bookmarks) delete this._bookmarks[id];
+      var released = this._holdRelease(id, { silent: true });
       if (!pending.local) this.pushEventTo(this.el, "ai_cancel", { bookmark: id });
-      this._aiRefreshLocks();
-      if (note && was) this._aiNote(was, note);
-      this._aiEmit("leaf:ai-settled", {
+      if (note && released && released.el) this._holdNote(released.el, note);
+      this._emit("leaf:ai-settled", {
         editorId: this._editorId,
         bookmark: id,
         action: pending.action,
@@ -19934,26 +20365,22 @@
       return true;
     },
 
-    // The blocks an applied answer became: highlighted, with a bookmark of
-    // their own for Revert (the passage as it was before).
+    // The blocks an applied answer became: marked, with Revert / Keep.
     _aiMarkResult: function (start, replacement, original) {
-      if (start < 0) return null;
-      var info = this._blockMarkdownRanges();
-      var end = start + Math.max(1, replacement.replace(/\s+$/, "").length);
-      var hit = info.ranges.filter(function (r) {
-        return r.start >= 0 && r.end > r.start && r.start < end && r.end > start;
-      });
-      if (!hit.length) return null;
-      var mark = this._registerBookmark(info.markdown, hit[0].start, hit[hit.length - 1].end);
-      mark.internal = true;
       var self = this;
-      hit.forEach(function (r) { r.el.setAttribute("data-leaf-ai-done", mark.id); });
-      this._aiResults[mark.id] = {
+      var id = this._holdMark(start, replacement, {
+        onDrop: function () { self._aiForget(id); }
+      });
+      if (!id) return null;
+      this._aiResults[id] = {
         original: original,
-        timer: setTimeout(function () { self._aiForget(mark.id); }, 60000)
+        timer: setTimeout(function () { self._aiForget(id); }, 60000)
       };
-      this._aiDrawBadges();
-      return mark.id;
+      this._holdBadge(id, "done", [
+        { label: tr("Revert"), onClick: function () { self._aiRevert(id); } },
+        { label: tr("Keep"), onClick: function () { self._aiKeep(id); } }
+      ]);
+      return id;
     },
 
     _aiForget: function (id) {
@@ -19961,41 +20388,24 @@
       if (!res) return;
       clearTimeout(res.timer);
       delete this._aiResults[id];
-      if (this._bookmarks && this._bookmarks[id] && !this._aiReverting) delete this._bookmarks[id];
-      var marks = this._visualEl.querySelectorAll('[data-leaf-ai-done="' + id + '"]');
-      for (var i = 0; i < marks.length; i++) marks[i].removeAttribute("data-leaf-ai-done");
-      this._aiDrawBadges();
+      this._holdUnmark(id);
     },
 
     _aiKeep: function (id) {
       if (!this._aiResults || !this._aiResults[id]) return false;
       this._aiForget(id);
-      this._aiEmit("leaf:ai-kept", { editorId: this._editorId, result: id });
+      this._emit("leaf:ai-kept", { editorId: this._editorId, result: id });
       return true;
     },
 
     _aiRevert: function (id) {
       var res = this._aiResults && this._aiResults[id];
       if (!res) return false;
-      var original = res.original;
-      this._aiReverting = true;
-      this._aiForget(id);
-      this._aiReverting = false;
-      this._applyBookmark(id, original, 0);
-      this._aiEmit("leaf:ai-reverted", { editorId: this._editorId, result: id, markdown: original });
+      clearTimeout(res.timer);
+      delete this._aiResults[id];
+      this._holdReplace(id, res.original);
+      this._emit("leaf:ai-reverted", { editorId: this._editorId, result: id, markdown: res.original });
       return true;
-    },
-
-    // A DOM event on the editor's element (bubbles; `cancelable` for the
-    // request). The page listens with addEventListener.
-    _aiEmit: function (name, detail, cancelable) {
-      // The element's own window's constructor (an editor in an iframe).
-      var win = (this.el.ownerDocument && this.el.ownerDocument.defaultView) || window;
-      var Ctor = win.CustomEvent;
-      if (typeof Ctor !== "function") return null;
-      var ev = new Ctor(name, { bubbles: true, cancelable: !!cancelable, detail: detail });
-      this.el.dispatchEvent(ev);
-      return ev;
     },
 
     // The editor's actions, from its menu: [{id, label}].
@@ -20020,6 +20430,54 @@
         id: this._editorId,
         el: this.el,
         markdown: function () { return self._currentMarkdown(); },
+        // The writing surface (visual / hybrid), or null.
+        surface: function () { return self._visualEl || null; },
+        readonly: function () { return !!self._readonly; },
+        // Holds the writer's passage (the caret's paragraph, the selected
+        // blocks, or the ones last written in): {id, markdown, before,
+        // after}, or null. `opts`: onSettle(info), moveOn (default true).
+        hold: function (opts) {
+          opts = opts || {};
+          return self._hold({
+            internal: true,
+            moveOn: opts.moveOn !== false,
+            onSettle: opts.onSettle
+          });
+        },
+        // The ids of the passages held now.
+        held: function () { return Object.keys(self._holds || {}); },
+        // A held or marked passage replaced with markdown (one undo step);
+        // done({status, start}) after. False for an unknown id.
+        replace: function (id, markdown, done) { return self._holdReplace(id, markdown, done); },
+        // A held passage let go unchanged, with `message` under it.
+        release: function (id, message) {
+          var msg = typeof message === "string" && message ? message : null;
+          var r = self._holdRelease(id, { error: msg });
+          if (r && msg) self._holdNote(r.el, msg);
+          return !!r;
+        },
+        // Marks the passage `markdown` became at `start` (from replace's
+        // done): the mark id, or null. opts.onDrop() when it goes away on
+        // its own (edited).
+        mark: function (start, markdown, opts) { return self._holdMark(start, markdown, opts); },
+        unmark: function (id) { return self._holdUnmark(id); },
+        // A badge under a held or marked passage: kind, and items of
+        // {text} or {label, onClick}; null items take it away.
+        badge: function (id, kind, items) { return self._holdBadge(id, kind, items); },
+        // A message for a few seconds, under a held / marked passage (its
+        // id), a block of the surface (an element, e.g. onSettle's `el`)
+        // or the editor (null).
+        note: function (target, text) {
+          var el = null;
+          if (target && target.nodeType === 1) {
+            el = self._visualEl && self._visualEl.contains(target) ? target : null;
+          } else if (target && self._visualEl) {
+            el = self._visualEl.querySelector(
+              '[data-leaf-hold="' + target + '"], [data-leaf-marked="' + target + '"]'
+            );
+          }
+          self._holdNote(el, String(text || ""));
+        },
         ai: {
           // [{id, label}]: the editor's ai_actions.
           actions: function () { return self._aiOn ? self._aiActionList() : []; },
@@ -20036,8 +20494,7 @@
           // Unlocks a waiting passage unchanged, with `message` under it.
           fail: function (bookmark, message) {
             if (!self._aiPending || !self._aiPending[bookmark]) return false;
-            self._aiSettled(bookmark, "discarded", -1, null, typeof message === "string" ? message : null);
-            if (self._bookmarks) delete self._bookmarks[bookmark];
+            self._holdRelease(bookmark, { error: typeof message === "string" ? message : null });
             return true;
           },
           // Cancels a waiting passage, as its Cancel button does.
@@ -20055,102 +20512,6 @@
         }
       };
       return this._publicApiObj;
-    },
-
-    // The badges live on the page's body, placed by the viewport: inside
-    // the hook's element a LiveView patch of the editor's chrome removed
-    // them, and the writing surface itself is the document.
-    _aiLayer: function () {
-      if (this._aiLayerEl && this._aiLayerEl.parentNode) return this._aiLayerEl;
-      var layer = document.createElement("div");
-      layer.className = "leaf-ai-layer";
-      layer.setAttribute("data-leaf-ai-layer", this._editorId || "");
-      document.body.appendChild(layer);
-      this._aiLayerEl = layer;
-      return layer;
-    },
-
-    _aiBadgeAt: function (layer, el, kind) {
-      var badge = document.createElement("div");
-      badge.className = "leaf-ai-badge";
-      badge.setAttribute("data-kind", kind);
-      var view = this._visualEl.getBoundingClientRect();
-      var r = el.getBoundingClientRect();
-      var vw = window.innerWidth || document.documentElement.clientWidth || 0;
-      // Scrolled out of the editor: no badge until it is back.
-      if (r.bottom < view.top || r.top > view.bottom) badge.style.display = "none";
-      // In the room the block keeps free under its text (the stylesheet
-      // pads a marked block's bottom), so the badge never covers a word.
-      badge.style.top = Math.min(r.bottom, view.bottom) - 26 + "px";
-      badge.style.right = Math.max(0, vw - Math.min(r.right, view.right) + 6) + "px";
-      layer.appendChild(badge);
-      return badge;
-    },
-
-    _aiButton: function (badge, label, onClick) {
-      var b = document.createElement("button");
-      b.type = "button";
-      b.textContent = label;
-      b.addEventListener("mousedown", function (e) { e.preventDefault(); });
-      b.addEventListener("click", function (e) {
-        e.preventDefault();
-        onClick();
-      });
-      badge.appendChild(b);
-    },
-
-    // One badge per waiting passage (Working… · Cancel) and per answer
-    // (Revert · Keep), on the top right of its first block.
-    _aiDrawBadges: function () {
-      if (!this._aiOn || !this._visualEl) return;
-      var self = this;
-      var root = this._visualEl;
-      var layer = this._aiLayer();
-      var notes = layer.querySelectorAll('.leaf-ai-badge[data-kind="note"]');
-      layer.textContent = "";
-      for (var n = 0; n < notes.length; n++) layer.appendChild(notes[n]);
-
-      Object.keys(this._aiPending || {}).forEach(function (id) {
-        var el = root.querySelector('[data-leaf-ai-lock="' + id + '"]');
-        if (!el) return;
-        var badge = self._aiBadgeAt(layer, el, "working");
-        var label = document.createElement("span");
-        label.textContent = tr("Working…");
-        badge.appendChild(label);
-        self._aiButton(badge, tr("Cancel"), function () { self._aiDrop(id, null); });
-      });
-
-      Object.keys(this._aiResults || {}).forEach(function (id) {
-        var b = self._bookmarks && self._bookmarks[id];
-        var el = root.querySelector('[data-leaf-ai-done="' + id + '"]');
-        // Edited since, or gone: the answer is the writer's text now.
-        if (!b || b.stale || !el) {
-          setTimeout(function () { self._aiForget(id); }, 0);
-          return;
-        }
-        var badge = self._aiBadgeAt(layer, el, "done");
-        self._aiButton(badge, tr("Revert"), function () { self._aiRevert(id); });
-        self._aiButton(badge, tr("Keep"), function () { self._aiKeep(id); });
-      });
-    },
-
-    // A message on a passage for a few seconds.
-    _aiNote: function (el, text) {
-      var self = this;
-      var layer = this._aiLayer();
-      if (!el.isConnected) el = this._visualEl;
-      // The same room under the text as a marked block, while it shows.
-      if (el !== this._visualEl) el.setAttribute("data-leaf-ai-note", "");
-      var badge = this._aiBadgeAt(layer, el, "note");
-      badge.textContent = text;
-      if (this._aiNoteTimer) clearTimeout(this._aiNoteTimer);
-      this._aiNoteTimer = setTimeout(function () {
-        var all = layer.querySelectorAll('.leaf-ai-badge[data-kind="note"]');
-        for (var i = 0; i < all.length; i++) all[i].remove();
-        var held = self._visualEl && self._visualEl.querySelectorAll("[data-leaf-ai-note]");
-        for (var j = 0; held && j < held.length; j++) held[j].removeAttribute("data-leaf-ai-note");
-        self._aiNoteTimer = null;
-      }, 5000);
     },
 
     // A collapsed caret as its top-level block (by position) and the text
@@ -20552,7 +20913,7 @@
       } else {
         this._debouncedPushVisualChange();
         // An undo can bring back a document from before a lock, or after one.
-        this._aiRefreshLocks();
+        this._holdRefresh();
       }
 
       if (this._updateCounts) this._updateCounts();
@@ -31861,8 +32222,12 @@
           break;
 
         case "discard_bookmark":
-          this._aiSettled(payload.bookmark, "discarded", -1, null, payload.error);
+          this._holdRelease(payload.bookmark, { error: payload.error || null });
           if (this._bookmarks) delete this._bookmarks[payload.bookmark];
+          break;
+
+        case "plugin":
+          this._pluginServer(String(payload.plugin), payload.event, payload.payload);
           break;
 
         case "set_mode":
