@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.18.1 — 2026-12-29
+
+### Fixed
+
+- **Another record opened under the same editor `id` kept the old
+  document.** A page that patches to another record (or shows a record's
+  fields in several editors beside a list) passes the new text as
+  `content`. The server took it, but the browser part of the editor was
+  never told: it went on showing the old document, and the next keystroke
+  sent that back as the content, so saving wrote the old record's text into
+  the new one. A changed `content` now replaces the document as
+  `action: :set_content` does. The editor's own text handed back changes
+  nothing: an echo of `{:leaf_changed, …}` (`content={@body}`), or a text
+  it held since its document was last replaced, such as a save reloaded
+  while the writer typed on (that one used to set the server's copy back
+  to the older text).
+- **A toolbar button pressed after the focus went elsewhere** (the page,
+  or another editor on the same page) formatted the start of the document:
+  Italic on a selected word wrote a stray `**` before the first line, Bold
+  `****`. It now acts on what the editor had selected, or where its caret
+  was, when it lost focus.
+
+### Documentation
+
+- **Several editors on one page** (README): what the page has to do (an `id`
+  of its own for each, telling the messages apart by `editor_id`) and that a
+  new `content` opens another record.
+
 ## 0.18.0 — 2026-12-28
 
 ### Added

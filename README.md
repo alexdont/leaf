@@ -52,7 +52,7 @@ If you prefer not to use the `deps/` import path (e.g., non-standard project str
 ```javascript
 // Load Leaf from CDN
 const script = document.createElement("script");
-script.src = "https://cdn.jsdelivr.net/gh/alexdont/leaf@v0.18.0/priv/static/assets/leaf.js";
+script.src = "https://cdn.jsdelivr.net/gh/alexdont/leaf@v0.18.1/priv/static/assets/leaf.js";
 script.onload = () => {
   // Leaf is now available at window.LeafHooks
 };
@@ -749,6 +749,35 @@ def update(assigns, socket), do: {:ok, assign(socket, assigns)}
 The messages are the same ones, unchanged. Commands still go to the editor with
 `send_update(Leaf, id: …, action: …)`. Live editing (`Leaf.Collab.join/2`) runs in a
 LiveView and is not available to an editor that notifies a component.
+
+### Several editors on one page
+
+As many editors as you like can share a page: side by side, in a loop, inside
+LiveComponents or child LiveViews, in a modal, or added and removed later. Each
+keeps its own document, toolbar, menus, undo history and selection. Two things
+are the page's to get right:
+
+- **Every editor needs its own `id`**, and it must stay the same while the editor
+  is on the page: the browser part of the editor is found by it.
+- **Tell the editors apart by `editor_id`.** Every message carries the `id` of the
+  editor it came from, and they all arrive in the same `handle_info/2` (or the same
+  component's `update/2`). A clause that ignores it writes one editor's text into
+  the other's field:
+
+```elixir
+def handle_info({:leaf_changed, %{editor_id: "post-title", markdown: md}}, socket),
+  do: {:noreply, assign(socket, :title, md)}
+
+def handle_info({:leaf_changed, %{editor_id: "post-body", markdown: md}}, socket),
+  do: {:noreply, assign(socket, :body, md)}
+```
+
+Commands go to one editor too: `send_update(Leaf, id: "post-body", action: …)`.
+
+**Opening another record** under the same `id` (a patch to `?post=2`) needs nothing
+more than passing its text as `content`: a value the editor does not hold
+replaces the document, as `action: :set_content` does. Handing the editor's own
+text back (`content={@body}`, kept from `{:leaf_changed, …}`) changes nothing.
 
 ### Flushing (save before navigate)
 

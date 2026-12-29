@@ -128,3 +128,26 @@ test("a selection already in the editor is left alone", { skip: dom.skip }, () =
   assert.deepEqual(seen.map((c) => [c.cmd, c.text]), [["bold", "Hello"]]);
   ed.cleanup();
 });
+
+test("two editors on one page: each button restores its own editor's selection", { skip: dom.skip }, () => {
+  const a = setup("<p>Alpha text</p>");
+  const b = setup("<p>Bravo words</p>");
+  const aText = a.ed._visualEl.querySelector("p").firstChild;
+  const bText = b.ed._visualEl.querySelector("p").firstChild;
+
+  // A word selected in each editor in turn, the focus going on each time.
+  select(aText, 0, 5);
+  blurTo(a.ed, a.outside);
+  select(bText, 6, 11);
+  blurTo(b.ed, b.outside);
+
+  const inB = press(b.ed, "bold");
+  assert.deepEqual(inB.map((c) => [c.cmd, c.text, c.inside]), [["bold", "words", true]]);
+
+  blurTo(b.ed, b.outside);
+  const inA = press(a.ed, "italic");
+  assert.deepEqual(inA.map((c) => [c.cmd, c.text, c.inside]), [["italic", "Alpha", true]]);
+
+  a.ed.cleanup();
+  b.ed.cleanup();
+});
