@@ -285,3 +285,82 @@ test("note goes under a held passage, a block of the surface, or the editor", { 
   assert.equal(notes[notes.length - 1].textContent, "Not mine.");
   e.cleanup();
 });
+
+// A plugin named on the editor whose script never ran.
+async function warnings(run) {
+  const seen = [];
+  const consoles = [...new Set([console, window.console])];
+  const saved = consoles.map((c) => c.warn);
+  consoles.forEach((c) => { c.warn = (msg) => seen.push(String(msg)); });
+  try { return await run(seen); } finally { consoles.forEach((c, i) => { c.warn = saved[i]; }); }
+}
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+// jsdom's document never finishes loading here: the page's load event, by hand.
+const pageLoaded = () => window.dispatchEvent(new window.Event("load"));
+
+test("a plugin whose script never registered is named in the console, once", { skip }, async () => {
+  const name = uniqueName();
+  await warnings(async (seen) => {
+    const a = dom.editor("<p>x</p>", "visual");
+    a._pluginGraceMs = 5;
+    const wrapA = document.createElement("div");
+    wrapA.id = "ed-a";
+    wrapA.setAttribute("data-leaf-plugins", JSON.stringify({ [name]: {} }));
+    document.body.appendChild(wrapA);
+    a.el = wrapA;
+    a._setupPlugins();
+    const b = dom.editor("<p>y</p>", "visual");
+    b._pluginGraceMs = 5;
+    const wrapB = wrapA.cloneNode(false);
+    wrapB.id = "ed-b";
+    document.body.appendChild(wrapB);
+    b.el = wrapB;
+    b._setupPlugins();
+    pageLoaded();
+    await wait(30);
+    const mine = seen.filter((m) => m.includes(name));
+    assert.equal(mine.length, 1, "warned once for the name, not per editor");
+    assert.match(mine[0], /#ed-a runs the plugin/);
+    a._teardownPlugins(); b._teardownPlugins(); a.cleanup(); b.cleanup();
+    wrapA.remove(); wrapB.remove();
+  });
+});
+
+test("a plugin registered after the editor mounted is not warned about", { skip }, async () => {
+  const name = uniqueName();
+  await warnings(async (seen) => {
+    const e = dom.editor("<p>x</p>", "visual");
+    e._pluginGraceMs = 20;
+    const wrap = document.createElement("div");
+    wrap.id = "ed-late";
+    wrap.setAttribute("data-leaf-plugins", JSON.stringify({ [name]: {} }));
+    document.body.appendChild(wrap);
+    e.el = wrap;
+    e._setupPlugins();
+    pageLoaded();
+    window.LeafHooks.plugin(name, () => ({}));
+    await wait(50);
+    assert.equal(seen.filter((m) => m.includes(name)).length, 0);
+    e._teardownPlugins(); e.cleanup(); wrap.remove();
+  });
+});
+
+test("an editor removed before the check says nothing", { skip }, async () => {
+  const name = uniqueName();
+  await warnings(async (seen) => {
+    const e = dom.editor("<p>x</p>", "visual");
+    e._pluginGraceMs = 10;
+    const wrap = document.createElement("div");
+    wrap.setAttribute("data-leaf-plugins", JSON.stringify({ [name]: {} }));
+    document.body.appendChild(wrap);
+    e.el = wrap;
+    e._setupPlugins();
+    pageLoaded();
+    e._teardownPlugins();
+    wrap.remove();
+    await wait(40);
+    assert.equal(seen.filter((m) => m.includes(name)).length, 0);
+    e.cleanup();
+  });
+});

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.18.2 — 2026-12-29
+
+### Added
+
+- **A plugin whose script never loaded is named in the console.** An
+  editor whose `plugins` attribute names a plugin that no script
+  registered (`LeafHooks.plugin`) used to show its buttons doing nothing,
+  with no word why. A few seconds after the page has loaded, Leaf now
+  warns in the browser console, once per plugin name, with the editor's
+  id. A plugin registered later than Leaf, as usual, is not warned about.
+
 ## 0.18.1 — 2026-12-29
 
 ### Fixed

@@ -58,7 +58,7 @@
   // its own asset pipeline gets a copy that silently stays behind after
   // `mix deps.update leaf`, and a stale bundle looks exactly like a
   // current one until something it doesn't implement quietly no-ops.
-  window.LeafHooks.version = "0.18.1";
+  window.LeafHooks.version = "0.18.2";
 
   // The editors on the page by their `id`, for `LeafHooks.editor(id)`.
   var leafEditors = {};
@@ -66,6 +66,8 @@
   // Plugins by name (`LeafHooks.plugin`): each editor whose `plugins`
   // attribute names one runs it (see `_setupPlugins`).
   var leafPlugins = {};
+  // Names already warned about as never registered (`_watchMissingPlugins`).
+  var leafWarnedPlugins = {};
   window.LeafHooks.plugin = function (name, setup) {
     if (typeof name !== "string" || !name || typeof setup !== "function") return false;
     leafPlugins[name] = setup;
@@ -20521,6 +20523,40 @@
       this.el.addEventListener("click", this._pluginButtonClick);
       var configs = this._pluginConfigs();
       for (var name in configs) this._mountPlugin(name);
+      this._watchMissingPlugins();
+    },
+
+    // A plugin the editor names whose script never registered it: said
+    // once per name in the console, a while after the page has loaded
+    // (a plugin script may well come after Leaf's, so not at mount).
+    _watchMissingPlugins: function () {
+      var self = this;
+      var check = function () {
+        self._pluginWarnTimer = null;
+        if (!self.el || !self.el.isConnected) return;
+        var configs = self._pluginConfigs();
+        for (var name in configs) {
+          if (leafPlugins[name] || leafWarnedPlugins[name]) continue;
+          leafWarnedPlugins[name] = true;
+          if (window.console) {
+            console.warn(
+              "[Leaf] the editor #" + self.el.id + " runs the plugin \"" + name +
+              "\", but its script never registered it, so its buttons do nothing. " +
+              "Load the plugin's script on the page (an import in app.js)."
+            );
+          }
+        }
+      };
+      var later = function () {
+        self._pluginWarnLoad = null;
+        self._pluginWarnTimer = setTimeout(check, self._pluginGraceMs == null ? 3000 : self._pluginGraceMs);
+      };
+      if (document.readyState === "complete") {
+        later();
+      } else {
+        this._pluginWarnLoad = later;
+        window.addEventListener("load", later, { once: true });
+      }
     },
 
     _mountPlugin: function (name) {
@@ -20564,6 +20600,9 @@
     },
 
     _teardownPlugins: function () {
+      if (this._pluginWarnTimer) clearTimeout(this._pluginWarnTimer);
+      if (this._pluginWarnLoad) window.removeEventListener("load", this._pluginWarnLoad);
+      this._pluginWarnTimer = this._pluginWarnLoad = null;
       if (this._pluginButtonClick) {
         this.el.removeEventListener("mousedown", this._pluginButtonDown);
         this.el.removeEventListener("click", this._pluginButtonClick);

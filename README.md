@@ -52,7 +52,7 @@ If you prefer not to use the `deps/` import path (e.g., non-standard project str
 ```javascript
 // Load Leaf from CDN
 const script = document.createElement("script");
-script.src = "https://cdn.jsdelivr.net/gh/alexdont/leaf@v0.18.1/priv/static/assets/leaf.js";
+script.src = "https://cdn.jsdelivr.net/gh/alexdont/leaf@v0.18.2/priv/static/assets/leaf.js";
 script.onload = () => {
   // Leaf is now available at window.LeafHooks
 };
@@ -562,7 +562,10 @@ window.LeafHooks.plugin("counter", function (ctx) {
 ```
 
 An editor runs the plugins its `plugins` attribute names, with each one's
-settings; a `toolbar_extra` button with `plugin:` goes to it:
+settings; a `toolbar_extra` button with `plugin:` goes to it. A plugin
+named there whose script never registered it is named in the browser
+console (once, a few seconds after the page loads), since its buttons do
+nothing:
 
 ```heex
 <.live_component module={Leaf} id="notes"
