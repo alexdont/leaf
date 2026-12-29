@@ -9361,7 +9361,20 @@
         if (!self._visualEl || !self._visualEl.contains(e.target)) return;
         var sel = window.getSelection();
         if (sel.rangeCount && self._visualEl.contains(sel.anchorNode)) {
-          self._lastVisualRange = sel.getRangeAt(0).cloneRange();
+          var range = sel.getRangeAt(0);
+          self._lastVisualRange = range.cloneRange();
+          // Also where it was in the visible text, for when the block is
+          // re-rendered meanwhile (Hybrid redraws the line it leaves) and
+          // the cloned range's nodes are gone.
+          var at = null;
+          try {
+            at = {
+              node: range.startContainer,
+              s: self._visibleOffset(range.startContainer, range.startOffset),
+              e: self._visibleOffset(range.endContainer, range.endOffset)
+            };
+          } catch (_e) { at = null; }
+          self._lastVisualAt = at;
         }
       });
       this._listenDocument("focusin", function (e) {
@@ -9373,6 +9386,25 @@
       if (!node) return false;
       if (this._visualEl && this._visualEl.contains(node)) return true;
       return node === this._getMarkdownTextarea() || node === this._getHtmlTextarea();
+    },
+
+    // Put back the selection the visual surface had when it lost focus: the
+    // range itself while its nodes are still the ones it was taken in (a
+    // range whose nodes are removed is moved to their parent, still "in the
+    // editor" and in the wrong place), else the same visible-text offsets.
+    _restoreBlurredSelection: function () {
+      var root = this._visualEl;
+      var saved = this._lastVisualRange;
+      var at = this._lastVisualAt;
+      if (!root || !saved) return;
+      if (at && saved.startContainer === at.node && at.node.isConnected &&
+          root.contains(saved.startContainer) && root.contains(saved.endContainer)) {
+        var sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(saved);
+        return;
+      }
+      if (at && typeof at.s === "number") this._restoreVisualCaret(at.s, at.e);
     },
 
     _currentVisualRange: function () {
@@ -21495,7 +21527,13 @@
       }
 
       if (!this._visualEl) return;
+      // A button pressed after the focus went elsewhere (the page, another
+      // editor) acts where this editor's caret was, not where focusing it
+      // leaves the caret: the very start of the document.
+      var selNow = window.getSelection();
+      var hadCaret = selNow.rangeCount && this._visualEl.contains(selNow.anchorNode);
       this._visualEl.focus({ preventScroll: true });
+      if (!hadCaret) this._restoreBlurredSelection();
 
       // Snapshot existing formatting wrappers before the action so we can
       // diff against the post-action set to find the newly inserted one.
