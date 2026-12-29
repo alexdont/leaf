@@ -675,7 +675,18 @@ defmodule Leaf do
   All attributes are passed through to the underlying LiveComponent.
   """
   attr(:id, :string, required: true)
-  attr(:content, :string, default: "")
+
+  attr(:content, :string,
+    default: "",
+    doc: """
+    The document the editor starts from. A different value passed later (another
+    record opened under the same `id`) replaces the document, as
+    `action: :set_content` does; the editor's own text handed back
+    (`content={@body}` kept from `{:leaf_changed, …}`, or a save reloaded while
+    the writer typed on) changes nothing.
+    """
+  )
+
   attr(:mode, :atom, default: :hybrid, values: [:visual, :hybrid, :markdown, :html])
 
   attr(:html_mode, :boolean,
@@ -1128,25 +1139,7 @@ defmodule Leaf do
   # accusing the writer of unsaved work they never did. `mark_saved: false`
   # opts out, for the rare case where the new content really is a draft.
   def update(%{action: :set_content, content: content} = assigns, socket) do
-    deny = Map.get(socket.assigns, :deny, [])
-    sanitized_markdown = sanitize_markdown(content, deny)
-
-    html =
-      sanitized_markdown
-      |> markdown_to_html(render_opts(socket))
-      |> sanitize_html(deny)
-
-    {:ok,
-     socket
-     |> assign(:content, sanitized_markdown)
-     |> assign(:visual_html, html)
-     |> assign_rendered(sanitized_markdown, html)
-     |> push_event("leaf-command:#{socket.assigns.id}", %{
-       action: "set_content",
-       content: sanitized_markdown,
-       html: html,
-       mark_saved: Map.get(assigns, :mark_saved, true) != false
-     })}
+    {:ok, replace_document(socket, content, Map.get(assigns, :mark_saved, true) != false)}
   end
 
   # Ask the editor for the text it is holding. Sent when its fingerprint does
@@ -1214,7 +1207,7 @@ defmodule Leaf do
 
     {:ok,
      socket
-     |> assign(:content, sanitized_markdown)
+     |> put_live_content(sanitized_markdown)
      |> assign(:visual_html, html)
      # Not `assign_rendered/3` for an ordinary edit: the editor applies it
      # itself from the event below, and what the template draws from is
@@ -1406,6 +1399,7 @@ defmodule Leaf do
 
   def update(assigns, socket) do
     {parent_mode, assigns} = Map.pop(assigns, :mode, :hybrid)
+    new_document = new_document(assigns, socket)
     assigns = keep_live_content(assigns, socket)
 
     socket =
@@ -1444,7 +1438,7 @@ defmodule Leaf do
       |> assign_new(:rendered_markdown, fn -> socket.assigns.content end)
       |> assign_new(:rendered_html, fn -> socket.assigns.visual_html end)
 
-    {:ok, socket}
+    {:ok, if(new_document, do: replace_document(socket, new_document, true), else: socket)}
   end
 
   # What the template draws the document from: the content as it was when
@@ -1467,13 +1461,80 @@ defmodule Leaf do
   # would make the next `{:leaf_changed, …}` report text the writer has long
   # since typed over. A changed value is a new document and is taken.
   defp keep_live_content(%{content: content} = assigns, socket) do
-    case socket.assigns do
-      %{host_content: ^content} -> Map.delete(assigns, :content)
-      _ -> Map.put(assigns, :host_content, content)
+    cond do
+      match?(%{host_content: ^content}, socket.assigns) -> Map.delete(assigns, :content)
+      echo?(content, socket) -> assigns |> Map.delete(:content) |> Map.put(:host_content, content)
+      true -> Map.put(assigns, :host_content, content)
     end
   end
 
   defp keep_live_content(assigns, _socket), do: assigns
+
+  # The document in the editor, the server's copies of it and the one the
+  # template draws from, all replaced; the browser is told in the same diff.
+  defp replace_document(socket, content, mark_saved?) do
+    deny = Map.get(socket.assigns, :deny, [])
+    sanitized_markdown = sanitize_markdown(content, deny)
+
+    html =
+      sanitized_markdown
+      |> markdown_to_html(render_opts(socket))
+      |> sanitize_html(deny)
+
+    # A new document: what the editor held before it is no echo any more
+    # (going back to the record opened a moment ago replaces again).
+    socket
+    |> assign(:content, sanitized_markdown)
+    |> assign(:recent_texts, [text_key(sanitized_markdown)])
+    |> assign(:visual_html, html)
+    |> assign_rendered(sanitized_markdown, html)
+    |> push_event("leaf-command:#{socket.assigns.id}", %{
+      action: "set_content",
+      content: sanitized_markdown,
+      html: html,
+      mark_saved: mark_saved?
+    })
+  end
+
+  # The parent passing a document the editor does not hold — another record
+  # opened under the same `id` — is a replacement, as with `set_content`.
+  # Storing it was not enough: the browser part of the editor is
+  # `phx-update="ignore"`, so it went on showing the old document and the
+  # next keystroke sent that back as the content. A value that is only the
+  # editor's own text handed back (`content={@body}` from `{:leaf_changed, …}`)
+  # is not one, or every echo would reset the editor under the writer.
+  # Nor is one the editor held a moment ago: a host that saves and reloads
+  # its record passes the text as it was at the save, while the writer has
+  # typed on since. Recognised by the recent texts' fingerprints.
+  defp new_document(%{content: content}, %{assigns: %{host_content: host}} = socket)
+       when is_binary(content) and content != host do
+    if echo?(content, socket), do: nil, else: content
+  end
+
+  defp new_document(_assigns, _socket), do: nil
+
+  # A text this editor held since its document was last replaced. Kept as the
+  # live content's own: taking it would set the server's copy back to text the
+  # browser no longer shows.
+  defp echo?(content, %{assigns: %{host_content: _} = current}),
+    do: text_key(content) in Map.get(current, :recent_texts, [])
+
+  defp echo?(_content, _socket), do: false
+
+  @recent_texts 32
+
+  # Every text the editor comes to hold goes through here, so a parent
+  # handing one back is known for an echo (`new_document/2`).
+  defp put_live_content(socket, text) do
+    recent = [text_key(text) | Map.get(socket.assigns, :recent_texts, [])]
+
+    socket
+    |> assign(:content, text)
+    |> assign(:recent_texts, Enum.take(Enum.uniq(recent), @recent_texts))
+  end
+
+  defp text_key(text) when is_binary(text), do: :erlang.phash2(String.trim(text))
+  defp text_key(_text), do: nil
 
   @doc false
   def strip_denied(markdown, deny) when is_binary(markdown) and is_list(deny),
@@ -3460,7 +3521,7 @@ defmodule Leaf do
 
     socket =
       socket
-      |> assign(:content, sanitized_markdown)
+      |> put_live_content(sanitized_markdown)
       |> assign(:visual_html, sanitized_html)
 
     # If a denied element was stripped from the HTML, push the clean version
@@ -3598,7 +3659,7 @@ defmodule Leaf do
        }}
     )
 
-    {:noreply, assign(socket, :content, sanitized_markdown)}
+    {:noreply, put_live_content(socket, sanitized_markdown)}
   end
 
   def handle_event("mode_changed", %{"mode" => mode} = params, socket)
@@ -3621,7 +3682,7 @@ defmodule Leaf do
        }}
     )
 
-    {:noreply, socket |> assign(:mode, mode_atom) |> assign(:content, content)}
+    {:noreply, socket |> assign(:mode, mode_atom) |> put_live_content(content)}
   end
 
   # Anything but one of the four modes is a client that is not ours.

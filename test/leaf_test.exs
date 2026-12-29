@@ -450,6 +450,73 @@ defmodule LeafTest do
       assert socket.assigns.content == "a new document"
     end
 
+    # Another record opened under the same `id` (a patch to `?doc=2`): the
+    # browser part is `phx-update="ignore"`, so unless it is told, it keeps
+    # the old document and sends it back with the next keystroke.
+    defp mounted(content) do
+      {:ok, socket} = Leaf.mount(%Socket{assigns: %{__changed__: %{}}})
+      {:ok, socket} = Leaf.update(%{id: "editor-1", content: content}, socket)
+      %{socket | private: Map.put(socket.private, :live_temp, %{})}
+    end
+
+    defp typed(socket, text) do
+      {:noreply, socket} =
+        Leaf.handle_event(
+          "content_changed",
+          %{"markdown" => text, "html" => "<p>#{text}</p>"},
+          socket
+        )
+
+      socket
+    end
+
+    defp pushed(socket), do: get_in(socket.private, [:live_temp, :push_events]) || []
+
+    test "mounting pushes nothing" do
+      assert pushed(mounted("doc 1")) == []
+    end
+
+    test "a new document from the parent reaches the browser" do
+      {:ok, socket} = Leaf.update(%{id: "editor-1", content: "doc 2"}, mounted("doc 1"))
+
+      assert [
+               [
+                 "leaf-command:editor-1",
+                 %{action: "set_content", content: "doc 2", mark_saved: true}
+               ]
+             ] =
+               pushed(socket)
+
+      assert socket.assigns.content == "doc 2"
+      assert socket.assigns.rendered_markdown == "doc 2"
+    end
+
+    test "the editor's own text handed back is not a new document" do
+      socket = "doc 1" |> mounted() |> typed("doc 1 and more")
+      {:ok, socket} = Leaf.update(%{id: "editor-1", content: "doc 1 and more"}, socket)
+
+      assert pushed(socket) == []
+      assert socket.assigns.content == "doc 1 and more"
+    end
+
+    test "nor is a text it held a moment ago (a save reloaded while the writer typed on)" do
+      socket = "doc 1" |> mounted() |> typed("saved") |> typed("saved, then typed on")
+      {:ok, socket} = Leaf.update(%{id: "editor-1", content: "saved"}, socket)
+
+      assert pushed(socket) == []
+      assert socket.assigns.content == "saved, then typed on"
+    end
+
+    test "going back to the record open a moment ago replaces again" do
+      socket = "doc 1" |> mounted() |> typed("doc 1 edited")
+      {:ok, socket} = Leaf.update(%{id: "editor-1", content: "doc 2"}, socket)
+      socket = %{socket | private: Map.put(socket.private, :live_temp, %{})}
+      {:ok, socket} = Leaf.update(%{id: "editor-1", content: "doc 1 edited"}, socket)
+
+      assert [["leaf-command:editor-1", %{action: "set_content", content: "doc 1 edited"}]] =
+               pushed(socket)
+    end
+
     test "the markup the hook reads at mount does not follow every edit" do
       {:ok, socket} = Leaf.mount(%Socket{assigns: %{__changed__: %{}}})
       {:ok, socket} = Leaf.update(%{id: "editor-1", content: "original"}, socket)
