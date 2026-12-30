@@ -679,11 +679,19 @@ defmodule Leaf do
   attr(:content, :string,
     default: "",
     doc: """
-    The document the editor starts from. A different value passed later (another
-    record opened under the same `id`) replaces the document, as
-    `action: :set_content` does; the editor's own text handed back
-    (`content={@body}` kept from `{:leaf_changed, …}`, or a save reloaded while
-    the writer typed on) changes nothing.
+    The document the editor starts from. A value passed later does not change
+    what the writer sees (the editor holds the text): to put another text in,
+    send `action: :set_content`, or change `document_key`.
+    """
+  )
+
+  attr(:document_key, :any,
+    default: nil,
+    doc: """
+    Which record the editor is showing, for a page that opens another one under
+    the same `id` (a patch to `?post=2`). When it changes, `content` replaces
+    the document, as `action: :set_content` does, saved baseline and undo
+    history included. Leave it out when the `id` already changes per record.
     """
   )
 
@@ -1459,7 +1467,10 @@ defmodule Leaf do
   # A parent that re-renders passes `content` again. Unchanged, it is the
   # document the editor started from, not the one it holds now — taking it
   # would make the next `{:leaf_changed, …}` report text the writer has long
-  # since typed over. A changed value is a new document and is taken.
+  # since typed over. A text the editor held a moment ago (a save reloaded
+  # while the writer typed on) is not taken either. Any other value is kept
+  # as the server's copy, but the browser is told only when `document_key`
+  # changes (`new_document/2`).
   defp keep_live_content(%{content: content} = assigns, socket) do
     cond do
       match?(%{host_content: ^content}, socket.assigns) -> Map.delete(assigns, :content)
@@ -1496,19 +1507,26 @@ defmodule Leaf do
     })
   end
 
-  # The parent passing a document the editor does not hold — another record
-  # opened under the same `id` — is a replacement, as with `set_content`.
-  # Storing it was not enough: the browser part of the editor is
-  # `phx-update="ignore"`, so it went on showing the old document and the
-  # next keystroke sent that back as the content. A value that is only the
-  # editor's own text handed back (`content={@body}` from `{:leaf_changed, …}`)
-  # is not one, or every echo would reset the editor under the writer.
-  # Nor is one the editor held a moment ago: a host that saves and reloads
-  # its record passes the text as it was at the save, while the writer has
-  # typed on since. Recognised by the recent texts' fingerprints.
-  defp new_document(%{content: content}, %{assigns: %{host_content: host}} = socket)
-       when is_binary(content) and content != host do
-    if echo?(content, socket), do: nil, else: content
+  # Another record opened under the same `id`, which the host says by
+  # changing `document_key`: its `content` replaces the document, as with
+  # `set_content`. Storing it was not enough: the browser part of the editor
+  # is `phx-update="ignore"`, so it went on showing the old document and the
+  # next keystroke sent that back as the content.
+  #
+  # Only the key decides. In 0.18.1 and 0.18.2 any changed `content` did,
+  # and hosts hand the text back in forms the editor never held: comments
+  # rewrites a mention token (and the document was replaced under the
+  # writer's caret); publishing assigns a restored text while sending its own
+  # `set_content` with `mark_saved: false` (and the replacement marked it
+  # saved first).
+  defp new_document(assigns, %{assigns: %{host_content: host} = current})
+       when is_map_key(assigns, :document_key) do
+    if Map.get(current, :document_key) != assigns.document_key do
+      case Map.get(assigns, :content, host) do
+        content when is_binary(content) -> content
+        _ -> nil
+      end
+    end
   end
 
   defp new_document(_assigns, _socket), do: nil
@@ -4187,6 +4205,11 @@ defmodule Leaf do
 
   # `avatar: %{url: "…"}` and/or `%{initials: "AK"}` (a bare string is a URL).
   # Only strings go to the client, which checks the URL before using it.
+  # Also `style`, CSS that places a cropped photo in the circle (phoenix_kit's
+  # `UserInfo.avatar_brief/2`), applied by the client one property at a time
+  # through the style API (so a CSP without `unsafe-inline` allows it), and
+  # `gradient`, the CSS classes of the initials' background (`from-… to-…`).
+  # Each is sent only when given, so other results keep their shape.
   defp normalize_suggestion_avatar(url) when is_binary(url) and url != "",
     do: %{url: url, initials: ""}
 
@@ -4195,10 +4218,40 @@ defmodule Leaf do
     initials = efetch(avatar, :initials)
     url = if is_binary(url), do: url, else: ""
     initials = if is_binary(initials), do: String.slice(initials, 0, 3), else: ""
-    if url == "" and initials == "", do: nil, else: %{url: url, initials: initials}
+
+    if url == "" and initials == "" do
+      nil
+    else
+      %{url: url, initials: initials}
+      |> put_present(:style, avatar_style(efetch(avatar, :style)))
+      |> put_present(:gradient, avatar_classes(efetch(avatar, :gradient)))
+    end
   end
 
   defp normalize_suggestion_avatar(_), do: nil
+
+  # No `url(…)` (nothing loaded through it), no markup or escapes; the client
+  # also applies only the properties that place a picture.
+  defp avatar_style(style) when is_binary(style) do
+    style = String.slice(style, 0, 500)
+    if style =~ ~r/url\s*\(|expression|@import|[<>\\]/i, do: "", else: style
+  end
+
+  defp avatar_style(_), do: ""
+
+  # Class names only (Tailwind's included: `from-sky-400`, `to-[#123]`).
+  defp avatar_classes(classes) when is_binary(classes) do
+    classes
+    |> String.split()
+    |> Enum.filter(&Regex.match?(~r/\A[A-Za-z0-9_:\/.\-\[\]#%]{1,60}\z/, &1))
+    |> Enum.take(8)
+    |> Enum.join(" ")
+  end
+
+  defp avatar_classes(_), do: ""
+
+  defp put_present(map, _key, ""), do: map
+  defp put_present(map, key, value), do: Map.put(map, key, value)
 
   # -- Helpers --
 

@@ -1,7 +1,7 @@
 defmodule Leaf.MixProject do
   use Mix.Project
 
-  @version "0.18.2"
+  @version "0.18.3"
   @source_url "https://github.com/alexdont/leaf"
 
   def project do

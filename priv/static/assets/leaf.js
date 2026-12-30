@@ -58,7 +58,7 @@
   // its own asset pipeline gets a copy that silently stays behind after
   // `mix deps.update leaf`, and a stale bundle looks exactly like a
   // current one until something it doesn't implement quietly no-ops.
-  window.LeafHooks.version = "0.18.2";
+  window.LeafHooks.version = "0.18.3";
 
   // The editors on the page by their `id`, for `LeafHooks.editor(id)`.
   var leafEditors = {};
@@ -68,6 +68,30 @@
   var leafPlugins = {};
   // Names already warned about as never registered (`_watchMissingPlugins`).
   var leafWarnedPlugins = {};
+
+  // A suggestion avatar's `style` (phoenix_kit's crop: `position:absolute;
+  // width:…%;left:…%;…`), set one property at a time through the style API,
+  // which a Content-Security-Policy allows where a style attribute is not.
+  // Only what places a picture; nothing that loads anything.
+  var LEAF_AVATAR_STYLE_PROPS = {
+    "position": 1, "max-width": 1, "max-height": 1, "width": 1, "height": 1,
+    "left": 1, "top": 1, "right": 1, "bottom": 1, "transform": 1,
+    "transform-origin": 1, "object-fit": 1, "object-position": 1,
+    "background": 1, "background-color": 1, "box-shadow": 1
+  };
+  function leafApplyAvatarStyle(el, style) {
+    if (typeof style !== "string" || !style) return;
+    var parts = style.slice(0, 500).split(";");
+    for (var i = 0; i < parts.length; i++) {
+      var at = parts[i].indexOf(":");
+      if (at < 1) continue;
+      var prop = parts[i].slice(0, at).trim().toLowerCase();
+      var value = parts[i].slice(at + 1).trim();
+      if (!LEAF_AVATAR_STYLE_PROPS[prop] || !value) continue;
+      if (/url\s*\(|expression|[<>\\]/i.test(value)) continue;
+      el.style.setProperty(prop, value);
+    }
+  }
   window.LeafHooks.plugin = function (name, setup) {
     if (typeof name !== "string" || !name || typeof setup !== "function") return false;
     leafPlugins[name] = setup;
@@ -916,19 +940,38 @@
     "  flex: 0 0 auto; margin-left: 0.5rem;",
     "  font-size: 0.6875rem; opacity: 0.55;",
     "}",
+    // The label and its sublabel side by side; stacked on a phone, where the
+    // row is too narrow for both.
+    ".leaf-suggest-row .leaf-suggest-labels {",
+    "  flex: 1 1 auto; min-width: 0; display: flex; align-items: baseline;",
+    "}",
+    "@media (max-width: 640px), (hover: none) and (pointer: coarse) {",
+    "  .leaf-suggest-row .leaf-suggest-labels { flex-direction: column; align-items: stretch; }",
+    "  .leaf-suggest-row .leaf-suggest-labels .leaf-suggest-sub {",
+    "    margin-left: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;",
+    "  }",
+    "}",
     ".leaf-suggest-row .leaf-suggest-icon {",
     "  flex: 0 0 auto; width: 1em; height: 1em;",
     "  background-color: currentColor; opacity: 0.55;",
     "}",
     // A person's face (or initials) before the label: `avatar` on a result.
+    // The initials are always there, under the picture: a picture that is
+    // transparent (Gravatar's answer for someone without one) shows them.
     ".leaf-suggest-row .leaf-suggest-avatar {",
-    "  flex: 0 0 auto; width: 20px; height: 20px; border-radius: 9999px;",
+    "  position: relative; flex: 0 0 auto; width: 20px; height: 20px; border-radius: 9999px;",
     "  overflow: hidden; display: inline-flex; align-items: center; justify-content: center;",
     "  font-size: 0.5625rem; font-weight: 600; line-height: 1; letter-spacing: 0.02em;",
     "  background: color-mix(in oklab, var(--color-base-content, #1f2937) 14%, transparent);",
     "}",
+    // `gradient` on the avatar: the host's classes set the stops (Tailwind's
+    // `from-…` / `to-…`), drawn here so no direction class is needed.
+    ".leaf-suggest-row .leaf-suggest-avatar[data-leaf-gradient] {",
+    "  background: linear-gradient(to bottom right, var(--tw-gradient-from, #9ca3af), var(--tw-gradient-to, #4b5563));",
+    "  color: #fff;",
+    "}",
     ".leaf-suggest-row .leaf-suggest-avatar img {",
-    "  width: 100%; height: 100%; object-fit: cover; display: block;",
+    "  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block;",
     "}",
     ".leaf-suggest-create { border-top: 1px solid var(--color-base-300, #d1d5db); }",
     ".leaf-suggest-note {",
@@ -7915,16 +7958,29 @@
       }
     },
 
-    // `avatar: {url, initials}` on a result: a round 20px face before the
-    // label, the initials while it loads or when it cannot (no URL, an unsafe
-    // one, a broken image). Text only — never markup from the host.
+    // `avatar: {url, initials, style, gradient}` on a result: a round 20px
+    // face before the label. The initials stay under the picture: they show
+    // while it loads, when it cannot (no URL, an unsafe one, a broken image)
+    // and through a transparent one. `style` places a cropped picture,
+    // `gradient` is the classes of the initials' background. Text only —
+    // never markup from the host.
     _suggestAvatar: function (avatar) {
       var wrap = document.createElement("span");
       wrap.className = "leaf-suggest-avatar";
       wrap.setAttribute("aria-hidden", "true");
       var initials = String(avatar.initials || "").trim().slice(0, 3);
       var url = safeUrl(avatar.url, "image");
-      wrap.textContent = initials;
+      var letters = document.createElement("span");
+      letters.className = "leaf-suggest-initials";
+      letters.textContent = initials;
+      wrap.appendChild(letters);
+      var classes = String(avatar.gradient || "").split(/\s+/).filter(function (c) {
+        return /^[A-Za-z0-9_:\/.\-\[\]#%]{1,60}$/.test(c);
+      }).slice(0, 8);
+      if (classes.length) {
+        for (var i = 0; i < classes.length; i++) wrap.classList.add(classes[i]);
+        wrap.setAttribute("data-leaf-gradient", "");
+      }
       if (url) {
         var img = document.createElement("img");
         img.alt = "";
@@ -7933,10 +7989,9 @@
         img.referrerPolicy = "no-referrer";
         img.addEventListener("error", function () {
           if (img.parentNode) img.parentNode.removeChild(img);
-          wrap.textContent = initials;
         });
+        leafApplyAvatarStyle(img, avatar.style);
         img.src = url;
-        wrap.textContent = "";
         wrap.appendChild(img);
       }
       return wrap;
@@ -7970,20 +8025,23 @@
         el.appendChild(icon);
       }
 
+      var labels = document.createElement("span");
+      labels.className = "leaf-suggest-labels";
       var text = document.createElement("span");
       text.className = "leaf-suggest-text";
       text.textContent =
         row.kind === "create"
           ? this._suggestText.create + " " + (row.result.label || row.result.value)
           : row.result.label || row.result.value;
-      el.appendChild(text);
+      labels.appendChild(text);
 
       if (row.kind !== "create" && row.result.sublabel) {
         var sub = document.createElement("span");
         sub.className = "leaf-suggest-sub";
         sub.textContent = row.result.sublabel;
-        el.appendChild(sub);
+        labels.appendChild(sub);
       }
+      el.appendChild(labels);
 
       el.setAttribute("aria-selected", index === st.index ? "true" : "false");
       return el;

@@ -107,6 +107,55 @@ defmodule Leaf.Issues5To8Test do
       assert c.avatar == %{url: "https://x.test/c.png", initials: ""}
     end
 
+    test "style and gradient are kept, as phoenix_kit's avatar_brief sends them" do
+      crop = "position:absolute;max-width:none;width:180%;height:120%;left:-40%;top:-10%;"
+
+      [a, b] =
+        reply([
+          %{
+            value: "1",
+            label: "Ada",
+            avatar: %{
+              url: "/a.jpg",
+              style: crop,
+              initials: "AL",
+              gradient: "from-red-400 to-pink-500"
+            }
+          },
+          %{
+            "value" => "2",
+            "label" => "Bo",
+            "avatar" => %{"initials" => "BO", "style" => nil, "gradient" => "to-[#123] x"}
+          }
+        ])
+
+      assert a.avatar == %{
+               url: "/a.jpg",
+               initials: "AL",
+               style: crop,
+               gradient: "from-red-400 to-pink-500"
+             }
+
+      assert b.avatar == %{url: "", initials: "BO", gradient: "to-[#123] x"}
+    end
+
+    test "a style that loads something, and class names that are not, are dropped" do
+      [a] =
+        reply([
+          %{
+            value: "1",
+            label: "A",
+            avatar: %{
+              initials: "A",
+              style: "background:URL (https://x.test/t.png)",
+              gradient: "ok\" onload=x <b> from-sky-400"
+            }
+          }
+        ])
+
+      assert a.avatar == %{url: "", initials: "A", gradient: "from-sky-400"}
+    end
+
     test "results without one keep their shape; junk is dropped" do
       [plain, junk, empty] =
         reply([

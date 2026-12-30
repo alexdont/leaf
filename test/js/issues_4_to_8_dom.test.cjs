@@ -165,3 +165,67 @@ test("#6: an avatar row shows the picture, initials meanwhile and as the fallbac
   assert.equal(html.querySelector("b"), null, "initials are text, never markup");
   e.cleanup();
 });
+
+test("avatar: the initials stay under the picture, so a transparent one shows them", { skip }, () => {
+  const e = dom.editor("<p>x</p>");
+  const pic = e._suggestAvatar({ url: "/u/a.jpg", initials: "AK" });
+  const letters = pic.querySelector(".leaf-suggest-initials");
+  const img = pic.querySelector("img");
+  assert.ok(letters && img, "both drawn");
+  assert.equal(letters.textContent, "AK");
+  assert.ok(letters.compareDocumentPosition(img) & window.Node.DOCUMENT_POSITION_FOLLOWING, "the picture on top");
+  e.cleanup();
+});
+
+test("avatar: style places a cropped picture through the style API, only what places it", { skip }, () => {
+  const e = dom.editor("<p>x</p>");
+  const crop =
+    "position:absolute;max-width:none;width:180%;height:120%;left:-40%;top:-10%;" +
+    "background:#fff;box-shadow:0 0 0 9999px #fff;";
+  const img = e._suggestAvatar({ url: "/u/a.jpg", initials: "AK", style: crop }).querySelector("img");
+  assert.equal(img.getAttribute("style") !== null, true);
+  assert.equal(img.style.width, "180%");
+  assert.equal(img.style.left, "-40%");
+  assert.equal(img.style.top, "-10%");
+  assert.equal(img.style.maxWidth, "none");
+  assert.equal(img.style.position, "absolute");
+
+  const sneaky = e._suggestAvatar({
+    url: "/u/a.jpg",
+    initials: "AK",
+    style: "background-image:url(https://x.test/t.png);color:red;width:50%;background:url(//x)"
+  }).querySelector("img");
+  assert.equal(sneaky.style.backgroundImage, "", "a property outside the list is not set");
+  assert.equal(sneaky.style.color, "");
+  assert.equal(sneaky.style.background, "", "nothing that loads");
+  assert.equal(sneaky.style.width, "50%");
+  e.cleanup();
+});
+
+test("avatar: gradient classes go on the circle; anything else is left out", { skip }, () => {
+  const e = dom.editor("<p>x</p>");
+  const g = e._suggestAvatar({ initials: "AK", gradient: "from-red-400 to-pink-500" });
+  assert.ok(g.classList.contains("from-red-400") && g.classList.contains("to-pink-500"));
+  assert.ok(g.hasAttribute("data-leaf-gradient"));
+
+  const plain = e._suggestAvatar({ initials: "AK" });
+  assert.ok(!plain.hasAttribute("data-leaf-gradient"));
+
+  const bad = e._suggestAvatar({ initials: "AK", gradient: '"><b> from-sky-400' });
+  assert.deepEqual([...bad.classList], ["leaf-suggest-avatar", "from-sky-400"]);
+  e.cleanup();
+});
+
+test("a row puts the label and the sublabel in one box, which a phone stacks", { skip }, () => {
+  const e = dom.editor("<p>x</p>");
+  e._suggest = { index: 0 };
+  e._suggestText = { create: "Create" };
+  const row = e._suggestRowEl({ kind: "result", result: { value: "1", label: "Ada", sublabel: "@ada" } }, 0);
+  const labels = row.querySelector(".leaf-suggest-labels");
+  assert.ok(labels, "one box");
+  assert.equal(labels.querySelector(".leaf-suggest-text").textContent, "Ada");
+  assert.equal(labels.querySelector(".leaf-suggest-sub").textContent, "@ada");
+  const css = document.getElementById("leaf-content-editor-css");
+  if (css) assert.match(css.textContent, /\.leaf-suggest-labels \{ flex-direction: column/);
+  e.cleanup();
+});

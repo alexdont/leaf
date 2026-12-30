@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.18.3 — 2026-12-30
+
+### Fixed
+
+- **A changed `content` no longer replaces the document by itself.** Since
+  0.18.1 any `content` the editor did not hold replaced what the writer saw.
+  Hosts hand their text back in forms the editor never held, so the
+  editor was rebuilt under people's hands:
+  - phoenix_kit_comments rewrites a mention token and passes it back: the
+    comment being typed was replaced (and the caret thrown) on every change;
+  - phoenix_kit_publishing assigns a restored text while sending its own
+    `set_content` with `mark_saved: false`: the replacement marked the text
+    saved first, so it was dropped at the next blur.
+
+  `content` is the starting document again, as in 0.17. A page that opens
+  another record under the same `id` says so with the new **`document_key`**
+  attribute: when it changes, `content` replaces the document (saved
+  baseline and undo history with it). A page whose `id` changes per record
+  needs nothing.
+
+### Added
+
+- **Suggestion avatars:** the initials stay under the picture, so a
+  transparent one (Gravatar's answer for someone without a photo) shows
+  them instead of an empty circle. Two more keys: `style`, CSS that places
+  a cropped picture (phoenix_kit's avatar crop), applied through the style
+  API so a Content-Security-Policy allows it, only the properties that
+  place a picture and nothing that loads one; and `gradient`, classes for
+  the initials' background (`from-… to-…`).
+- **A suggestion's `sublabel` goes under the label on a phone**, where the
+  row is too narrow for both side by side.
+
 ## 0.18.2 — 2026-12-29
 
 ### Added

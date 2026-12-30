@@ -52,7 +52,7 @@ If you prefer not to use the `deps/` import path (e.g., non-standard project str
 ```javascript
 // Load Leaf from CDN
 const script = document.createElement("script");
-script.src = "https://cdn.jsdelivr.net/gh/alexdont/leaf@v0.18.2/priv/static/assets/leaf.js";
+script.src = "https://cdn.jsdelivr.net/gh/alexdont/leaf@v0.18.3/priv/static/assets/leaf.js";
 script.onload = () => {
   // Leaf is now available at window.LeafHooks
 };
@@ -628,7 +628,14 @@ end
 
 A result can also show a person's face: `avatar: %{url: "/u/anna.jpg",
 initials: "AK"}` (either key, or a bare URL string) draws a round 20px picture
-before the label, falling back to the initials. It takes the place of `icon`.
+before the label, over the initials (they show while it loads, if it fails, and
+through a transparent one). It takes the place of `icon`. Two more keys, as
+phoenix_kit's `UserInfo.avatar_brief/2` gives them: `style`, CSS that places a
+cropped picture in the circle (`position:absolute;width:180%;left:-40%;…`; only
+the properties that place a picture are applied, through the style API, so a
+Content-Security-Policy needs nothing for it), and `gradient`, CSS classes for
+the initials' background (`"from-sky-400 to-indigo-500"`). A `sublabel` goes
+under the label on a phone.
 
 With `mentions={true}`, a picked mention token (`@[user:<id>|Ada]`,
 `#[project:<id>|Q3]`) shows as an "@Ada" chip. The chip carries
@@ -777,10 +784,17 @@ def handle_info({:leaf_changed, %{editor_id: "post-body", markdown: md}}, socket
 
 Commands go to one editor too: `send_update(Leaf, id: "post-body", action: …)`.
 
-**Opening another record** under the same `id` (a patch to `?post=2`) needs nothing
-more than passing its text as `content`: a value the editor does not hold
-replaces the document, as `action: :set_content` does. Handing the editor's own
-text back (`content={@body}`, kept from `{:leaf_changed, …}`) changes nothing.
+**Opening another record** under the same `id` (a patch to `?post=2`): name the
+record in `document_key`. When it changes, `content` replaces the document, as
+`action: :set_content` does:
+
+```heex
+<.leaf_editor id="post-body" document_key={@post.id} content={@post.body} />
+```
+
+A `content` that changes while the key stays the same (your own copy of the
+text, rewritten or handed back) never touches what the writer sees. Without
+`document_key`, give each record its own `id`, or send `set_content`.
 
 ### Flushing (save before navigate)
 
